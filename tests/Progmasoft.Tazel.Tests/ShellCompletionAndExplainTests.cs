@@ -113,6 +113,16 @@ public sealed class ShellCompletionAndExplainTests
     }
 
     [Fact]
+    public void FishScriptDoesNotForceTrailingSpaceOnValueOptions()
+    {
+        var script = ShellCompletion.Generate(ShellKind.Fish);
+        Assert.Contains("function __tazel_complete_val_opt", script, StringComparison.Ordinal);
+        Assert.Contains("__tazel_complete_val_opt --message-format rich-stdio script-friendly-stdio jsonl xml", script, StringComparison.Ordinal);
+        Assert.Contains("echo \"$opt=\"", script, StringComparison.Ordinal);
+        Assert.Contains("echo \"$opt:\"", script, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void ZshScriptSupportsDirectSourceAndCompdef()
     {
         var script = ShellCompletion.Generate(ShellKind.Zsh);
