@@ -154,11 +154,6 @@ internal sealed class TestRunner(OutputLayout layout, int jobs, Reporter reporte
             }
         }
 
-        if (!noCache && File.Exists(run.Passed))
-        {
-            File.Delete(run.Passed);
-        }
-
         return new TestOutcome(run.Label, timedOut ? TestStatus.TimedOut : TestStatus.Failed, watch.Elapsed, log.ToString());
     }
 
