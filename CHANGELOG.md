@@ -7,7 +7,8 @@
 
 - `tazel explain <code>` now supports `--short` (brief one-line summary) alongside the medium default and `--long` (full).
 - `tazel shell-completion bash|zsh|fish|powershell` emits shell completion scripts to standard output without requiring a
-  module (PowerShell requires 5.1 or later; e.g. `source <(tazel shell-completion zsh)`).
+  module (PowerShell requires 5.1 or later; e.g. `source <(tazel shell-completion zsh)`), with built-in Oh My Zsh
+  (`tazel.plugin.zsh`) and Fisher (`completions/tazel.fish`) plugin support.
 - `tazel help [command]` now supports `--short` (brief) alongside the medium default and `--long` (full).
 - `tazel license [--output|-o text|md|markdown|rst]` prints Tazel's MIT license, the Progmasoft Patent Grant 1.1, and
   the licenses of the libraries Tazel ships with to standard output.

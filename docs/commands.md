@@ -26,6 +26,37 @@
 | `tazel license [--output\|-o text\|md\|markdown\|rst]` | prints Tazel's MIT license, the Progmasoft Patent Grant 1.1, and the licenses of shipped libraries to stdout |
 | `tazel shell-completion bash\|zsh\|fish\|powershell` | prints a shell completion script to stdout (PowerShell requires 5.1 or later; e.g. `source <(tazel shell-completion zsh)`) |
 
+## Shell completion
+
+`tazel shell-completion` writes a completion script to standard output and works outside any module.
+
+```sh
+# Bash
+source <(tazel shell-completion bash)
+
+# Zsh
+source <(tazel shell-completion zsh)
+
+# Fish
+tazel shell-completion fish | source
+```
+
+```powershell
+# PowerShell 5.1 or later
+tazel shell-completion powershell | Out-String | Invoke-Expression
+```
+
+Plugin managers are supported directly from this repository:
+
+- **Oh My Zsh:** clone into `$ZSH_CUSTOM/plugins/tazel` and add `tazel` to `plugins=(...)` in `~/.zshrc`:
+  ```sh
+  git clone https://github.com/Progmasoft/tazel.git "${ZSH_CUSTOM:-$HOME/.oh-my-zsh/custom}/plugins/tazel"
+  ```
+- **Fisher (Fish):**
+  ```fish
+  fisher install Progmasoft/tazel
+  ```
+
 ## Options
 
 Long options take their value after whitespace, `=` or `:`: `--platform linux-aarch64`, `--platform=linux-aarch64`,
