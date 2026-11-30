@@ -38,7 +38,7 @@ source <(tazel shell-completion bash)
 source <(tazel shell-completion zsh)
 
 # Fish
-tazel shell-completion fish | source
+tazel shell-completion fish > ~/.config/fish/completions/tazel.fish
 ```
 
 ```powershell

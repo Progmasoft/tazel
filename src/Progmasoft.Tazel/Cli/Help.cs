@@ -330,7 +330,7 @@ internal static class Help
             Examples:
               source <(tazel shell-completion bash)
               source <(tazel shell-completion zsh)
-              tazel shell-completion fish | source
+              tazel shell-completion fish > ~/.config/fish/completions/tazel.fish
               tazel shell-completion powershell | Out-String | Invoke-Expression
             """),
     };

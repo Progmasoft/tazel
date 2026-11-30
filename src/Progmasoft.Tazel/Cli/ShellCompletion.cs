@@ -407,7 +407,7 @@ internal static class ShellCompletion
     {
         var sb = new StringBuilder();
         sb.AppendLine("# Tazel shell completion for Fish.");
-        sb.AppendLine("# Load in the current shell: tazel shell-completion fish | source");
+        sb.AppendLine("# Install: tazel shell-completion fish > ~/.config/fish/completions/tazel.fish");
         sb.AppendLine();
         sb.AppendLine("complete -c tazel -e");
         sb.AppendLine();
