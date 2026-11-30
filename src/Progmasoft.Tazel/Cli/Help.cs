@@ -177,11 +177,12 @@ internal static class Help
             first: two project files in one directory, or a target Depends names in a way that is not a variable of a
             declaration of the same file, changes nothing. "C#" is written as here, case and all.
             """),
-        ["explain"] = new("tazel explain <code> [--long]: what an error code means and how to fix it.", """
-            tazel explain <code> [--long]
+        ["explain"] = new("tazel explain <code> [--short|--long]: what an error code means and how to fix it.", """
+            tazel explain <code> [--short|--long]
 
-            Every error of Tazel has a code, E and four digits, as in error[E0406]. tazel explain prints what the code
-            means and a fixed example; --long says why, and shows the wrong text and the right one side by side.
+            Every error of Tazel has a code, E and four digits, as in error[E0406]. --short prints a single summary
+            line; the default medium form prints what the code means and a fixed example; --long says why, and shows
+            the wrong text and the right one side by side.
             The first two digits say where an error comes from:
               00  the text files (their comments, strings, placeholders and directives)
               01  the command line
@@ -192,6 +193,7 @@ internal static class Help
               06  labels
 
             Examples:
+              tazel explain E0406 --short
               tazel explain E0406
               tazel explain E0406 --long
             """),
@@ -200,10 +202,10 @@ internal static class Help
 
             Prints the version of Tazel, the .NET runtime it runs on and the platform of this machine.
             """),
-        ["help"] = new("tazel help [command] [--long]: prints help.", """
-            tazel help [command] [--long]
+        ["help"] = new("tazel help [command] [--short|--long]: prints help.", """
+            tazel help [command] [--short|--long]
 
-            Prints what Tazel can do, or what one command does; --long says more.
+            Prints what Tazel can do, or what one command does; --short is brief, default is medium, --long says more.
             """),
         ["cache"] = new("tazel cache keygen|validate|repair: keys of a remote cache, and checks of the caches.", """
             tazel cache keygen [--algorithm ed25519|rsa-4096|ml-dsa]
@@ -318,6 +320,18 @@ internal static class Help
             Prints Tazel's MIT license, the Progmasoft Patent Grant 1.1, and the licenses of the third-party libraries
             Tazel ships with, always to standard output.
               --output, -o text|md|markdown|rst   output format; default: text
+            """),
+        ["shell-completion"] = new("tazel shell-completion bash|zsh|fish|powershell: prints a shell completion script.", """
+            tazel shell-completion bash|zsh|fish|powershell
+
+            Prints a completion script for the given shell to standard output. Works outside any module.
+            PowerShell completion requires PowerShell 5.1 or later.
+
+            Examples:
+              source <(tazel shell-completion bash)
+              source <(tazel shell-completion zsh)
+              tazel shell-completion fish | source
+              tazel shell-completion powershell | Out-String | Invoke-Expression
             """),
     };
 
