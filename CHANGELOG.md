@@ -5,6 +5,8 @@
 
 ## Unreleased
 
+## 0.3.0 - 2026-11-30
+
 - `tazel cache validate [--remote]` checks the action records, test results and compiled project files of `.tazel`
   (valid, stale, broken), and with `--remote` the remote cache and its keys; `tazel cache repair [--remote]` removes
   what is broken, and stores again in the remote cache what it lacks. Error `E0508`.
