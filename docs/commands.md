@@ -87,7 +87,7 @@ the `PublicKey` takes; HTTP caches have no delete, so nothing is removed there.
 
 Neither flag deletes a cache, changes `--jobs` or changes a key: a record written before is kept, and the next build
 checks it against the files, as it checks every record. With both, `--no-cache` holds. A test that fails under
-`--no-cache` loses the pass recorded before it. The tag `no-cache` of a test keeps its meaning. Fetched modules are
+`--no-cache` keeps the pass recorded before it, since `--no-cache` neither writes nor deletes cache records. The tag `no-cache` of a test keeps its meaning. Fetched modules are
 fetched as always.
 
 zig keeps what it compiled in a cache of its own: a forced zig action runs with an empty one in `.tazel/forced/`,

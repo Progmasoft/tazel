@@ -131,7 +131,7 @@ internal sealed class TestRunner(OutputLayout layout, int jobs, Reporter reporte
             return cached;
         }
 
-        // --no-cache keeps an earlier pass; only a failure below makes it untrue.
+        // --no-cache never writes or deletes the recorded pass.
         Forget(run, keepPass: noCache);
         var attempts = settings.Flaky ? 3 : 1;
         var watch = Stopwatch.StartNew();
@@ -154,7 +154,7 @@ internal sealed class TestRunner(OutputLayout layout, int jobs, Reporter reporte
             }
         }
 
-        if (File.Exists(run.Passed))
+        if (!noCache && File.Exists(run.Passed))
         {
             File.Delete(run.Passed);
         }
