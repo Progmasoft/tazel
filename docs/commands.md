@@ -21,7 +21,8 @@
 | `tazel cache repair [--remote]` | removes broken records; with `--remote`, stores again what the remote cache lacks |
 | `tazel package` | writes `.tazel/package/$group.$module-$version.tazel.tar.xz` and its `.sha256sums` |
 | `tazel custom <name> [arguments]` | runs a command of the `tazel_custom.txt` of the current directory |
-| `tazel version`, `tazel help [command] [--long]` | print the version, or what Tazel or one command does |
+| `tazel version`, `tazel help [command] [--short\|--long]` | print the version, or what Tazel or one command does (medium by default, `--short` brief, `--long` full) |
+| `tazel license [--output\|-o text\|md\|markdown\|rst]` | prints Tazel's MIT license, the Progmasoft Patent Grant 1.1, and the licenses of shipped libraries to stdout |
 
 ## Options
 

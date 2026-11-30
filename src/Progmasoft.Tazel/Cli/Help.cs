@@ -312,6 +312,13 @@ internal static class Help
             tazel_options.txt comes first and the command line after it. A setting not given is left to .NET. Nothing
             reaches what Tazel builds or starts, and --jobs is untouched.
             """),
+        ["license"] = new("tazel license [--output|-o text|md|markdown|rst]: prints Tazel's license and shipped library notices.", """
+            tazel license [--output|-o text|md|markdown|rst]
+
+            Prints Tazel's MIT license, the Progmasoft Patent Grant 1.1, and the licenses of the third-party libraries
+            Tazel ships with, always to standard output.
+              --output, -o text|md|markdown|rst   output format; default: text
+            """),
     };
 
     private const string GlobalOptions = """
@@ -326,17 +333,41 @@ internal static class Help
         """;
 
     /// <summary>The help of <paramref name="topic"/>, or the general help; <paramref name="long"/> says more.</summary>
-    public static string Text(string? topic, bool @long = false)
+    public static string Text(string? topic, bool @long) =>
+        Text(topic, @long ? HelpLength.Long : HelpLength.Medium);
+
+    /// <summary>The help of <paramref name="topic"/>, or the general help, in <paramref name="length"/>.</summary>
+    public static string Text(string? topic, HelpLength length = HelpLength.Medium)
     {
         if (topic is not null)
         {
-            return Topics.TryGetValue(topic, out var text)
-                ? (@long ? text.Long : text.Short + $"\nMore: tazel help {topic} --long").TrimEnd()
-                : throw new CommandLineException(
+            if (!Topics.TryGetValue(topic, out var text))
+            {
+                throw new CommandLineException(
                     $"'{topic}' is not a command of tazel{(Suggestions.Nearest(topic, Topics.Keys) is { } near ? $"; did you mean {near}?" : "")}");
+            }
+
+            return length switch
+            {
+                HelpLength.Short => text.Short.TrimEnd(),
+                HelpLength.Long => text.Long.TrimEnd(),
+                _ => (text.Short + $"\nMore: tazel help {topic} --long").TrimEnd(),
+            };
         }
 
         var commands = string.Join('\n', Topics.Select(entry => $"  {entry.Key,-15} {Summary(entry.Value.Short)}"));
+        if (length == HelpLength.Short)
+        {
+            return $"""
+                tazel <command> [arguments]
+
+                Commands:
+                {commands}
+
+                tazel help <command> prints one command's help; --long says more.
+                """.TrimEnd();
+        }
+
         var general = $"""
             Tazel builds C, C++, Objective-C, Objective-C++ and Zig. A module has a MODULE.csx at its root and a
             BUILD.csx in each package; targets are named by labels such as //app:greeter.
@@ -345,9 +376,9 @@ internal static class Help
             {commands}
 
             {GlobalOptions}
-            tazel help <command> prints the help of one command; --long says more.
+            tazel help <command> prints the help of one command; --short says less, --long says more.
             """;
-        if (!@long)
+        if (length != HelpLength.Long)
         {
             return general.TrimEnd();
         }

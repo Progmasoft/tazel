@@ -89,7 +89,28 @@ internal sealed record CustomCommandLine(OutputOptions Output, IReadOnlyList<str
 
 internal sealed record VersionCommand(OutputOptions Output) : Command(Output);
 
-internal sealed record HelpCommand(OutputOptions Output, string? Topic, bool Long = false) : Command(Output);
+/// <summary>How much <c>tazel help</c> prints: <c>--short</c>, medium (default), or <c>--long</c>.</summary>
+internal enum HelpLength
+{
+    Short,
+    Medium,
+    Long,
+}
+
+/// <summary>Output format of <c>tazel license</c>.</summary>
+internal enum LicenseFormat
+{
+    Text,
+    Markdown,
+    RestructuredText,
+}
+
+internal sealed record LicenseCommand(OutputOptions Output, LicenseFormat Format = LicenseFormat.Text) : Command(Output);
+
+internal sealed record HelpCommand(OutputOptions Output, string? Topic, HelpLength Length = HelpLength.Medium) : Command(Output)
+{
+    public bool Long => Length == HelpLength.Long;
+}
 
 internal sealed record CoverageCommand(OutputOptions Output, IReadOnlyList<string> Labels, BuildFlags Flags) : Command(Output);
 
@@ -145,7 +166,7 @@ internal static class CommandLine
     /// <summary>The commands, as <c>tazel help</c> lists them.</summary>
     public static IReadOnlyList<string> Commands { get; } =
         ["build", "run", "test", "coverage", "query", "cquery", "aquery", "fetch", "vendor", "clean", "package", "custom",
-            "portal-modules", "cache", "explain", "version", "help", "dotnet", "limited-time", "options", "custom-cmds", "envs", "tool", "ignore"];
+            "portal-modules", "cache", "explain", "version", "help", "license", "dotnet", "limited-time", "options", "custom-cmds", "envs", "tool", "ignore"];
 
     private enum Kind
     {
@@ -189,10 +210,11 @@ internal static class CommandLine
         new("linker-options", Kind.List, null, Building),
         new("zig-compiler-options", Kind.List, null, Building),
         new("expunge", Kind.Flag, null, "clean"),
+        new("short", Kind.Flag, null, "help"),
         new("long", Kind.Flag, null, "help", "explain"),
         new("exact", Kind.Flag, null, "portal-modules"),
         new("algorithm", Kind.Value, ["ed25519", "rsa-4096", "ml-dsa"], "cache"),
-        new("output", Kind.Value, ["label", "label_kind"], "query", "cquery", "aquery"),
+        new("output", Kind.Value, null, "query", "cquery", "aquery", "license"),
     ];
 
     /// <summary>Reads <paramref name="arguments"/>.</summary>
@@ -221,6 +243,19 @@ internal static class CommandLine
     private static Command Make(Scanned scanned)
     {
         var command = scanned.Command;
+        // -o means --output for tazel license and --output-dir for tazel tool.
+        if (command == "license")
+        {
+            var outputOption = Options.First(o => o.Long == "output");
+            for (var i = 0; i < scanned.Seen.Count; i++)
+            {
+                if (scanned.Seen[i].Written.StartsWith("-o", StringComparison.Ordinal))
+                {
+                    scanned.Seen[i] = (outputOption, scanned.Seen[i].Values, scanned.Seen[i].Written);
+                }
+            }
+        }
+
         var unscoped = scanned.Seen.FirstOrDefault(entry =>
             entry.Option.Scope.Length > 0 && !entry.Option.Scope.Contains(command, StringComparer.Ordinal));
         if (unscoped.Option is not null)
@@ -333,6 +368,7 @@ internal static class CommandLine
             ? throw new CommandLineException("tazel custom needs the name of a command of tazel_custom.txt")
             : new CustomCommandLine(output, scanned.Positional),
         ["version"] = (scanned, output) => Bare(scanned, new VersionCommand(output)),
+        ["license"] = MakeLicense,
         // The one word after it is case-sensitive: C#, as the language is written.
         ["limited-time"] = (scanned, output) => scanned.Positional is ["C#"]
             ? new MigrateCommand(output)
@@ -361,10 +397,46 @@ internal static class CommandLine
             : new RunCommand(output, positional.FirstOrDefault(), Flags(scanned.Seen), scanned.AfterDashes);
     }
 
-    private static Command MakeQuery(Scanned scanned, OutputOptions output, QueryKind kind) =>
-        scanned.Positional.Count == 0
-            ? throw new CommandLineException($"tazel {scanned.Command} needs an expression, such as deps(//app:greeter)")
-            : new QueryCommand(output, kind, string.Join(' ', scanned.Positional), Flags(scanned.Seen), Last(scanned.Seen, "output") ?? "label");
+    private static Command MakeQuery(Scanned scanned, OutputOptions output, QueryKind kind)
+    {
+        if (scanned.Positional.Count == 0)
+        {
+            throw new CommandLineException($"tazel {scanned.Command} needs an expression, such as deps(//app:greeter)");
+        }
+
+        var format = Last(scanned.Seen, "output") ?? "label";
+        var allowed = new[] { "label", "label_kind" };
+        if (!allowed.Contains(format, StringComparer.Ordinal))
+        {
+            var near = Suggestions.Nearest(format, allowed);
+            throw new CommandLineException(
+                $"--output takes {string.Join(", ", allowed)}, not '{format}'" +
+                (near is null ? "" : $"; did you mean --output {near}?"));
+        }
+
+        return new QueryCommand(output, kind, string.Join(' ', scanned.Positional), Flags(scanned.Seen), format);
+    }
+
+    private static Command MakeLicense(Scanned scanned, OutputOptions output)
+    {
+        NoPositional(scanned.Command, scanned.Positional);
+        var raw = Last(scanned.Seen, "output");
+        if (raw is null)
+        {
+            return new LicenseCommand(output, LicenseFormat.Text);
+        }
+
+        var allowed = new[] { "text", "md", "markdown", "rst" };
+        return raw switch
+        {
+            "text" => new LicenseCommand(output, LicenseFormat.Text),
+            "md" or "markdown" => new LicenseCommand(output, LicenseFormat.Markdown),
+            "rst" => new LicenseCommand(output, LicenseFormat.RestructuredText),
+            _ => throw new CommandLineException(
+                $"--output takes {string.Join(", ", allowed)}, not '{raw}'" +
+                (Suggestions.Nearest(raw, allowed) is { } near ? $"; did you mean --output {near}?" : "")),
+        };
+    }
 
     // --user, --project or --local: one at most; null for none.
     private static Dsl.Configuration.LayerKind? Scope(Scanned scanned)
@@ -496,10 +568,21 @@ internal static class CommandLine
         return new CacheKeygenCommand(output, algorithm);
     }
 
-    private static Command MakeHelp(Scanned scanned, OutputOptions output) =>
-        scanned.Positional.Count > 1
-            ? throw new CommandLineException("tazel help takes one command")
-            : new HelpCommand(output, scanned.Positional.FirstOrDefault(), scanned.Has("long"));
+    private static Command MakeHelp(Scanned scanned, OutputOptions output)
+    {
+        if (scanned.Positional.Count > 1)
+        {
+            throw new CommandLineException("tazel help takes one command");
+        }
+
+        if (scanned.Has("short") && scanned.Has("long"))
+        {
+            throw new CommandLineException("--short and --long cannot be used together");
+        }
+
+        var length = scanned.Has("short") ? HelpLength.Short : scanned.Has("long") ? HelpLength.Long : HelpLength.Medium;
+        return new HelpCommand(output, scanned.Positional.FirstOrDefault(), length);
+    }
 
     /// <summary>Splits a list at commas; <c>\,</c> is a comma of a value.</summary>
     public static IReadOnlyList<string> SplitList(string text)
@@ -577,10 +660,28 @@ internal static class CommandLine
     private static void ReadShort(
         string argument, IReadOnlyList<string> arguments, ref int index, List<(Option, List<string>, string)> seen)
     {
-        if (argument == "-o")
+        if (argument == "-o" || argument.StartsWith("-o", StringComparison.Ordinal))
         {
-            var value = index < arguments.Count ? arguments[index++] : throw new CommandLineException("-o needs a directory");
-            seen.Add((Options.First(o => o.Long == "output-dir"), value.Length > 0 ? [value] : throw new CommandLineException("-o has an empty value"), "-o"));
+            string value;
+            if (argument == "-o")
+            {
+                value = index < arguments.Count ? arguments[index++] : throw new CommandLineException("-o needs a value");
+            }
+            else if (argument[2] is '=' or ':')
+            {
+                value = argument[3..];
+            }
+            else
+            {
+                value = argument[2..];
+            }
+
+            if (value.Length == 0)
+            {
+                throw new CommandLineException("-o has an empty value");
+            }
+
+            seen.Add((Options.First(o => o.Long == "output-dir"), [value], "-o"));
             return;
         }
 

@@ -62,7 +62,10 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
                 reporter.Plain($"tazel {TazelVersion.ToString(3)} (.NET {Environment.Version}, {Host.Platform.Name()})");
                 return 0;
             case HelpCommand help:
-                reporter.Plain(Help.Text(help.Topic, help.Long));
+                reporter.Plain(Help.Text(help.Topic, help.Length));
+                return 0;
+            case LicenseCommand license:
+                reporter.Plain(LicenseText.Format(license.Format));
                 return 0;
             case ExplainCommand explain:
                 Explain(explain);
