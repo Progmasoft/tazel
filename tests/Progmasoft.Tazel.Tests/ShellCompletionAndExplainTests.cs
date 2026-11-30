@@ -113,13 +113,13 @@ public sealed class ShellCompletionAndExplainTests
     }
 
     [Fact]
-    public void FishScriptDoesNotForceTrailingSpaceOnValueOptions()
+    public void FishScriptErasesPriorCompletionsAndSupportsColonValuesWithoutDuplicatingOptions()
     {
         var script = ShellCompletion.Generate(ShellKind.Fish);
-        Assert.Contains("function __tazel_complete_val_opt", script, StringComparison.Ordinal);
-        Assert.Contains("__tazel_complete_val_opt --message-format rich-stdio script-friendly-stdio jsonl xml", script, StringComparison.Ordinal);
-        Assert.Contains("echo \"$opt=\"", script, StringComparison.Ordinal);
-        Assert.Contains("echo \"$opt:\"", script, StringComparison.Ordinal);
+        Assert.Contains("complete -c tazel -e", script, StringComparison.Ordinal);
+        Assert.Contains("function __tazel_complete_colon_opt", script, StringComparison.Ordinal);
+        Assert.Contains("__tazel_complete_colon_opt --message-format rich-stdio script-friendly-stdio jsonl xml", script, StringComparison.Ordinal);
+        Assert.DoesNotContain("echo \"$opt=\"", script, StringComparison.Ordinal);
     }
 
     [Fact]

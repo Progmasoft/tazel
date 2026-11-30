@@ -409,25 +409,15 @@ internal static class ShellCompletion
         sb.AppendLine("# Tazel shell completion for Fish.");
         sb.AppendLine("# Load in the current shell: tazel shell-completion fish | source");
         sb.AppendLine();
-        sb.AppendLine("function __tazel_complete_val_opt");
+        sb.AppendLine("complete -c tazel -e");
+        sb.AppendLine();
+        sb.AppendLine("function __tazel_complete_colon_opt");
         sb.AppendLine("    set -l tok (commandline -ct)");
         sb.AppendLine("    set -l opt $argv[1]");
-        sb.AppendLine("    set -l vals $argv[2..-1]");
-        sb.AppendLine("    switch $tok");
-        sb.AppendLine("        case \"$opt:*\"");
-        sb.AppendLine("            for v in $vals");
-        sb.AppendLine("                echo \"$opt:$v\"");
-        sb.AppendLine("            end");
-        sb.AppendLine("        case \"$opt=*\"");
-        sb.AppendLine("            for v in $vals");
-        sb.AppendLine("                echo \"$opt=$v\"");
-        sb.AppendLine("            end");
-        sb.AppendLine("        case \"-*\"");
-        sb.AppendLine("            if string match -q -- \"$tok*\" \"$opt\"");
-        sb.AppendLine("                echo \"$opt\"");
-        sb.AppendLine("                echo \"$opt=\"");
-        sb.AppendLine("                echo \"$opt:\"");
-        sb.AppendLine("            end");
+        sb.AppendLine("    if string match -q -- \"$opt:*\" \"$tok\"");
+        sb.AppendLine("        for v in $argv[2..-1]");
+        sb.AppendLine("            echo \"$opt:$v\"");
+        sb.AppendLine("        end");
         sb.AppendLine("    end");
         sb.AppendLine("end");
         sb.AppendLine();
@@ -464,7 +454,7 @@ internal static class ShellCompletion
         sb.AppendLine();
         sb.AppendLine("complete -c tazel -f");
         sb.AppendLine();
-        sb.AppendLine("# Global options (space, = and : separators supported without forcing a trailing space)");
+        sb.AppendLine("# Global options");
         AppendFishValueOption(sb, null, "color", "always auto never", "Color output");
         AppendFishValueOption(sb, null, "progress", "always auto never", "Progress output");
         sb.AppendLine("complete -c tazel -l quiet -d 'Suppress status output'");
@@ -532,9 +522,11 @@ internal static class ShellCompletion
         var shortPart = shortOpt is null ? "" : $" -s {shortOpt}";
         var mode = requireFiles ? "-r" : "-x";
         var valuesArg = values is null ? "" : $" -a '{values}'";
-        var helperArgs = values is null ? $"--{longOpt}" : $"--{longOpt} {values}";
         sb.AppendLine($"complete -c tazel{cond}{shortPart} -l {longOpt} {mode}{valuesArg} -d '{description}'");
-        sb.AppendLine($"complete -c tazel{cond} -a '(__tazel_complete_val_opt {helperArgs})' -d '{description}'");
+        if (values is not null)
+        {
+            sb.AppendLine($"complete -c tazel{cond} -a '(__tazel_complete_colon_opt --{longOpt} {values})' -d '{description}'");
+        }
     }
 
     private static string PowerShell()
