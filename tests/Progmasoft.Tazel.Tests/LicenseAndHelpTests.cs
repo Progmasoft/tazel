@@ -89,7 +89,7 @@ public sealed class LicenseAndHelpTests
         Assert.Contains("| Library | License | Source |", md, StringComparison.Ordinal);
 
         var rst = LicenseText.Format(LicenseFormat.RestructuredText);
-        Assert.StartsWith("Tazel License\n=============", rst, StringComparison.Ordinal);
+        Assert.StartsWith("Tazel License" + Environment.NewLine + "=============", rst, StringComparison.Ordinal);
         Assert.Contains(":License: MIT", rst, StringComparison.Ordinal);
     }
 
