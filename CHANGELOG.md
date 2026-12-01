@@ -5,6 +5,9 @@
 
 ## Unreleased
 
+- Added `tazel doctor` for read-only environment diagnostics (.NET runtime, C/C++ compiler, Zig, git, Linux KVM/MicroVM,
+  and live daemon status) without requiring a workspace.
+
 - Added `Progmasoft.Tazel.CedreCeleste`, Tazel's internal demand-driven, revision-based incremental evaluation engine
   with interned keys, ordered dynamic dependencies, 128-bit content-hash change pruning, async evaluation without
   restarts, cycle detection, error-as-value caching, and graph introspection snapshots.

@@ -64,6 +64,7 @@ internal static class ShellCompletion
         ("init", "Initialize a Tazel module in the current directory"),
         ("git", "Stage module files with git"),
         ("log", "Inspect workspace, cache, runs, daemon, and registries"),
+        ("doctor", "Check local tools, runtime, KVM/MicroVM, and daemon status"),
         ("fetch", "Download and verify dependencies"),
         ("vendor", "Copy dependencies into vendor/"),
         ("clean", "Remove build outputs"),
