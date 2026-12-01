@@ -63,6 +63,7 @@ internal static class ShellCompletion
         ("new", "Create a new Tazel module"),
         ("init", "Initialize a Tazel module in the current directory"),
         ("git", "Stage module files with git"),
+        ("log", "Inspect workspace, cache, runs, daemon, and registries"),
         ("fetch", "Download and verify dependencies"),
         ("vendor", "Copy dependencies into vendor/"),
         ("clean", "Remove build outputs"),
@@ -244,6 +245,9 @@ internal static class ShellCompletion
                         ;;
                     git)
                         if [[ -z "$subcmd" ]]; then words="$words add"; fi
+                        ;;
+                    log)
+                        if [[ -z "$subcmd" ]]; then words="$words cache workspace what-ran what-failed what-up snoop daemon registries"; fi
                         ;;
                     help)
                         words="$words --short --long"

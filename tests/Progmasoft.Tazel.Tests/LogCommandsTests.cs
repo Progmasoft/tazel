@@ -1,0 +1,108 @@
+// SPDX-FileCopyrightText: 2026 Progmasoft <support@progmasoft.com>
+// SPDX-License-Identifier: MIT
+
+using System;
+using System.IO;
+using System.Threading.Tasks;
+using Progmasoft.Tazel.Cli;
+using Xunit;
+
+namespace Progmasoft.Tazel.Tests;
+
+public sealed class LogCommandsTests
+{
+    [Theory]
+    [InlineData("cache")]
+    [InlineData("workspace")]
+    [InlineData("what-ran")]
+    [InlineData("what-failed")]
+    [InlineData("what-up")]
+    [InlineData("snoop")]
+    [InlineData("daemon")]
+    [InlineData("registries")]
+    public void CommandLineParsesAllLogSubcommands(string action)
+    {
+        var cmd = Assert.IsType<LogCommand>(CommandLine.Parse(["log", action]));
+        Assert.Equal(action, cmd.Action);
+    }
+
+    [Fact]
+    public void CommandLineRejectsInvalidLogSubcommandWithHint()
+    {
+        Assert.Throws<CommandLineException>(() => CommandLine.Parse(["log"]));
+        var error = Assert.Throws<CommandLineException>(() => CommandLine.Parse(["log", "daemn"]));
+        Assert.Contains("did you mean daemon?", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task LogDaemonAndRegistriesWorkWithoutWorkspaceAndNeverPrintTokens()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "tazel-log-bare-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var daemon = await RunAsync(["--color", "never", "log", "daemon"], dir);
+            Assert.Contains("running: false", daemon, StringComparison.Ordinal);
+            Assert.Contains("dotnet:", daemon, StringComparison.Ordinal);
+
+            var registries = await RunAsync(["--color", "never", "log", "registries"], dir);
+            Assert.Contains("portal-modules", registries, StringComparison.Ordinal);
+            Assert.Contains("source: built-in", registries, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task LogWorkspaceCacheAndWhatRanInspectModuleState()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "tazel-log-mod-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(dir, "MODULE.csx"),
+                "using Progmasoft.Tazel.Dsl.Module.Prelude;\nmodule = Module.Define(new() { Group = \"com.example\", Name = \"logdemo\", Version = \"0.1.0\", License = \"MIT\" });\n",
+                TestContext.Current.CancellationToken);
+            await File.WriteAllTextAsync(Path.Combine(dir, "tazel_registries.txt"),
+                "1. portal-modules\ntoken: super-secret-value\n",
+                TestContext.Current.CancellationToken);
+            var logsDir = Path.Combine(dir, ".tazel", "testlogs");
+            Directory.CreateDirectory(logsDir);
+            await File.WriteAllTextAsync(Path.Combine(logsDir, "pass.log"), "ok", TestContext.Current.CancellationToken);
+            await File.WriteAllTextAsync(Path.Combine(logsDir, "pass.passed"), "hash", TestContext.Current.CancellationToken);
+            await File.WriteAllTextAsync(Path.Combine(logsDir, "fail.log"), "boom", TestContext.Current.CancellationToken);
+
+            var workspace = await RunAsync(["--color", "never", "log", "workspace"], dir);
+            Assert.Equal(Path.GetFullPath(dir), workspace.Trim());
+
+            var cache = await RunAsync(["--color", "never", "log", "cache"], dir);
+            Assert.Contains("testlogs", cache, StringComparison.Ordinal);
+
+            var whatRan = await RunAsync(["--color", "never", "log", "what-ran"], dir);
+            Assert.Contains("pass.log", whatRan, StringComparison.Ordinal);
+            Assert.Contains("fail.log", whatRan, StringComparison.Ordinal);
+
+            var whatFailed = await RunAsync(["--color", "never", "log", "what-failed"], dir);
+            Assert.DoesNotContain("pass.log", whatFailed, StringComparison.Ordinal);
+            Assert.Contains("fail.log", whatFailed, StringComparison.Ordinal);
+
+            var registries = await RunAsync(["--color", "never", "log", "registries"], dir);
+            Assert.Contains("tazel_registries.txt", registries, StringComparison.Ordinal);
+            Assert.DoesNotContain("super-secret-value", registries, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    private static async Task<string> RunAsync(string[] args, string directory)
+    {
+        using var output = new StringWriter();
+        var status = await Program.RunAsync(args, directory, output, TestContext.Current.CancellationToken);
+        Assert.Equal(0, status);
+        return output.ToString();
+    }
+}

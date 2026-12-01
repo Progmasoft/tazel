@@ -165,6 +165,9 @@ internal sealed record InitCommand(OutputOptions Output, bool Force) : Command(O
 /// <summary><c>tazel git add</c>: stages the module's files with system <c>git</c>.</summary>
 internal sealed record GitAddCommand(OutputOptions Output) : Command(Output);
 
+/// <summary><c>tazel log &lt;action&gt;</c>: read-only inspection of workspace, cache, runs, daemon, and registries.</summary>
+internal sealed record LogCommand(OutputOptions Output, string Action) : Command(Output);
+
 /// <summary><c>tazel cache keygen</c>: a key pair for signing the results of a remote cache.</summary>
 internal sealed record CacheKeygenCommand(OutputOptions Output, Cache.SigningAlgorithm Algorithm) : Command(Output);
 
