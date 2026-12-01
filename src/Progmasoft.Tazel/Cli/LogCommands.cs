@@ -96,61 +96,23 @@ internal sealed class LogCommands(Reporter reporter, string workingDirectory, Ve
 
     private int Registries()
     {
-        var source = FindRegistriesFile();
-        reporter.Plain($"source: {source ?? "built-in"}");
-        if (source is not null && PrintRedactedRegistries(source))
+        var resolved = Dsl.Registries.TazelRegistriesFile.Load(workingDirectory);
+        reporter.Plain($"source: {resolved.Source ?? "built-in"}");
+        foreach (var entry in resolved.Entries)
         {
-            return 0;
+            var sanitized = SanitizeUri(entry.Address);
+            var tag = entry.IsBuiltIn ? " (built-in)" : string.Empty;
+            reporter.Plain($"{entry.Priority}. {entry.Name}{tag}  {sanitized}");
         }
 
-        reporter.Plain("1. portal-modules (built-in)");
         reporter.Plain("global-credential-providers: (none)");
         return 0;
     }
 
-    private string? FindRegistriesFile()
+    private static string SanitizeUri(Uri uri)
     {
-        var moduleFile = TryModuleRegistriesFile();
-        if (moduleFile is not null)
-        {
-            return moduleFile;
-        }
-
-        var userHome = Environment.GetEnvironmentVariable("TAZEL_HOME");
-        if (string.IsNullOrWhiteSpace(userHome))
-        {
-            return null;
-        }
-
-        var userFile = Path.Combine(userHome, "User", "tazel_registries.txt");
-        return File.Exists(userFile) ? userFile : null;
-    }
-
-    private string? TryModuleRegistriesFile()
-    {
-        try
-        {
-            var path = Path.Combine(ModuleFiles.FindRoot(workingDirectory), "tazel_registries.txt");
-            return File.Exists(path) ? path : null;
-        }
-        catch (ProjectException)
-        {
-            return null;
-        }
-    }
-
-    private bool PrintRedactedRegistries(string path)
-    {
-        var lines = File.ReadAllLines(path)
-            .Select(line => line.Trim())
-            .Where(line => line.Length > 0 && !line.StartsWith('#') && !line.Contains("token", StringComparison.OrdinalIgnoreCase))
-            .ToList();
-        foreach (var line in lines)
-        {
-            reporter.Plain($"  {line}");
-        }
-
-        return lines.Count > 0;
+        var builder = new UriBuilder(uri) { UserName = string.Empty, Password = string.Empty };
+        return builder.Uri.AbsoluteUri.TrimEnd('/');
     }
 
     private int WhatRan(bool failedOnly)

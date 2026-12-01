@@ -1,0 +1,5 @@
+# Default and custom module registries
+1. portal-modules
+
+2. custom
+  "https://tazel.example.com"
