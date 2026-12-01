@@ -361,6 +361,13 @@ internal static class Help
               daemon       whether the daemon is running, version and memory (never starts a daemon)
               registries   effective module repository list and source file (never prints tokens)
             """),
+        ["doctor"] = new("tazel doctor: checks local tools, runtime, KVM/MicroVM, and daemon status.", """
+            tazel doctor
+
+            Checks the local environment (.NET runtime, C/C++ compiler, Zig, git, Linux KVM/MicroVM availability, and
+            whether the .NET daemon is running) and prints a summary table with actionable hints. Runs without a
+            workspace and never starts a daemon.
+            """),
     };
 
     private const string GlobalOptions = """

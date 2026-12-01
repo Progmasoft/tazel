@@ -26,6 +26,7 @@ internal static class CommandMakers
         ["init"] = (scanned, output) => Bare(scanned, new InitCommand(output, scanned.Has("force"))),
         ["git"] = MakeGit,
         ["log"] = MakeLog,
+        ["doctor"] = (scanned, output) => Bare(scanned, new DoctorCommand(output)),
         ["explain"] = (scanned, output) => Explain(output, scanned.Positional, scanned.Has("short"), scanned.Has("long")),
         ["fetch"] = (scanned, output) => Bare(scanned, new FetchCommand(output)),
         ["vendor"] = (scanned, output) => Bare(scanned, new VendorCommand(output)),
