@@ -67,6 +67,9 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
             case LicenseCommand license:
                 reporter.Plain(LicenseText.Format(license.Format));
                 return 0;
+            case ShellCompletionCommand completion:
+                reporter.Plain(ShellCompletion.Generate(completion.Shell));
+                return 0;
             case ExplainCommand explain:
                 Explain(explain);
                 return 0;

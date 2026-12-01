@@ -127,7 +127,13 @@ internal sealed record QueryCommand(OutputOptions Output, QueryKind Kind, string
 
 internal sealed record FetchCommand(OutputOptions Output) : Command(Output);
 
-internal sealed record ExplainCommand(OutputOptions Output, string Code, bool Long) : Command(Output);
+internal sealed record ExplainCommand(OutputOptions Output, string Code, HelpLength Length = HelpLength.Medium) : Command(Output)
+{
+    public bool Long => Length == HelpLength.Long;
+}
+
+/// <summary><c>tazel shell-completion bash|zsh|fish|powershell</c>: emits a shell completion script to stdout.</summary>
+internal sealed record ShellCompletionCommand(OutputOptions Output, ShellKind Shell) : Command(Output);
 
 /// <summary><c>tazel dotnet get &lt;setting&gt;</c>: what this process has for a .NET setting.</summary>
 internal sealed record DotnetGetCommand(OutputOptions Output, string Setting) : Command(Output);
@@ -166,7 +172,7 @@ internal static class CommandLine
     /// <summary>The commands, as <c>tazel help</c> lists them.</summary>
     public static IReadOnlyList<string> Commands { get; } =
         ["build", "run", "test", "coverage", "query", "cquery", "aquery", "fetch", "vendor", "clean", "package", "custom",
-            "portal-modules", "cache", "explain", "version", "help", "license", "dotnet", "limited-time", "options", "custom-cmds", "envs", "tool", "ignore"];
+            "portal-modules", "cache", "explain", "version", "help", "license", "shell-completion", "dotnet", "limited-time", "options", "custom-cmds", "envs", "tool", "ignore"];
 
     private enum Kind
     {
@@ -210,7 +216,7 @@ internal static class CommandLine
         new("linker-options", Kind.List, null, Building),
         new("zig-compiler-options", Kind.List, null, Building),
         new("expunge", Kind.Flag, null, "clean"),
-        new("short", Kind.Flag, null, "help"),
+        new("short", Kind.Flag, null, "help", "explain"),
         new("long", Kind.Flag, null, "help", "explain"),
         new("exact", Kind.Flag, null, "portal-modules"),
         new("algorithm", Kind.Value, ["ed25519", "rsa-4096", "ml-dsa"], "cache"),
@@ -358,7 +364,7 @@ internal static class CommandLine
         ["query"] = (scanned, output) => MakeQuery(scanned, output, QueryKind.Query),
         ["cquery"] = (scanned, output) => MakeQuery(scanned, output, QueryKind.CQuery),
         ["aquery"] = (scanned, output) => MakeQuery(scanned, output, QueryKind.AQuery),
-        ["explain"] = (scanned, output) => Explain(output, scanned.Positional, scanned.Has("long")),
+        ["explain"] = (scanned, output) => Explain(output, scanned.Positional, scanned.Has("short"), scanned.Has("long")),
         ["fetch"] = (scanned, output) => Bare(scanned, new FetchCommand(output)),
         ["vendor"] = (scanned, output) => Bare(scanned, new VendorCommand(output)),
         ["portal-modules"] = (scanned, output) => PortalModules(output, scanned.Positional, scanned.Has("exact")),
@@ -369,6 +375,7 @@ internal static class CommandLine
             : new CustomCommandLine(output, scanned.Positional),
         ["version"] = (scanned, output) => Bare(scanned, new VersionCommand(output)),
         ["license"] = MakeLicense,
+        ["shell-completion"] = MakeShellCompletion,
         // The one word after it is case-sensitive: C#, as the language is written.
         ["limited-time"] = (scanned, output) => scanned.Positional is ["C#"]
             ? new MigrateCommand(output)
@@ -835,8 +842,34 @@ internal static class CommandLine
         return new PortalModulesCommand(output, positional[0] == "search" ? PortalAction.Search : PortalAction.Info, query, exact);
     }
 
-    private static ExplainCommand Explain(OutputOptions output, List<string> positional, bool @long)
+    private static Command MakeShellCompletion(Scanned scanned, OutputOptions output)
     {
+        if (scanned.Positional.Count != 1)
+        {
+            throw new CommandLineException("tazel shell-completion takes one shell: bash, zsh, fish or powershell");
+        }
+
+        var raw = scanned.Positional[0];
+        if (ShellCompletion.TryParse(raw, out var shell))
+        {
+            return new ShellCompletionCommand(output, shell);
+        }
+
+        var near = raw.Equals("pwsh", StringComparison.OrdinalIgnoreCase) || raw.Equals("ps", StringComparison.OrdinalIgnoreCase)
+            ? "powershell"
+            : Suggestions.Nearest(raw, ShellCompletion.Names);
+        throw new CommandLineException(
+            $"tazel shell-completion takes bash, zsh, fish or powershell, not '{raw}'" +
+            (near is null ? "" : $"; did you mean {near}?"));
+    }
+
+    private static ExplainCommand Explain(OutputOptions output, List<string> positional, bool @short, bool @long)
+    {
+        if (@short && @long)
+        {
+            throw new CommandLineException("--short and --long cannot be used together");
+        }
+
         if (positional.Count != 1)
         {
             throw new CommandLineException("tazel explain takes one error code, such as tazel explain E0406");
@@ -854,7 +887,8 @@ internal static class CommandLine
             throw new CommandLineException($"Tazel has no error {code}{(near is null ? "" : $"; did you mean {near}?")}");
         }
 
-        return new ExplainCommand(output, code, @long);
+        var length = @short ? HelpLength.Short : @long ? HelpLength.Long : HelpLength.Medium;
+        return new ExplainCommand(output, code, length);
     }
 
     private static void NoPositional(string command, List<string> positional)

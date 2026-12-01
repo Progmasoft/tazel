@@ -127,31 +127,34 @@ internal sealed partial class Commands
         return new PackageId(null, path);
     }
 
-    /// <summary>What an error code means; with --long, why, and the wrong and right text side by side.</summary>
+    /// <summary>What an error code means; --short is one line, default adds the first sentence and example, --long shows all.</summary>
     private void Explain(ExplainCommand command)
     {
         var entry = ErrorCodes.Find(command.Code)!;
         if (!reporter.Rich)
         {
-            reporter.Explanation(entry, command.Long, Related(entry));
+            reporter.Explanation(entry, command.Length, Related(entry));
             return;
         }
 
         var fancy = reporter.Console.Profile.Capabilities.Unicode;
         reporter.Console.MarkupLine(
             $"[red bold]{(fancy ? "✖ " : "")}{Markup.Escape(entry.Code)}[/]: [bold]{Markup.Escape(entry.Title)}[/]  [grey]({Markup.Escape(entry.Where)})[/]");
-        if (command.Long)
+        switch (command.Length)
         {
-            ExplainLong(entry, fancy);
-        }
-        else
-        {
-            ExplainShort(entry, fancy);
+            case HelpLength.Short:
+                break;
+            case HelpLength.Long:
+                ExplainLong(entry, fancy);
+                break;
+            default:
+                ExplainMedium(entry, fancy);
+                break;
         }
     }
 
     /// <summary>The first sentence of the explanation and the fixed text.</summary>
-    private void ExplainShort(ErrorCode entry, bool fancy)
+    private void ExplainMedium(ErrorCode entry, bool fancy)
     {
         var console = reporter.Console;
         var first = entry.Explanation.IndexOf(". ", StringComparison.Ordinal);

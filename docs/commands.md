@@ -22,7 +22,40 @@
 | `tazel package` | writes `.tazel/package/$group.$module-$version.tazel.tar.xz` and its `.sha256sums` |
 | `tazel custom <name> [arguments]` | runs a command of the `tazel_custom.txt` of the current directory |
 | `tazel version`, `tazel help [command] [--short\|--long]` | print the version, or what Tazel or one command does (medium by default, `--short` brief, `--long` full) |
+| `tazel explain <code> [--short\|--long]` | explains an error code (`--short` one-line summary, medium by default, `--long` full with examples and related codes) |
 | `tazel license [--output\|-o text\|md\|markdown\|rst]` | prints Tazel's MIT license, the Progmasoft Patent Grant 1.1, and the licenses of shipped libraries to stdout |
+| `tazel shell-completion bash\|zsh\|fish\|powershell` | prints a shell completion script to stdout (PowerShell requires 5.1 or later; e.g. `source <(tazel shell-completion zsh)`) |
+
+## Shell completion
+
+`tazel shell-completion` writes a completion script to standard output and works outside any module.
+
+```sh
+# Bash
+source <(tazel shell-completion bash)
+
+# Zsh
+source <(tazel shell-completion zsh)
+
+# Fish
+tazel shell-completion fish > ~/.config/fish/completions/tazel.fish
+```
+
+```powershell
+# PowerShell 5.1 or later
+tazel shell-completion powershell | Out-String | Invoke-Expression
+```
+
+Plugin managers are supported directly from this repository:
+
+- **Oh My Zsh:** clone into `$ZSH_CUSTOM/plugins/tazel` and add `tazel` to `plugins=(...)` in `~/.zshrc`:
+  ```sh
+  git clone https://github.com/Progmasoft/tazel.git "${ZSH_CUSTOM:-$HOME/.oh-my-zsh/custom}/plugins/tazel"
+  ```
+- **Fisher (Fish):**
+  ```fish
+  fisher install Progmasoft/tazel
+  ```
 
 ## Options
 

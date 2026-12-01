@@ -405,18 +405,25 @@ internal sealed class Reporter : IDisposable
     }
 
     /// <summary>
-    /// What an error code means, for the formats other than rich-stdio (which <c>tazel explain</c> draws itself): the
-    /// first sentence and the right text, or with <paramref name="full"/> all of it and the other codes of its file.
+    /// What an error code means, for the formats other than rich-stdio (which <c>tazel explain</c> draws itself):
+    /// short is code, title and where; medium adds the first sentence and right text; long adds everything and related codes.
     /// </summary>
-    public void Explanation(ErrorCode entry, bool full, IReadOnlyList<string> related)
+    public void Explanation(ErrorCode entry, Cli.HelpLength length, IReadOnlyList<string> related)
     {
         ArgumentNullException.ThrowIfNull(entry);
         var first = entry.Explanation.IndexOf(". ", StringComparison.Ordinal);
+        var text = length switch
+        {
+            Cli.HelpLength.Short => null,
+            Cli.HelpLength.Long => entry.Explanation,
+            _ => first < 0 ? entry.Explanation : entry.Explanation[..(first + 1)],
+        };
         Send(new Message("explanation", new Field("code", entry.Code), new Field("title", entry.Title),
             new Field("where", entry.Where),
-            new Field("text", full || first < 0 ? entry.Explanation : entry.Explanation[..(first + 1)]),
-            new Field("wrong", full ? entry.Wrong : null), new Field("right", entry.Right),
-            new Field("related", full && related.Count > 0 ? related : null)));
+            new Field("text", text),
+            new Field("wrong", length == Cli.HelpLength.Long ? entry.Wrong : null),
+            new Field("right", length == Cli.HelpLength.Short ? null : entry.Right),
+            new Field("related", length == Cli.HelpLength.Long && related.Count > 0 ? related : null)));
     }
 
     private static string StatusName(TestStatus status) => status switch
