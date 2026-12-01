@@ -5,6 +5,9 @@
 
 ## Unreleased
 
+- Added `tazel_registries.txt` lexer and parser (`Progmasoft.Tazel.Dsl.Registries`), error code `E0510`, fuzz target
+  `registries`, and structured priority/URL reporting in `tazel log registries`.
+
 ## 0.4.0 - 2026-12-02
 
 - Added `tazel dump` (reads the running daemon and Cedre Celeste state with `--cedre-celeste`, `--daemon`, `--watcher`,

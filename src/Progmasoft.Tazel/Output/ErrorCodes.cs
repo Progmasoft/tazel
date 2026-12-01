@@ -90,6 +90,7 @@ internal static partial class ErrorCodes
     public const string Tool = "E0507";
     public const string CacheBroken = "E0508";
     public const string License = "E0509";
+    public const string RegistriesInvalid = "E0510";
     public const string Label = "E0600";
 
     private const string Lexer = "the text files: tazel_custom.txt, tazel_options.txt and tazel_envs.txt";
@@ -345,6 +346,10 @@ internal static partial class ErrorCodes
             "4096-bit key for RSA and 1952 bytes for ML-DSA-65; a signing key is a 32-byte seed for Ed25519 and " +
             "ML-DSA-65 and a PKCS #8 key for RSA. tazel cache keygen makes a pair.",
             "PublicKey = \"AAECAwQF...\"", "PublicKey = \"ed25519:AAECAwQF...\"", "MODULE.csx"),
+        new(RegistriesInvalid, "a tazel_registries.txt file Tazel cannot read",
+            "tazel_registries.txt lists numbered module registries in priority order with indented quoted HTTP/HTTPS URLs; " +
+            "'portal-modules' is a built-in keyword with no address line.",
+            "1. custom\n  not-a-url", "1. portal-modules\n2. custom\n  \"https://tazel.example.com\"", "tazel_registries.txt"),
         new(Label, "a label Tazel cannot read",
             "A label names a target: //dir:name, //:name, :name in the current package, @dependency//dir:name; //dir/... " +
             "and //... are patterns of packages. Names hold letters, digits and _ + . -.",
