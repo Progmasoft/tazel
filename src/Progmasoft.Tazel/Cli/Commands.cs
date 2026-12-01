@@ -47,6 +47,7 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
             GitAddCommand => new GitCommands(reporter, workingDirectory).AddAsync(TazelVersion),
             NewCommand create => Task.FromResult(new NewInitCommands(reporter, workingDirectory).New(create.Name, create.Force)),
             InitCommand init => Task.FromResult(new NewInitCommands(reporter, workingDirectory).Init(init.Force)),
+            LogCommand log => Task.FromResult(new LogCommands(reporter, workingDirectory, TazelVersion).Run(log.Action)),
             CustomCommandLine custom => CustomAsync(custom, cancel),
             CacheCheckCommand check => CacheCheckAsync(check, cancel),
             ToolLaunchCommand tool => Task.FromResult(LaunchTool(tool)),

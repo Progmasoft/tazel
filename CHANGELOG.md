@@ -5,6 +5,9 @@
 
 ## Unreleased
 
+- `tazel log cache|workspace|what-ran|what-failed|what-up|snoop|daemon|registries` adds read-only inspection commands
+  for workspace root, cache sizes, recent runs, daemon status, and effective registries (never printing tokens).
+
 - `tazel new <name> [--force]` and `tazel init [--force]` interactively create `MODULE.csx` (with SPDX license
   validation), `.gitignore` (`/.tazel`), and a local Git repository.
 - `tazel git add` stages the module's files with system `git`, respecting `.gitignore`.

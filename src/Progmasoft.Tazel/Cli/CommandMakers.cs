@@ -25,6 +25,7 @@ internal static class CommandMakers
         ["new"] = MakeNew,
         ["init"] = (scanned, output) => Bare(scanned, new InitCommand(output, scanned.Has("force"))),
         ["git"] = MakeGit,
+        ["log"] = MakeLog,
         ["explain"] = (scanned, output) => Explain(output, scanned.Positional, scanned.Has("short"), scanned.Has("long")),
         ["fetch"] = (scanned, output) => Bare(scanned, new FetchCommand(output)),
         ["vendor"] = (scanned, output) => Bare(scanned, new VendorCommand(output)),
@@ -68,6 +69,19 @@ internal static class CommandMakers
         ? new GitAddCommand(output)
         : throw new CommandLineException("tazel git takes add: tazel git add" +
             (scanned.Positional.Count > 0 && Suggestions.Nearest(scanned.Positional[0], ["add"]) is { } near ? $"; did you mean {near}?" : ""));
+
+    private static Command MakeLog(ScannedCommand scanned, OutputOptions output)
+    {
+        var actions = new[] { "cache", "workspace", "what-ran", "what-failed", "what-up", "snoop", "daemon", "registries" };
+        if (scanned.Positional.Count == 1 && actions.Contains(scanned.Positional[0], StringComparer.Ordinal))
+        {
+            return new LogCommand(output, scanned.Positional[0]);
+        }
+
+        var near = scanned.Positional.Count > 0 ? Suggestions.Nearest(scanned.Positional[0], actions) : null;
+        throw new CommandLineException(
+            $"tazel log takes {string.Join(", ", actions)}{(near is null ? "" : $"; did you mean {near}?")}");
+    }
 
     private static Command MakeRun(ScannedCommand scanned, OutputOptions output)
     {

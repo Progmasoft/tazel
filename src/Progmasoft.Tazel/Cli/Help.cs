@@ -355,6 +355,19 @@ internal static class Help
             Stages MODULE.csx, reachable BUILD.csx files, target sources/headers/data, configuration files, LOCK.sqlite3,
             .tazelignore and .gitignore using system git add -- <paths>, respecting .gitignore.
             """),
+        ["log"] = new("tazel log cache|workspace|what-ran|what-failed|what-up|snoop|daemon|registries: inspects workspace and cache state.", """
+            tazel log cache|workspace|what-ran|what-failed|what-up|snoop|daemon|registries
+
+            Read-only inspection commands:
+              cache        state and size of local .tazel caches
+              workspace    root directory of the current module
+              what-ran     recent recorded runs, newest first
+              what-failed  recent failed runs, newest first
+              what-up      operations currently in progress on the daemon
+              snoop        watch operations in progress on the daemon
+              daemon       whether the daemon is running, version and memory (never starts a daemon)
+              registries   effective module repository list and source file (never prints tokens)
+            """),
     };
 
     private const string GlobalOptions = """
