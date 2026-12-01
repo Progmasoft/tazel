@@ -49,8 +49,14 @@ public sealed class DaemonTests
         Assert.Equal(0, DaemonConfig.ParseIdleMinutes("0"));
         Assert.Equal(45, DaemonConfig.ParseIdleMinutes("45"));
         Assert.Equal(2L * 1024 * 1024 * 1024, DaemonConfig.ParseHeapSize(null));
+        Assert.Equal(2L * 1024 * 1024 * 1024, DaemonConfig.ParseHeapSize("invalid"));
+        Assert.Equal(2L * 1024 * 1024 * 1024, DaemonConfig.ParseHeapSize("99999999999999g"));
         Assert.Equal(512L * 1024 * 1024, DaemonConfig.ParseHeapSize("512m"));
         Assert.Equal(1024L * 1024, DaemonConfig.ParseHeapSize("1024k"));
+        Assert.Equal(4096L, DaemonConfig.ParseHeapSize("4096"));
+        Assert.Equal(DaemonMode.Auto, DaemonConfig.ParseMode("unknown"));
+        Assert.Equal(180, DaemonConfig.ParseIdleMinutes("-5"));
+        Assert.Equal(180, DaemonConfig.ParseIdleMinutes("abc"));
 
         var hash = DaemonConfig.HashInstallPath("/usr/local/bin/tazel");
         Assert.Equal(16, hash.Length);
@@ -94,6 +100,15 @@ public sealed class DaemonTests
             var logOut = writer.ToString();
             Assert.Contains("running: true", logOut, StringComparison.Ordinal);
             Assert.Contains($"pid:     {Environment.ProcessId}", logOut, StringComparison.Ordinal);
+
+            // Unsupported protocol version returns Ok = false without crashing the server.
+            var badReply = await DaemonProtocol.SendAsync(
+                config.SocketPath,
+                new DaemonRequest(999, "status"),
+                TimeSpan.FromSeconds(2),
+                cts.Token);
+            Assert.NotNull(badReply);
+            Assert.False(badReply.Ok);
 
             var reply = await DaemonProtocol.SendAsync(
                 config.SocketPath,
@@ -181,6 +196,15 @@ public sealed class DaemonTests
             var killed = await DaemonClient.KillAsync(runConfig, CancellationToken.None);
             Assert.True(killed.Ok, killed.Message);
             Assert.Null(await DaemonClient.TryStatusAsync(runConfig, CancellationToken.None));
+
+            // Exercise Program.RunAsync dispatch for start -> restart -> terminate.
+            using var startOut = new StringWriter();
+            Assert.Equal(0, await Program.RunAsync(["--color", "never", "dotnet", "daemon", "start"], dir, startOut, CancellationToken.None));
+            using var restartOut = new StringWriter();
+            Assert.Equal(0, await Program.RunAsync(["--color", "never", "dotnet", "daemon", "restart"], dir, restartOut, CancellationToken.None));
+            using var termOut = new StringWriter();
+            Assert.Equal(0, await Program.RunAsync(["--color", "never", "dotnet", "daemon", "terminate"], dir, termOut, CancellationToken.None));
+            Assert.Contains("daemon terminated", termOut.ToString(), StringComparison.Ordinal);
         }
         finally
         {
