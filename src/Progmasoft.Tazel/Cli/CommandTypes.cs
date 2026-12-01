@@ -170,6 +170,23 @@ internal sealed record LogCommand(OutputOptions Output, string Action) : Command
 /// <summary><c>tazel doctor</c>: read-only environment diagnostics with actionable hints.</summary>
 internal sealed record DoctorCommand(OutputOptions Output) : Command(Output);
 
+/// <summary><c>tazel dump</c>: inspects the running daemon and Cedre Celeste state.</summary>
+internal sealed record DumpCommand(
+    OutputOptions Output,
+    string CedreCelesteView,
+    bool IncludeDaemon,
+    bool IncludeWatcher,
+    bool IncludeScripts,
+    bool IncludeExecutor,
+    bool IncludeMemory,
+    string? Filter,
+    string? Label,
+    string Format) : Command(Output);
+
+/// <summary><c>tazel ide compdb</c>: writes <c>compile_commands.json</c> for C/C++/ObjC tools.</summary>
+internal sealed record IdeCompdbCommand(
+    OutputOptions Output, IReadOnlyList<string> Labels, BuildFlags Flags, string? OutputPath) : Command(Output);
+
 /// <summary><c>tazel cache keygen</c>: a key pair for signing the results of a remote cache.</summary>
 internal sealed record CacheKeygenCommand(OutputOptions Output, Cache.SigningAlgorithm Algorithm) : Command(Output);
 
