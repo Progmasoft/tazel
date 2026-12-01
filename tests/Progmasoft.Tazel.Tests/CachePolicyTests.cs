@@ -101,6 +101,27 @@ public sealed class CachePolicyTests
     }
 
     [Fact]
+    public async Task NoCacheFailureKeepsAnEarlierTestPass()
+    {
+        Assert.SkipWhen(Host.Which("cc") is null && Host.Which("gcc") is null && Host.Which("clang") is null, "no C compiler");
+        using var module = new TemporaryModule()
+            .Write("MODULE.csx", TemporaryModule.ModuleFile)
+            .Write("BUILD.csx", "using Progmasoft.Tazel.Dsl.Build.Prelude;\nCC.Test(\"gate_test\", new() { Sources = [\"gate.c\"] });\n");
+        var flag = Path.Combine(module.Root, "fail.flag");
+        var flagLiteral = flag.Replace("\\", "/", StringComparison.Ordinal);
+        module.Write("gate.c", $"#include <stdio.h>\nint main(void) {{ FILE *f = fopen(\"{flagLiteral}\", \"r\"); if (f) {{ fclose(f); return 1; }} return 0; }}\n");
+        Assert.Contains("PASSED", await Ok(module, "test", "//:gate_test"), StringComparison.Ordinal);
+        // Trigger a failure under --no-cache without changing declared test inputs.
+        File.WriteAllText(flag, "fail");
+        var (status, output) = await module.TazelAsync(".", ["--color", "never", "test", "//:gate_test", "--no-cache"]);
+        Assert.NotEqual(0, status);
+        Assert.Contains("FAILED", output, StringComparison.Ordinal);
+        // The earlier recorded pass must survive the --no-cache run.
+        File.Delete(flag);
+        Assert.Contains("PASSED (cached)", await Ok(module, "test", "//:gate_test"), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task NoCacheDominatesRecompile()
     {
         Assert.SkipWhen(Host.Which("cc") is null && Host.Which("gcc") is null && Host.Which("clang") is null, "no C compiler");
