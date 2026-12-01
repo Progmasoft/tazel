@@ -88,7 +88,7 @@ internal static class Help
             {BuildOptions}
             """),
         ["query"] = new("tazel query <expression>: answers about the targets and what they depend on.", """
-            tazel query <expression> [--output label|label_kind]
+            tazel query <expression> [--output label|labelkind|build|package|location|graph|xml|proto|streamedproto|streamed-jsonproto|csx|C#|minrank|maxrank]
 
             Answers about the target graph from the project files alone.
               //dir:name, //dir/..., //...    targets and target patterns
@@ -101,11 +101,11 @@ internal static class Help
 
             Examples:
               tazel query 'deps(//app:greeter)'
-              tazel query 'rdeps(//..., //core:core)' --output label_kind
-              tazel query '//... - tests(//...)'
+              tazel query 'rdeps(//..., //core:core)' --output labelkind
+              tazel query '//... - tests(//...)' --output graph
             """),
         ["cquery"] = new("tazel cquery <expression>: query for the platform and mode of the command.", $"""
-            tazel cquery <expression> [--output label|label_kind] [options]
+            tazel cquery <expression> [--output label|labelkind|build|package|location|graph|xml|proto|streamedproto|streamed-jsonproto|csx|C#|minrank|maxrank] [options]
 
             Answers as tazel query does, for the platform and mode of the command: what does not build for the
             platform is left out, and each target is printed with its configuration, such as (linux-amd64-debug).

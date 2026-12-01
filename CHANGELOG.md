@@ -5,6 +5,10 @@
 
 ## Unreleased
 
+- `query`, `cquery`, and `aquery` now support `--output` types `label`, `labelkind`, `build`, `package`, `location`,
+  `graph`, `xml`, `proto`, `streamedproto`, `streamed-jsonproto`, `csx`/`C#`, `minrank`, and `maxrank` (no underscores;
+  `label_kind` suggests `labelkind`, `starlark` suggests `csx`).
+
 - `tazel log cache|workspace|what-ran|what-failed|what-up|snoop|daemon|registries` adds read-only inspection commands
   for workspace root, cache sizes, recent runs, daemon status, and effective registries (never printing tokens).
 
