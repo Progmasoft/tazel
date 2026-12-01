@@ -100,10 +100,14 @@ internal static class CommandMakers
         }
 
         var format = scanned.Last("output") ?? "label";
-        var allowed = new[] { "label", "label_kind" };
+        var allowed = QueryOutput.AllowedFormats;
         if (!allowed.Contains(format, StringComparer.Ordinal))
         {
-            var near = Suggestions.Nearest(format, allowed);
+            var near = format == "label_kind" ? "labelkind"
+                : format == "streamed_proto" ? "streamedproto"
+                : format == "streamed_jsonproto" ? "streamed-jsonproto"
+                : format == "starlark" ? "csx"
+                : Suggestions.Nearest(format, allowed);
             throw new CommandLineException(
                 $"--output takes {string.Join(", ", allowed)}, not '{format}'" +
                 (near is null ? "" : $"; did you mean --output {near}?"));

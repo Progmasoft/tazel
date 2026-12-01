@@ -38,20 +38,12 @@ internal sealed partial class Commands
         switch (query.Kind)
         {
             case QueryKind.Query:
-                foreach (var target in targets)
-                {
-                    reporter.Plain(query.Format == "label_kind" ? $"{Query.KindOf(target)} {target.Label}" : target.Label.ToString());
-                }
-
+                QueryOutput.WriteTargets(reporter, targets, query.Format, configuration: null);
                 return 0;
             case QueryKind.CQuery:
                 var selector = new Selector(workspace, platform);
-                foreach (var target in targets.Where(target => selector.Incompatibility(target) is null))
-                {
-                    var label = $"{target.Label} ({configuration})";
-                    reporter.Plain(query.Format == "label_kind" ? $"{Query.KindOf(target)} {label}" : label);
-                }
-
+                var matched = targets.Where(target => selector.Incompatibility(target) is null).ToList();
+                QueryOutput.WriteTargets(reporter, matched, query.Format, configuration);
                 return 0;
             default:
                 var compatible = new Selector(workspace, platform);
@@ -78,9 +70,7 @@ internal sealed partial class Commands
 
                     foreach (var action in Owned(main, target, planner).Where(seen.Add))
                     {
-                        reporter.Plain($"action '{action.Description}'\n  Target: {target.Label} ({configuration})\n" +
-                            $"  Command: {(action.Work is null ? Reporter.Quote(action.Command) : "(in Tazel) " + string.Join(' ', action.Command))}\n" +
-                            $"  Inputs: [{string.Join(", ", action.Inputs)}]\n  Outputs: [{string.Join(", ", action.Outputs)}]\n");
+                        QueryOutput.WriteAction(reporter, action, target, configuration, query.Format);
                     }
                 }
 

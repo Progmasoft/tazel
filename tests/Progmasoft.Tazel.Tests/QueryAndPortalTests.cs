@@ -74,7 +74,7 @@ public sealed class QueryTests
         Assert.Contains("//:app (linux-amd64-debug)", output, StringComparison.Ordinal);
         Assert.DoesNotContain("//:mac", output, StringComparison.Ordinal);
 
-        (status, output) = await module.TazelAsync(".", "query", "//...", "--output", "label_kind", "--quiet");
+        (status, output) = await module.TazelAsync(".", "query", "//...", "--output", "labelkind", "--quiet");
         Assert.True(status == 0, output);
         Assert.Contains("ObjectiveC.StaticLibrary //:mac", output, StringComparison.Ordinal);
 
