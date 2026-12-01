@@ -173,6 +173,18 @@ internal static class RegistryLexer
 
     private static (bool Indented, int NextIndex, int NextLine) ReadIndentation(string text, int index, int line, string file)
     {
+        var (spaces, tabs, nextIndex) = CountIndentation(text, index);
+        if (IsBlankOrComment(text, nextIndex))
+        {
+            return (false, nextIndex, line);
+        }
+
+        ValidateIndentation(spaces, tabs, text, file, line);
+        return (spaces > 0 || tabs > 0, nextIndex, line);
+    }
+
+    private static (int Spaces, int Tabs, int NextIndex) CountIndentation(string text, int index)
+    {
         var spaces = 0;
         var tabs = 0;
         var i = index;
@@ -190,11 +202,14 @@ internal static class RegistryLexer
             i++;
         }
 
-        if (i >= text.Length || IsLineBreak(text[i]) || text[i] == '#')
-        {
-            return (false, i, line);
-        }
+        return (spaces, tabs, i);
+    }
 
+    private static bool IsBlankOrComment(string text, int index) =>
+        index >= text.Length || IsLineBreak(text[index]) || text[index] == '#';
+
+    private static void ValidateIndentation(int spaces, int tabs, string text, string file, int line)
+    {
         if (spaces > 0 && tabs > 0)
         {
             throw Fail(text, file, line, 1, "mixed tabs and spaces in indentation",
@@ -206,8 +221,6 @@ internal static class RegistryLexer
             throw Fail(text, file, line, 1, $"indentation of {spaces} space(s) is not a multiple of 2",
                 "indent with tabs or spaces in multiples of 2");
         }
-
-        return (spaces > 0 || tabs > 0, i, line);
     }
 
     private static (int NextIndex, int NextLine) ReadLineTokens(
