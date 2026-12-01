@@ -21,8 +21,8 @@ internal static class LicenseText
         new("BouncyCastle.Cryptography", "MIT", "https://github.com/bcgit/bc-csharp"),
     ];
 
-    /// <summary>Formats Tazel's license and shipped third-party notices in <paramref name="format"/>.</summary>
-    public static string Format(LicenseFormat format) => format switch
+    /// <summary>Formats Tazel's license and shipped third-party notices in <paramref name="kind"/>.</summary>
+    public static string Format(LicenseFormat kind) => kind switch
     {
         LicenseFormat.Text => PlainText(),
         LicenseFormat.Markdown => Markdown(),
