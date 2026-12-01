@@ -81,47 +81,61 @@ internal sealed class LogCommands(Reporter reporter, string workingDirectory, Ve
 
     private int Registries()
     {
-        string? moduleRoot = null;
-        try
+        var source = FindRegistriesFile();
+        reporter.Plain($"source: {source ?? "built-in"}");
+        if (source is not null && PrintRedactedRegistries(source))
         {
-            moduleRoot = ModuleFiles.FindRoot(workingDirectory);
-        }
-        catch (ProjectException)
-        {
-            // Outside a module: show user/built-in registries.
-        }
-
-        var moduleFile = moduleRoot is null ? null : Path.Combine(moduleRoot, "tazel_registries.txt");
-        var userHome = Environment.GetEnvironmentVariable("TAZEL_HOME");
-        var userFile = string.IsNullOrWhiteSpace(userHome)
-            ? null
-            : Path.Combine(userHome, "User", "tazel_registries.txt");
-
-        var source = moduleFile is not null && File.Exists(moduleFile) ? moduleFile
-            : userFile is not null && File.Exists(userFile) ? userFile
-            : "built-in";
-
-        reporter.Plain($"source: {source}");
-        if (source != "built-in")
-        {
-            var lines = File.ReadAllLines(source)
-                .Select(line => line.Trim())
-                .Where(line => line.Length > 0 && !line.StartsWith('#') && !line.Contains("token", StringComparison.OrdinalIgnoreCase))
-                .ToList();
-            if (lines.Count > 0)
-            {
-                foreach (var line in lines)
-                {
-                    reporter.Plain($"  {line}");
-                }
-
-                return 0;
-            }
+            return 0;
         }
 
         reporter.Plain("1. portal-modules (built-in)");
         reporter.Plain("global-credential-providers: (none)");
         return 0;
+    }
+
+    private string? FindRegistriesFile()
+    {
+        var moduleFile = TryModuleRegistriesFile();
+        if (moduleFile is not null)
+        {
+            return moduleFile;
+        }
+
+        var userHome = Environment.GetEnvironmentVariable("TAZEL_HOME");
+        if (string.IsNullOrWhiteSpace(userHome))
+        {
+            return null;
+        }
+
+        var userFile = Path.Combine(userHome, "User", "tazel_registries.txt");
+        return File.Exists(userFile) ? userFile : null;
+    }
+
+    private string? TryModuleRegistriesFile()
+    {
+        try
+        {
+            var path = Path.Combine(ModuleFiles.FindRoot(workingDirectory), "tazel_registries.txt");
+            return File.Exists(path) ? path : null;
+        }
+        catch (ProjectException)
+        {
+            return null;
+        }
+    }
+
+    private bool PrintRedactedRegistries(string path)
+    {
+        var lines = File.ReadAllLines(path)
+            .Select(line => line.Trim())
+            .Where(line => line.Length > 0 && !line.StartsWith('#') && !line.Contains("token", StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        foreach (var line in lines)
+        {
+            reporter.Plain($"  {line}");
+        }
+
+        return lines.Count > 0;
     }
 
     private int WhatRan(bool failedOnly)
