@@ -5,6 +5,10 @@
 
 ## Unreleased
 
+- `tazel version` now supports `-V`/`--verbose` and `-o`/`--output text|json`.
+- `tazel clean` now supports `--dry-run` (lists directories and byte sizes without deleting).
+- `tazel package` now supports `--list`, `--allow-dirty`, and `-o`/`--output-dir <dir>`.
+
 - `tazel explain <code>` now supports `--short` (brief one-line summary) alongside the medium default and `--long` (full).
 - `tazel shell-completion bash|zsh|fish|powershell` emits shell completion scripts to standard output without requiring a
   module (PowerShell requires 5.1 or later; e.g. `source <(tazel shell-completion zsh)`), with built-in Oh My Zsh

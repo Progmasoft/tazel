@@ -197,10 +197,12 @@ internal static class Help
               tazel explain E0406
               tazel explain E0406 --long
             """),
-        ["version"] = new("tazel version: prints the version of Tazel.", """
-            tazel version
+        ["version"] = new("tazel version [-V|--verbose] [-o|--output text|json]: prints the version of Tazel.", """
+            tazel version [-V|--verbose] [-o|--output text|json]
 
             Prints the version of Tazel, the .NET runtime it runs on and the platform of this machine.
+              -V, --verbose             adds the commit and release kind
+              -o, --output text|json    output format; default: text
             """),
         ["help"] = new("tazel help [command] [--short|--long]: prints help.", """
             tazel help [command] [--short|--long]
