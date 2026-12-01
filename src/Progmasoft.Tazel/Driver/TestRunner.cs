@@ -131,7 +131,7 @@ internal sealed class TestRunner(OutputLayout layout, int jobs, Reporter reporte
             return cached;
         }
 
-        // --no-cache keeps an earlier pass; only a failure below makes it untrue.
+        // --no-cache never writes or deletes the recorded pass.
         Forget(run, keepPass: noCache);
         var attempts = settings.Flaky ? 3 : 1;
         var watch = Stopwatch.StartNew();
@@ -152,11 +152,6 @@ internal sealed class TestRunner(OutputLayout layout, int jobs, Reporter reporte
             {
                 log.Append(CultureInfo.InvariantCulture, $"--- attempt {attempt} failed; the test is flaky, so it runs again ---\n");
             }
-        }
-
-        if (File.Exists(run.Passed))
-        {
-            File.Delete(run.Passed);
         }
 
         return new TestOutcome(run.Label, timedOut ? TestStatus.TimedOut : TestStatus.Failed, watch.Elapsed, log.ToString());
