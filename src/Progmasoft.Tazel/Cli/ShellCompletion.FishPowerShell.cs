@@ -7,9 +7,9 @@ using System.Text;
 
 namespace Progmasoft.Tazel.Cli;
 
-internal static partial class ShellCompletion
+internal static class FishPowerShellCompletions
 {
-    private static string Fish()
+    internal static string Fish()
     {
         var sb = new StringBuilder();
         sb.AppendLine("# Tazel shell completion for Fish.");
@@ -69,7 +69,7 @@ internal static partial class ShellCompletion
         sb.AppendLine("complete -c tazel -s h -l help -d 'Show help'");
         sb.AppendLine();
         sb.AppendLine("# Commands");
-        foreach (var (cmd, desc) in CommandDescriptions)
+        foreach (var (cmd, desc) in ShellCompletion.CommandDescriptions)
         {
             sb.Append("complete -c tazel -n '__fish_use_subcommand' -a '").Append(cmd)
                 .Append("' -d '").Append(desc.Replace("'", "\\'", StringComparison.Ordinal)).AppendLine("'");
@@ -135,12 +135,12 @@ internal static partial class ShellCompletion
         }
     }
 
-    private static string PowerShell()
+    internal static string PowerShell()
     {
         // Strictly compatible with Windows PowerShell 5.1 and later (no PowerShell 7-only syntax).
         var commandList = string.Join(", ", CommandLine.Commands.Select(c => $"'{c}'"));
-        var globalList = string.Join(", ", GlobalFlags.Select(f => $"'{f}'"));
-        var buildList = string.Join(", ", BuildFlags.Select(f => $"'{f}'"));
+        var globalList = string.Join(", ", ShellCompletion.GlobalFlags.Select(f => $"'{f}'"));
+        var buildList = string.Join(", ", ShellCompletion.BuildFlags.Select(f => $"'{f}'"));
         return $$"""
             # Tazel shell completion for PowerShell (requires PowerShell 5.1 or later).
             # Load in the current shell: tazel shell-completion powershell | Out-String | Invoke-Expression

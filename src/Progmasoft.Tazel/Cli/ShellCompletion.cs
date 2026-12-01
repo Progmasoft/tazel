@@ -18,12 +18,12 @@ internal enum ShellKind
 }
 
 /// <summary>Generates shell completion scripts for <c>tazel</c>.</summary>
-internal static partial class ShellCompletion
+internal static class ShellCompletion
 {
     /// <summary>The accepted shell names, case-sensitive.</summary>
     public static IReadOnlyList<string> Names { get; } = ["bash", "zsh", "fish", "powershell"];
 
-    private static readonly string[] GlobalFlags =
+    internal static readonly string[] GlobalFlags =
     [
         "--color",
         "--progress",
@@ -34,7 +34,7 @@ internal static partial class ShellCompletion
         "-h",
     ];
 
-    private static readonly string[] BuildFlags =
+    internal static readonly string[] BuildFlags =
     [
         "--mode",
         "--platform",
@@ -51,7 +51,7 @@ internal static partial class ShellCompletion
         "--zig-compiler-options",
     ];
 
-    private static readonly (string Command, string Description)[] CommandDescriptions =
+    internal static readonly (string Command, string Description)[] CommandDescriptions =
     [
         ("build", "Build targets"),
         ("run", "Build and run one target"),
@@ -109,8 +109,8 @@ internal static partial class ShellCompletion
     {
         ShellKind.Bash => Bash(),
         ShellKind.Zsh => Zsh(),
-        ShellKind.Fish => Fish(),
-        ShellKind.PowerShell => PowerShell(),
+        ShellKind.Fish => FishPowerShellCompletions.Fish(),
+        ShellKind.PowerShell => FishPowerShellCompletions.PowerShell(),
         _ => throw new ArgumentOutOfRangeException(nameof(shell), shell, "Unknown shell."),
     };
 
