@@ -71,6 +71,21 @@ internal sealed class LogCommands(Reporter reporter, string workingDirectory, Ve
     private int Daemon()
     {
         // Always answers, even when no daemon is running, and never starts one.
+        var config = Tazel.Daemon.DaemonConfig.FromEnvironment();
+        var status = Tazel.Daemon.DaemonClient.TryStatusAsync(config, System.Threading.CancellationToken.None)
+            .GetAwaiter().GetResult();
+        if (status is not null)
+        {
+            reporter.Plain("running: true");
+            reporter.Plain($"pid:     {status.Pid}");
+            reporter.Plain($"uptime:  {status.UptimeSeconds}s");
+            reporter.Plain($"tazel:   {status.TazelVersion}");
+            reporter.Plain($"dotnet:  {status.DotnetVersion}");
+            reporter.Plain($"memory:  {status.HeapBytes} bytes (limit {status.MaxHeapBytes} bytes)");
+            reporter.Plain($"socket:  {config.SocketPath}");
+            return 0;
+        }
+
         var heap = GC.GetTotalMemory(forceFullCollection: false);
         reporter.Plain("running: false");
         reporter.Plain($"tazel:   {tazelVersion.ToString(3)}");

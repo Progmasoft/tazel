@@ -29,6 +29,17 @@ internal static class Program
             press.Cancel = true;
             cancel.Cancel();
         };
+        if (arguments is ["--internal-daemon-serve", var socketPath])
+        {
+            var config = Daemon.DaemonConfig.FromEnvironment() with
+            {
+                SocketPath = socketPath,
+                DirectoryPath = Path.GetDirectoryName(socketPath) ?? Daemon.DaemonConfig.FromEnvironment().DirectoryPath,
+                MetadataPath = Path.ChangeExtension(socketPath, ".json"),
+            };
+            return await new Daemon.DaemonServer(config, Commands.TazelVersion).RunAsync(cancel.Token).ConfigureAwait(false);
+        }
+
         return await RunAsync(arguments, Directory.GetCurrentDirectory(), null, cancel.Token).ConfigureAwait(false);
     }
 
@@ -126,7 +137,7 @@ internal static class Program
     /// </summary>
     private static void ApplyDotnetSettings(Command command, string directory)
     {
-        if (command is HelpCommand or ExplainCommand or VersionCommand or LicenseCommand or ShellCompletionCommand or DotnetWhatIsCommand or NewCommand or InitCommand ||
+        if (command is HelpCommand or ExplainCommand or VersionCommand or LicenseCommand or ShellCompletionCommand or DotnetWhatIsCommand or DaemonCommand or NewCommand or InitCommand ||
             command is LogCommand { Action: "daemon" or "registries" or "what-up" or "snoop" })
         {
             return;

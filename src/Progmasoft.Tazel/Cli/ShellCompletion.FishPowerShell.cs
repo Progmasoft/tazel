@@ -107,7 +107,8 @@ internal static class FishPowerShellCompletions
         sb.AppendLine("complete -c tazel -n '__tazel_needs_subcmd cache' -a 'keygen validate repair'");
         AppendFishValueOption(sb, "__fish_seen_subcommand_from cache", "algorithm", "ed25519 rsa-4096 ml-dsa", "Signing algorithm");
         sb.AppendLine("complete -c tazel -n '__fish_seen_subcommand_from cache' -l remote -d 'Include remote cache'");
-        sb.AppendLine("complete -c tazel -n '__tazel_needs_subcmd dotnet' -a 'get what-is start-daemon restart-daemon stop-daemon'");
+        sb.AppendLine("complete -c tazel -n '__tazel_needs_subcmd dotnet' -a 'get what-is daemon'");
+        sb.AppendLine("complete -c tazel -n '__fish_seen_subcommand_from dotnet; and __fish_seen_subcommand_from daemon; and not __fish_seen_subcommand_from start restart terminate kill' -a 'start restart terminate kill'");
         sb.AppendLine("complete -c tazel -n '__tazel_needs_subcmd options' -a 'validate get what-is update'");
         sb.AppendLine("complete -c tazel -n '__fish_seen_subcommand_from options custom-cmds envs' -l user -d 'User layer'");
         sb.AppendLine("complete -c tazel -n '__fish_seen_subcommand_from options custom-cmds envs' -l project -d 'Project layer'");
@@ -226,7 +227,7 @@ internal static class FishPowerShellCompletions
                         'license'          { $candidates += @('--output', '-o') }
                         'shell-completion' { if ($null -eq $subcmd) { $candidates += @('bash', 'zsh', 'fish', 'powershell') } }
                         'cache'            { $candidates += @('--algorithm', '--remote'); if ($null -eq $subcmd) { $candidates += @('keygen', 'validate', 'repair') } }
-                        'dotnet'           { if ($null -eq $subcmd) { $candidates += @('get', 'what-is', 'start-daemon', 'restart-daemon', 'stop-daemon') } }
+                        'dotnet'           { if ($null -eq $subcmd) { $candidates += @('get', 'what-is', 'daemon') } elseif ($subcmd -eq 'daemon') { $candidates += @('start', 'restart', 'terminate', 'kill') } }
                         'options'          { $candidates += @('--user', '--project', '--local', '--create'); if ($null -eq $subcmd) { $candidates += @('validate', 'get', 'what-is', 'update') } }
                         'custom-cmds'      { $candidates += @('--user', '--project', '--local'); if ($null -eq $subcmd) { $candidates += @('validate') } }
                         'envs'             { $candidates += @('--user', '--project', '--local'); if ($null -eq $subcmd) { $candidates += @('validate') } }

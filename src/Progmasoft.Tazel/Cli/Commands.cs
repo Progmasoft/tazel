@@ -47,6 +47,7 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
             NewCommand create => Task.FromResult(new NewInitCommands(reporter, workingDirectory).New(create.Name, create.Force)),
             InitCommand init => Task.FromResult(new NewInitCommands(reporter, workingDirectory).Init(init.Force)),
             LogCommand log => Task.FromResult(new LogCommands(reporter, workingDirectory, TazelVersion).Run(log.Action)),
+            DaemonCommand daemon => DaemonAsync(daemon, cancel),
             CustomCommandLine custom => CustomAsync(custom, cancel),
             CacheCheckCommand check => CacheCheckAsync(check, cancel),
             ToolLaunchCommand tool => Task.FromResult(LaunchTool(tool)),
@@ -99,14 +100,30 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
                 return 0;
             }
 
-            case DaemonCommand daemon:
-                reporter.Error(ErrorCodes.NoDaemon,
-                    $"tazel dotnet {daemon.Action}: this Tazel runs every command in a process of its own and has no daemon", null,
-                    "Tazel is a morning person: awake at once, every time, no daemon needed.");
-                return 1;
             default:
                 throw new InvalidOperationException($"no handler for {command.GetType().Name}");
         }
+    }
+
+    private async Task<int> DaemonAsync(DaemonCommand command, CancellationToken cancel)
+    {
+        var config = Daemon.DaemonConfig.FromEnvironment();
+        var result = command.Action switch
+        {
+            DaemonAction.Start => await Daemon.DaemonClient.StartAsync(config, cancel).ConfigureAwait(false),
+            DaemonAction.Restart => await Daemon.DaemonClient.RestartAsync(config, cancel).ConfigureAwait(false),
+            DaemonAction.Terminate => await Daemon.DaemonClient.TerminateAsync(config, cancel).ConfigureAwait(false),
+            DaemonAction.Kill => await Daemon.DaemonClient.KillAsync(config, cancel).ConfigureAwait(false),
+            _ => throw new InvalidOperationException($"unknown daemon action {command.Action}"),
+        };
+        if (!result.Ok)
+        {
+            reporter.Error(ErrorCodes.Project, result.Message, null, null);
+            return 1;
+        }
+
+        reporter.Success(result.Message);
+        return 0;
     }
 
     private enum BuildKind

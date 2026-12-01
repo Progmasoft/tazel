@@ -55,8 +55,9 @@ internal static class DotnetGlossary
             "Garbage collection in which much of the work on generation 2, the oldest objects, runs on a thread of its " +
             "own while the program goes on, instead of stopping it for the whole collection."),
         new("daemon", null,
-            "A long-running background process that serves other processes. This Tazel starts every command in a process " +
-            "of its own and has no persistent daemon; tazel dotnet start-daemon says so."),
+            "A long-running background process that serves other processes. Tazel's .NET daemon is managed with " +
+            "tazel dotnet daemon start|restart|terminate|kill and configured via TAZEL_DAEMON, TAZEL_DAEMON_IDLE_MINUTES, " +
+            "TAZEL_DAEMON_MAX_HEAP, and TAZEL_DAEMON_DIR."),
         new("CTS", "Common Type System",
             "The rules of the CLI for defining types and how they relate: classes, value types, interfaces, inheritance, " +
             "and how one language's types are seen by another."),

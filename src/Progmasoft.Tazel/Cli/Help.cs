@@ -279,16 +279,23 @@ internal static class Help
             The main module takes the layers around its root, a value of a higher layer replacing the one of the same
             name, and runs every value in its root; a module it depends on takes its own file alone.
             """),
-        ["dotnet"] = new("tazel dotnet get|what-is: the .NET runtime of this Tazel process and terms of .NET.", """
+        ["dotnet"] = new("tazel dotnet get|what-is|daemon: the .NET runtime, terms, and daemon.", """
             tazel dotnet get <setting>
             tazel dotnet what-is <term>
-            tazel dotnet start-daemon|restart-daemon|stop-daemon
+            tazel dotnet daemon start|restart|terminate|kill
 
             get prints what this process has for one of the settings below, as .NET reports it, and default where it
             reports none; --dotnet-settings of another command does not reach a later one. what-is explains a term of
             .NET, offline: GCHeapHardLimit, RyuJIT, .NET, CLI (the Common Language Infrastructure, never a command
-            line), CIL, CLR, C++/CLI, C#, WorkstationGC, BackgroundGC, daemon, CTS, VES, ECMA-335. This Tazel has no
-            daemon: start-daemon, restart-daemon and stop-daemon say so.
+            line), CIL, CLR, C++/CLI, C#, WorkstationGC, BackgroundGC, daemon, CTS, VES, ECMA-335.
+
+            daemon manages the persistent .NET daemon for this installation and user:
+              start       starts the daemon (does not duplicate an existing one)
+              restart     terminates and restarts the daemon
+              terminate   waits up to 60 seconds for running commands, then stops gracefully
+              kill        stops the daemon process immediately
+            Environment variables: TAZEL_DAEMON (auto|start|off), TAZEL_DAEMON_IDLE_MINUTES (180, 0 never),
+            TAZEL_DAEMON_MAX_HEAP (2g), TAZEL_DAEMON_DIR.
 
             --dotnet-settings Name=Value[,Name=Value] sets, for the .NET runtime of this Tazel process alone, any of:
               GCHeapHardLimit, GCHeapHardLimitSOH, GCHeapHardLimitLOH, GCHeapHardLimitPOH   bytes: 512M, 2G, 1048576

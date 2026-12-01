@@ -1,0 +1,146 @@
+// SPDX-FileCopyrightText: 2026 Progmasoft <support@progmasoft.com>
+// SPDX-License-Identifier: MIT
+
+using System;
+using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
+using Progmasoft.Tazel.Cli;
+using Progmasoft.Tazel.Daemon;
+using Xunit;
+
+namespace Progmasoft.Tazel.Tests;
+
+[Collection("environment")]
+public sealed class DaemonTests
+{
+    [Theory]
+    [InlineData("start", nameof(DaemonAction.Start))]
+    [InlineData("restart", nameof(DaemonAction.Restart))]
+    [InlineData("terminate", nameof(DaemonAction.Terminate))]
+    [InlineData("kill", nameof(DaemonAction.Kill))]
+    public void ParsesDotnetDaemonActions(string action, string expected)
+    {
+        var command = Assert.IsType<DaemonCommand>(CommandLine.Parse(["dotnet", "daemon", action]));
+        Assert.Equal(expected, command.Action.ToString());
+    }
+
+    [Theory]
+    [InlineData(new[] { "dotnet", "daemon" }, "takes one action: start, restart, terminate or kill")]
+    [InlineData(new[] { "dotnet", "daemon", "stop" }, "did you mean terminate?")]
+    [InlineData(new[] { "dotnet", "daemon", "strat" }, "did you mean start?")]
+    [InlineData(new[] { "dotnet", "deamon", "start" }, "did you mean daemon?")]
+    [InlineData(new[] { "dotnet", "start-daemon" }, "use 'tazel dotnet daemon start'")]
+    [InlineData(new[] { "dotnet", "restart-daemon" }, "use 'tazel dotnet daemon restart'")]
+    [InlineData(new[] { "dotnet", "stop-daemon" }, "use 'tazel dotnet daemon terminate'")]
+    public void RejectsInvalidDaemonCommandsWithHints(string[] arguments, string expectedHint)
+    {
+        var error = Assert.Throws<CommandLineException>(() => CommandLine.Parse(arguments));
+        Assert.Contains(expectedHint, error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ParsesConfigValuesAndProducesShortSocketHash()
+    {
+        Assert.Equal(DaemonMode.Auto, DaemonConfig.ParseMode(null));
+        Assert.Equal(DaemonMode.Start, DaemonConfig.ParseMode("start"));
+        Assert.Equal(DaemonMode.Off, DaemonConfig.ParseMode("OFF"));
+        Assert.Equal(180, DaemonConfig.ParseIdleMinutes(null));
+        Assert.Equal(0, DaemonConfig.ParseIdleMinutes("0"));
+        Assert.Equal(45, DaemonConfig.ParseIdleMinutes("45"));
+        Assert.Equal(2L * 1024 * 1024 * 1024, DaemonConfig.ParseHeapSize(null));
+        Assert.Equal(512L * 1024 * 1024, DaemonConfig.ParseHeapSize("512m"));
+        Assert.Equal(1024L * 1024, DaemonConfig.ParseHeapSize("1024k"));
+
+        var hash = DaemonConfig.HashInstallPath("/usr/local/bin/tazel");
+        Assert.Equal(16, hash.Length);
+        Assert.Matches("^[0-9a-f]{16}$", hash);
+    }
+
+    [Fact]
+    public async Task LiveDaemonRespondsToStatusLogAndGracefulShutdown()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"tz-d-{Guid.NewGuid():N}"[..16]);
+        Directory.CreateDirectory(dir);
+        try
+        {
+            using var envDir = new EnvironmentVariable("TAZEL_DAEMON_DIR", dir);
+            var config = DaemonConfig.FromEnvironment();
+            Assert.Equal(dir, config.DirectoryPath);
+            Assert.Null(await DaemonClient.TryStatusAsync(config, CancellationToken.None));
+
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            var server = new DaemonServer(config, new Version(0, 3, 0));
+            var runTask = Task.Run(() => server.RunAsync(cts.Token), cts.Token);
+
+            DaemonReply? status = null;
+            for (var i = 0; i < 60 && status is null; i++)
+            {
+                status = await DaemonClient.TryStatusAsync(config, cts.Token);
+                if (status is null)
+                {
+                    await Task.Delay(25, cts.Token);
+                }
+            }
+
+            Assert.NotNull(status);
+            Assert.True(status.Ok);
+            Assert.Equal(Environment.ProcessId, status.Pid);
+            Assert.Equal("0.3.0", status.TazelVersion);
+
+            using var writer = new StringWriter();
+            var exit = await Program.RunAsync(["--color", "never", "log", "daemon"], dir, writer, cts.Token);
+            Assert.Equal(0, exit);
+            var logOut = writer.ToString();
+            Assert.Contains("running: true", logOut, StringComparison.Ordinal);
+            Assert.Contains($"pid:     {Environment.ProcessId}", logOut, StringComparison.Ordinal);
+
+            var reply = await DaemonProtocol.SendAsync(
+                config.SocketPath,
+                new DaemonRequest(DaemonProtocol.ProtocolVersion, "shutdown", Graceful: true),
+                TimeSpan.FromSeconds(2),
+                cts.Token);
+            Assert.NotNull(reply);
+            Assert.True(reply.Ok);
+
+            var serverExit = await runTask;
+            Assert.Equal(0, serverExit);
+            Assert.False(File.Exists(config.SocketPath));
+            Assert.Null(await DaemonClient.TryStatusAsync(config, CancellationToken.None));
+        }
+        finally
+        {
+            if (Directory.Exists(dir))
+            {
+                Directory.Delete(dir, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task TerminateAndKillWhenNotRunningSucceedCleanly()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"tz-e-{Guid.NewGuid():N}"[..16]);
+        Directory.CreateDirectory(dir);
+        try
+        {
+            using var envDir = new EnvironmentVariable("TAZEL_DAEMON_DIR", dir);
+            using var outTerm = new StringWriter();
+            var termExit = await Program.RunAsync(["--color", "never", "dotnet", "daemon", "terminate"], dir, outTerm, CancellationToken.None);
+            Assert.Equal(0, termExit);
+            Assert.Contains("not running", outTerm.ToString(), StringComparison.Ordinal);
+
+            using var outKill = new StringWriter();
+            var killExit = await Program.RunAsync(["--color", "never", "dotnet", "daemon", "kill"], dir, outKill, CancellationToken.None);
+            Assert.Equal(0, killExit);
+            Assert.Contains("not running", outKill.ToString(), StringComparison.Ordinal);
+        }
+        finally
+        {
+            if (Directory.Exists(dir))
+            {
+                Directory.Delete(dir, recursive: true);
+            }
+        }
+    }
+}

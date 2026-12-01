@@ -273,7 +273,10 @@ tazel dotnet what-is CLI
 - `tazel dotnet get <setting>` prints what the process has: the GC's own report, or `default` where it reports none,
   and for heap limits the memory available to the GC. `tazel dotnet what-is <term>` explains GCHeapHardLimit, RyuJIT,
   .NET, CLI (the Common Language Infrastructure), CIL, CLR, C++/CLI, C#, WorkstationGC, BackgroundGC, daemon, CTS,
-  VES and ECMA-335, offline. Tazel has no daemon: `tazel dotnet start-daemon` and the like say so.
+  VES and ECMA-335, offline.
+- `tazel dotnet daemon start|restart|terminate|kill` manages the persistent .NET daemon for the current installation
+  and user (`TAZEL_DAEMON=auto|start|off`, `TAZEL_DAEMON_IDLE_MINUTES=180`, `TAZEL_DAEMON_MAX_HEAP=2g`,
+  `TAZEL_DAEMON_DIR`). `terminate` stops gracefully (waiting up to 60 seconds); `kill` stops immediately.
 
 ## .tazelignore
 

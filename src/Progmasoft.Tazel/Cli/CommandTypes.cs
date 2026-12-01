@@ -144,7 +144,16 @@ internal sealed record MigrateCommand(OutputOptions Output) : Command(Output);
 
 internal sealed record VendorCommand(OutputOptions Output) : Command(Output);
 
-internal sealed record DaemonCommand(OutputOptions Output, string Action) : Command(Output);
+/// <summary>Lifecycle action of <c>tazel dotnet daemon</c>.</summary>
+internal enum DaemonAction
+{
+    Start,
+    Restart,
+    Terminate,
+    Kill,
+}
+
+internal sealed record DaemonCommand(OutputOptions Output, DaemonAction Action) : Command(Output);
 
 /// <summary><c>tazel new &lt;name&gt; [--force]</c>: creates a new module in a new directory.</summary>
 internal sealed record NewCommand(OutputOptions Output, string Name, bool Force) : Command(Output);

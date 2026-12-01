@@ -5,6 +5,10 @@
 
 ## Unreleased
 
+- Added `tazel dotnet daemon start|restart|terminate|kill` (replacing `start-daemon|restart-daemon|stop-daemon`) with a
+  persistent .NET daemon over a user-private Unix domain socket (`TAZEL_DAEMON`, `TAZEL_DAEMON_IDLE_MINUTES`,
+  `TAZEL_DAEMON_MAX_HEAP`, `TAZEL_DAEMON_DIR`) and live status reporting in `tazel log daemon`.
+
 - Removed `tazel portal-modules search` and `tazel portal-modules info` (and their `-e`/`--exact` flag); dependency
   resolution and `tazel vendor` continue to read Tazel Portal Modules.
 
