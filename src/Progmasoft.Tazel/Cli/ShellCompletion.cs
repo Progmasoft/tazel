@@ -60,6 +60,9 @@ internal static class ShellCompletion
         ("query", "Query the target graph"),
         ("cquery", "Query targets for a platform and mode"),
         ("aquery", "Print actions of targets"),
+        ("new", "Create a new Tazel module"),
+        ("init", "Initialize a Tazel module in the current directory"),
+        ("git", "Stage module files with git"),
         ("fetch", "Download and verify dependencies"),
         ("vendor", "Copy dependencies into vendor/"),
         ("clean", "Remove build outputs"),
@@ -234,7 +237,13 @@ internal static class ShellCompletion
                         words="$words --output {{buildFlags}}"
                         ;;
                     clean)
-                        words="$words --expunge"
+                        words="$words --expunge --dry-run"
+                        ;;
+                    new|init)
+                        words="$words --force"
+                        ;;
+                    git)
+                        if [[ -z "$subcmd" ]]; then words="$words add"; fi
                         ;;
                     help)
                         words="$words --short --long"

@@ -22,6 +22,9 @@ internal static class CommandMakers
         ["query"] = (scanned, output) => MakeQuery(scanned, output, QueryKind.Query),
         ["cquery"] = (scanned, output) => MakeQuery(scanned, output, QueryKind.CQuery),
         ["aquery"] = (scanned, output) => MakeQuery(scanned, output, QueryKind.AQuery),
+        ["new"] = MakeNew,
+        ["init"] = (scanned, output) => Bare(scanned, new InitCommand(output, scanned.Has("force"))),
+        ["git"] = MakeGit,
         ["explain"] = (scanned, output) => Explain(output, scanned.Positional, scanned.Has("short"), scanned.Has("long")),
         ["fetch"] = (scanned, output) => Bare(scanned, new FetchCommand(output)),
         ["vendor"] = (scanned, output) => Bare(scanned, new VendorCommand(output)),
@@ -56,6 +59,15 @@ internal static class CommandMakers
         NoPositional(scanned.Command, scanned.Positional);
         return command;
     }
+
+    private static Command MakeNew(ScannedCommand scanned, OutputOptions output) => scanned.Positional is [var name]
+        ? new NewCommand(output, name, scanned.Has("force"))
+        : throw new CommandLineException("tazel new takes one directory name, such as tazel new my-project");
+
+    private static Command MakeGit(ScannedCommand scanned, OutputOptions output) => scanned.Positional is ["add"]
+        ? new GitAddCommand(output)
+        : throw new CommandLineException("tazel git takes add: tazel git add" +
+            (scanned.Positional.Count > 0 && Suggestions.Nearest(scanned.Positional[0], ["add"]) is { } near ? $"; did you mean {near}?" : ""));
 
     private static Command MakeRun(ScannedCommand scanned, OutputOptions output)
     {
