@@ -27,6 +27,8 @@ internal static class CommandMakers
         ["git"] = MakeGit,
         ["log"] = MakeLog,
         ["doctor"] = (scanned, output) => Bare(scanned, new DoctorCommand(output)),
+        ["dump"] = MakeDump,
+        ["ide"] = MakeIde,
         ["explain"] = (scanned, output) => Explain(output, scanned.Positional, scanned.Has("short"), scanned.Has("long")),
         ["fetch"] = (scanned, output) => Bare(scanned, new FetchCommand(output)),
         ["vendor"] = (scanned, output) => Bare(scanned, new VendorCommand(output)),
@@ -81,6 +83,51 @@ internal static class CommandMakers
         var near = scanned.Positional.Count > 0 ? Suggestions.Nearest(scanned.Positional[0], actions) : null;
         throw new CommandLineException(
             $"tazel log takes {string.Join(", ", actions)}{(near is null ? "" : $"; did you mean {near}?")}");
+    }
+
+    private static DumpCommand MakeDump(ScannedCommand scanned, OutputOptions output)
+    {
+        if (scanned.Positional.Count > 0)
+        {
+            throw new CommandLineException($"tazel dump takes no '{scanned.Positional[0]}'");
+        }
+
+        var format = (scanned.Last("output") ?? "text").ToLowerInvariant();
+        if (format is not ("text" or "json"))
+        {
+            var near = Suggestions.Nearest(format, ["text", "json"]);
+            throw new CommandLineException(
+                $"tazel dump --output takes text or json{(near is null ? "" : $"; did you mean {near}?")}");
+        }
+
+        var filter = scanned.Last("filter");
+        DumpCommands.ValidateFilter(filter);
+        return new DumpCommand(
+            output,
+            scanned.Last("cedre-celeste") ?? "summary",
+            ParseDumpBool(scanned, "daemon"),
+            ParseDumpBool(scanned, "watcher"),
+            ParseDumpBool(scanned, "scripts"),
+            ParseDumpBool(scanned, "executor"),
+            ParseDumpBool(scanned, "memory"),
+            filter,
+            scanned.Last("label"),
+            format);
+    }
+
+    private static bool ParseDumpBool(ScannedCommand scanned, string option) =>
+        !string.Equals(scanned.Last(option), "false", StringComparison.OrdinalIgnoreCase);
+
+    private static IdeCompdbCommand MakeIde(ScannedCommand scanned, OutputOptions output)
+    {
+        if (scanned.Positional.Count == 0 || !string.Equals(scanned.Positional[0], "compdb", StringComparison.Ordinal))
+        {
+            var near = scanned.Positional.Count > 0 ? Suggestions.Nearest(scanned.Positional[0], ["compdb"]) : null;
+            throw new CommandLineException(
+                $"tazel ide takes compdb{(near is null ? "" : $"; did you mean {near}?")}");
+        }
+
+        return new IdeCompdbCommand(output, scanned.Positional.Skip(1).ToList(), Flags(scanned), scanned.Last("output"));
     }
 
     private static Command MakeRun(ScannedCommand scanned, OutputOptions output)

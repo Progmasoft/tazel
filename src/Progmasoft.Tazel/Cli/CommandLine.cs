@@ -20,10 +20,10 @@ internal static class CommandLine
 {
     /// <summary>The commands, as <c>tazel help</c> lists them.</summary>
     public static IReadOnlyList<string> Commands { get; } =
-        ["build", "run", "test", "coverage", "query", "cquery", "aquery", "new", "init", "git", "log", "doctor", "fetch", "vendor", "clean", "package", "custom",
+        ["build", "run", "test", "coverage", "query", "cquery", "aquery", "new", "init", "git", "log", "doctor", "dump", "ide", "fetch", "vendor", "clean", "package", "custom",
             "cache", "explain", "version", "help", "license", "shell-completion", "dotnet", "limited-time", "options", "custom-cmds", "envs", "tool", "ignore"];
 
-    private static readonly string[] Building = ["build", "run", "test", "coverage", "cquery", "aquery"];
+    private static readonly string[] Building = ["build", "run", "test", "coverage", "cquery", "aquery", "ide"];
 
     private static readonly OptionSpec[] Options =
     [
@@ -61,7 +61,15 @@ internal static class CommandLine
         new("short", OptionKind.Flag, null, "help", "explain"),
         new("long", OptionKind.Flag, null, "help", "explain"),
         new("algorithm", OptionKind.Value, ["ed25519", "rsa-4096", "ml-dsa"], "cache"),
-        new("output", OptionKind.Value, null, "query", "cquery", "aquery", "license", "version"),
+        new("cedre-celeste", OptionKind.Value, DumpCommands.CedreCelesteViews, "dump"),
+        new("daemon", OptionKind.Value, ["true", "false"], "dump"),
+        new("watcher", OptionKind.Value, ["true", "false"], "dump"),
+        new("scripts", OptionKind.Value, ["true", "false"], "dump"),
+        new("executor", OptionKind.Value, ["true", "false"], "dump"),
+        new("memory", OptionKind.Value, ["true", "false"], "dump"),
+        new("filter", OptionKind.Value, null, "dump"),
+        new("label", OptionKind.Value, null, "dump"),
+        new("output", OptionKind.Value, null, "query", "cquery", "aquery", "license", "version", "dump", "ide"),
     ];
 
     /// <summary>Reads <paramref name="arguments"/>.</summary>
@@ -112,10 +120,10 @@ internal static class CommandLine
         return CommandMakers.Build(scanned, output);
     }
 
-    // -o means --output for tazel license/version and --output-dir for tazel tool/package.
+    // -o means --output for tazel license/version/dump/ide and --output-dir for tazel tool/package.
     private static void RemapShortOutput(ScannedCommand scanned, string command)
     {
-        if (command is not ("license" or "version"))
+        if (command is not ("license" or "version" or "dump" or "ide"))
         {
             return;
         }

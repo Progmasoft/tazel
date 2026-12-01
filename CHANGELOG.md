@@ -5,6 +5,10 @@
 
 ## Unreleased
 
+- Added `tazel dump` (reads the running daemon and Cedre Celeste state with `--cedre-celeste`, `--daemon`, `--watcher`,
+  `--scripts`, `--executor`, `--memory`, `--filter`, `--label`, and `-o text|json`) and `tazel ide compdb [labels]`
+  (generates deterministic `compile_commands.json`).
+
 - Added `tazel doctor` for read-only environment diagnostics (.NET runtime, C/C++ compiler, Zig, git, Linux KVM/MicroVM,
   and live daemon status) without requiring a workspace.
 
