@@ -143,4 +143,51 @@ public sealed class DaemonTests
             }
         }
     }
+
+    [Fact]
+    public async Task StartRestartAndKillManageRealDaemonProcess()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"tz-p-{Guid.NewGuid():N}"[..16]);
+        Directory.CreateDirectory(dir);
+        try
+        {
+            using var envDir = new EnvironmentVariable("TAZEL_DAEMON_DIR", dir);
+            using var envIdle = new EnvironmentVariable("TAZEL_DAEMON_IDLE_MINUTES", "5");
+            using var envHeap = new EnvironmentVariable("TAZEL_DAEMON_MAX_HEAP", "256m");
+            using var envMode = new EnvironmentVariable("TAZEL_DAEMON", "start");
+
+            var config = DaemonConfig.FromEnvironment(typeof(Program).Assembly.Location);
+            Assert.Equal(DaemonMode.Start, config.Mode);
+            Assert.Equal(5, config.IdleMinutes);
+            Assert.Equal(256L * 1024 * 1024, config.MaxHeapBytes);
+
+            var tazelExe = Path.Combine(Path.GetDirectoryName(typeof(Program).Assembly.Location)!, OperatingSystem.IsWindows() ? "tazel.exe" : "tazel");
+            var runConfig = File.Exists(tazelExe)
+                ? DaemonConfig.FromEnvironment(tazelExe)
+                : DaemonConfig.FromEnvironment();
+
+            var started = await DaemonClient.StartAsync(runConfig, CancellationToken.None);
+            Assert.True(started.Ok, started.Message);
+            Assert.NotNull(started.Pid);
+
+            var again = await DaemonClient.StartAsync(runConfig, CancellationToken.None);
+            Assert.True(again.Ok, again.Message);
+            Assert.Contains("already running", again.Message, StringComparison.Ordinal);
+
+            var restarted = await DaemonClient.RestartAsync(runConfig, CancellationToken.None);
+            Assert.True(restarted.Ok, restarted.Message);
+            Assert.NotNull(restarted.Pid);
+
+            var killed = await DaemonClient.KillAsync(runConfig, CancellationToken.None);
+            Assert.True(killed.Ok, killed.Message);
+            Assert.Null(await DaemonClient.TryStatusAsync(runConfig, CancellationToken.None));
+        }
+        finally
+        {
+            if (Directory.Exists(dir))
+            {
+                Directory.Delete(dir, recursive: true);
+            }
+        }
+    }
 }

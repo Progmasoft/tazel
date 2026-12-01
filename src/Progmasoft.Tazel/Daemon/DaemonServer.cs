@@ -62,6 +62,7 @@ internal sealed class DaemonServer(DaemonConfig config, Version tazelVersion)
             }
             catch (OperationCanceledException)
             {
+                // Expected when the daemon shuts down.
             }
 
             DeleteIfExists(config.SocketPath);
@@ -165,11 +166,9 @@ internal sealed class DaemonServer(DaemonConfig config, Version tazelVersion)
                 File.Delete(path);
             }
         }
-        catch (IOException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-        }
-        catch (UnauthorizedAccessException)
-        {
+            // Best-effort cleanup of stale socket or metadata file.
         }
     }
 }

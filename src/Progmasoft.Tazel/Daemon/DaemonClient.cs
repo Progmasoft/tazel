@@ -248,11 +248,9 @@ internal static class DaemonClient
                 File.Delete(path);
             }
         }
-        catch (IOException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-        }
-        catch (UnauthorizedAccessException)
-        {
+            // Best-effort cleanup of stale socket or metadata file.
         }
     }
 }
