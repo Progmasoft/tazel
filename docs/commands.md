@@ -15,13 +15,13 @@
 | `tazel fetch` | downloads and checks the modules and plugins the module depends on, without building |
 | `tazel vendor` | copies the modules of Tazel Portal Modules and their indexes into `vendor/` |
 | `tazel portal-modules search\|info [-e] [--] <module\|group:module>` | searches Tazel Portal Modules, or shows one module |
-| `tazel clean [--expunge]` | removes the outputs, the test logs, zig's cache and the compiled project files; `--expunge` removes all of `.tazel` |
+| `tazel clean [--expunge] [--dry-run]` | removes the outputs, the test logs, zig's cache and the compiled project files; `--expunge` removes all of `.tazel`; `--dry-run` lists what would be removed without deleting |
 | `tazel cache keygen [--algorithm ed25519\|rsa-4096\|ml-dsa]` | prints a key pair for signing the results of a remote cache ([Remote cache](remote-cache.md)) |
 | `tazel cache validate [--remote]` | checks the records of `.tazel`, and with `--remote` the remote cache and its keys; changes nothing |
 | `tazel cache repair [--remote]` | removes broken records; with `--remote`, stores again what the remote cache lacks |
-| `tazel package` | writes `.tazel/package/$group.$module-$version.tazel.tar.xz` and its `.sha256sums` |
+| `tazel package [--list] [--allow-dirty] [--output-dir <dir>]` | writes `.tazel/package/$group.$module-$version.tazel.tar.xz` and its `.sha256sums` (`--list` previews files and sizes without writing) |
 | `tazel custom <name> [arguments]` | runs a command of the `tazel_custom.txt` of the current directory |
-| `tazel version`, `tazel help [command] [--short\|--long]` | print the version, or what Tazel or one command does (medium by default, `--short` brief, `--long` full) |
+| `tazel version [-V\|--verbose] [-o\|--output text\|json]`, `tazel help [command] [--short\|--long]` | print the version (optionally verbose or JSON), or what Tazel or one command does (medium by default, `--short` brief, `--long` full) |
 | `tazel explain <code> [--short\|--long]` | explains an error code (`--short` one-line summary, medium by default, `--long` full with examples and related codes) |
 | `tazel license [--output\|-o text\|md\|markdown\|rst]` | prints Tazel's MIT license, the Progmasoft Patent Grant 1.1, and the licenses of shipped libraries to stdout |
 | `tazel shell-completion bash\|zsh\|fish\|powershell` | prints a shell completion script to stdout (PowerShell requires 5.1 or later; e.g. `source <(tazel shell-completion zsh)`) |

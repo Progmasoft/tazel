@@ -5,6 +5,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Progmasoft.Tazel.Archive;
@@ -41,7 +43,7 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
             FetchCommand => FetchAsync(),
             VendorCommand => VendorAsync(cancel),
             PortalModulesCommand portal => PortalModulesAsync(portal, cancel),
-            PackageCommand => PackageAsync(),
+            PackageCommand package => PackageAsync(package),
             CustomCommandLine custom => CustomAsync(custom, cancel),
             CacheCheckCommand check => CacheCheckAsync(check, cancel),
             ToolLaunchCommand tool => Task.FromResult(LaunchTool(tool)),
@@ -58,9 +60,8 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
     {
         switch (command)
         {
-            case VersionCommand:
-                reporter.Plain($"tazel {TazelVersion.ToString(3)} (.NET {Environment.Version}, {Host.Platform.Name()})");
-                return 0;
+            case VersionCommand version:
+                return PrintVersion(version);
             case HelpCommand help:
                 reporter.Plain(Help.Text(help.Topic, help.Length));
                 return 0;
@@ -85,7 +86,7 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
             case DotnetWhatIsCommand whatIs:
                 return WhatIs(whatIs.Term);
             case CleanCommand clean:
-                return Clean(clean.Expunge);
+                return Clean(clean.Expunge, clean.DryRun);
             case CacheKeygenCommand keygen:
             {
                 var (publicKey, signingKey) = Cache.CacheKey.Generate(keygen.Algorithm);
@@ -242,14 +243,64 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
         return 0;
     }
 
-    private int Clean(bool expunge)
+    private int PrintVersion(VersionCommand version)
+    {
+        var ver = TazelVersion.ToString(3);
+        var dotnet = Environment.Version.ToString();
+        var platform = Host.Platform.Name();
+        var info = typeof(Commands).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+        var plus = info?.IndexOf('+', StringComparison.Ordinal) ?? -1;
+        var commit = plus >= 0 && plus + 1 < info!.Length ? info[(plus + 1)..] : "unknown";
+        const string releaseKind = "Rolling";
+
+        if (version.Json)
+        {
+            var payload = version.Verbose
+                ? (object)new { version = ver, commit, dotnet, platform, releaseKind }
+                : new { version = ver, dotnet, platform };
+            reporter.Plain(JsonSerializer.Serialize(payload));
+            return 0;
+        }
+
+        if (!version.Verbose)
+        {
+            reporter.Plain($"tazel {ver} (.NET {dotnet}, {platform})");
+            return 0;
+        }
+
+        reporter.Plain($"tazel {ver}");
+        reporter.Plain($"commit:       {commit}");
+        reporter.Plain($"dotnet:       .NET {dotnet}");
+        reporter.Plain($"platform:     {platform}");
+        reporter.Plain($"release-kind: {releaseKind}");
+        return 0;
+    }
+
+    private int Clean(bool expunge, bool dryRun)
     {
         var root = ModuleFiles.FindRoot(workingDirectory);
         var state = Path.Combine(root, ModuleFiles.StateDirectory);
-        var removed = expunge
+        var targets = expunge
             ? [state]
             : new[] { "out", "testlogs", "coverage", "zig-cache", "package", "downloads", Project.ScriptCache.Directory }.Select(name => Path.Combine(state, name)).ToArray();
-        foreach (var directory in removed.Where(Directory.Exists))
+        var existing = targets.Where(Directory.Exists).ToList();
+        if (dryRun)
+        {
+            long total = 0;
+            foreach (var directory in existing)
+            {
+                var bytes = DirectorySize(directory);
+                total += bytes;
+                reporter.Plain($"{FileSets.ToRoot(directory, root)} ({bytes} bytes)");
+            }
+
+            reporter.Status(existing.Count == 0
+                ? "nothing to remove (dry run)"
+                : $"would remove {existing.Count} directories ({total} bytes)");
+            return 0;
+        }
+
+        foreach (var directory in existing)
         {
             Directory.Delete(directory, recursive: true);
         }
@@ -258,7 +309,11 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
         return 0;
     }
 
-    private async Task<int> PackageAsync()
+    private static long DirectorySize(string directory) =>
+        Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories)
+            .Sum(file => new FileInfo(file).Length);
+
+    private async Task<int> PackageAsync(PackageCommand command)
     {
         RefuseWithoutSandbox();
         var module = await Workspace.LoadMainModuleAsync(workingDirectory, TazelVersion).ConfigureAwait(false);
@@ -266,12 +321,33 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
         var files = ModuleArchive.Files(module.Root, relative => exclude.Items.Any(item =>
             item.Path is { } path ? path == relative : FileSets.Matches(item.Glob!.Pattern, relative) &&
                 !item.Glob.Exclude.Any(pattern => FileSets.Matches(pattern, relative))));
+        if (command.List)
+        {
+            long total = 0;
+            foreach (var relative in files)
+            {
+                var length = new FileInfo(Path.Combine(module.Root, relative)).Length;
+                total += length;
+                reporter.Plain($"{relative}\t{length}");
+            }
+
+            reporter.Status($"{files.Count} files ({total} bytes)");
+            return 0;
+        }
+
         var info = module.Info;
         var baseName = ModuleArchive.BaseName(info.Group, info.Name, info.Version.ToNormalizedString());
-        var archive = Path.Combine(module.Root, ModuleFiles.StateDirectory, "package", baseName + ModuleArchive.Extension);
+        var targetDir = command.OutputDir is null
+            ? Path.Combine(module.Root, ModuleFiles.StateDirectory, "package")
+            : Path.GetFullPath(command.OutputDir, workingDirectory);
+        Directory.CreateDirectory(targetDir);
+        var archive = Path.Combine(targetDir, baseName + ModuleArchive.Extension);
         ModuleArchive.Write(module.Root, baseName, archive, files);
         await File.WriteAllTextAsync(archive + ".sha256sums", Sha256Sums.SumsLine(archive)).ConfigureAwait(false);
-        reporter.Success($"wrote {FileSets.ToRoot(archive, module.Root)} ({files.Count} files) and its .sha256sums");
+        var shown = targetDir.StartsWith(module.Root, StringComparison.Ordinal)
+            ? FileSets.ToRoot(archive, module.Root)
+            : archive;
+        reporter.Success($"wrote {shown} ({files.Count} files) and its .sha256sums");
         return 0;
     }
 

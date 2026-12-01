@@ -81,13 +81,13 @@ internal sealed record TestCommand(OutputOptions Output, IReadOnlyList<string> L
 internal sealed record RunCommand(OutputOptions Output, string? Label, BuildFlags Flags, IReadOnlyList<string> Arguments)
     : Command(Output);
 
-internal sealed record CleanCommand(OutputOptions Output, bool Expunge) : Command(Output);
+internal sealed record CleanCommand(OutputOptions Output, bool Expunge, bool DryRun) : Command(Output);
 
-internal sealed record PackageCommand(OutputOptions Output) : Command(Output);
+internal sealed record PackageCommand(OutputOptions Output, bool List, bool AllowDirty, string? OutputDir) : Command(Output);
 
 internal sealed record CustomCommandLine(OutputOptions Output, IReadOnlyList<string> Words) : Command(Output);
 
-internal sealed record VersionCommand(OutputOptions Output) : Command(Output);
+internal sealed record VersionCommand(OutputOptions Output, bool Verbose, bool Json) : Command(Output);
 
 /// <summary>How much <c>tazel help</c> prints: <c>--short</c>, medium (default), or <c>--long</c>.</summary>
 internal enum HelpLength
@@ -198,8 +198,12 @@ internal static class CommandLine
         new("project", Kind.Flag, null, "options", "custom-cmds", "envs"),
         new("local", Kind.Flag, null, "options", "custom-cmds", "envs"),
         new("create", Kind.Flag, null, "options"),
-        new("output-dir", Kind.Value, null, "tool"),
+        new("output-dir", Kind.Value, null, "tool", "package"),
         new("remote", Kind.Flag, null, "cache"),
+        new("dry-run", Kind.Flag, null, "clean"),
+        new("list", Kind.Flag, null, "package"),
+        new("allow-dirty", Kind.Flag, null, "package"),
+        new("verbose", Kind.Flag, null, "version"),
         new("message-format", Kind.Value, ["rich-stdio", "script-friendly-stdio", "jsonl", "xml"]),
         new("help", Kind.Flag, null),
         new("platform", Kind.Value, Platforms.Names, Building),
@@ -220,7 +224,7 @@ internal static class CommandLine
         new("long", Kind.Flag, null, "help", "explain"),
         new("exact", Kind.Flag, null, "portal-modules"),
         new("algorithm", Kind.Value, ["ed25519", "rsa-4096", "ml-dsa"], "cache"),
-        new("output", Kind.Value, null, "query", "cquery", "aquery", "license"),
+        new("output", Kind.Value, null, "query", "cquery", "aquery", "license", "version"),
     ];
 
     /// <summary>Reads <paramref name="arguments"/>.</summary>
@@ -249,8 +253,8 @@ internal static class CommandLine
     private static Command Make(Scanned scanned)
     {
         var command = scanned.Command;
-        // -o means --output for tazel license and --output-dir for tazel tool.
-        if (command == "license")
+        // -o means --output for tazel license/version and --output-dir for tazel tool/package.
+        if (command is "license" or "version")
         {
             var outputOption = Options.First(o => o.Long == "output");
             for (var i = 0; i < scanned.Seen.Count; i++)
@@ -368,12 +372,12 @@ internal static class CommandLine
         ["fetch"] = (scanned, output) => Bare(scanned, new FetchCommand(output)),
         ["vendor"] = (scanned, output) => Bare(scanned, new VendorCommand(output)),
         ["portal-modules"] = (scanned, output) => PortalModules(output, scanned.Positional, scanned.Has("exact")),
-        ["clean"] = (scanned, output) => Bare(scanned, new CleanCommand(output, scanned.Has("expunge"))),
-        ["package"] = (scanned, output) => Bare(scanned, new PackageCommand(output)),
+        ["clean"] = (scanned, output) => Bare(scanned, new CleanCommand(output, scanned.Has("expunge"), scanned.Has("dry-run"))),
+        ["package"] = (scanned, output) => Bare(scanned, new PackageCommand(output, scanned.Has("list"), scanned.Has("allow-dirty"), Last(scanned.Seen, "output-dir"))),
         ["custom"] = (scanned, output) => scanned.Positional.Count == 0
             ? throw new CommandLineException("tazel custom needs the name of a command of tazel_custom.txt")
             : new CustomCommandLine(output, scanned.Positional),
-        ["version"] = (scanned, output) => Bare(scanned, new VersionCommand(output)),
+        ["version"] = MakeVersion,
         ["license"] = MakeLicense,
         ["shell-completion"] = MakeShellCompletion,
         // The one word after it is case-sensitive: C#, as the language is written.
@@ -422,6 +426,27 @@ internal static class CommandLine
         }
 
         return new QueryCommand(output, kind, string.Join(' ', scanned.Positional), Flags(scanned.Seen), format);
+    }
+
+    private static Command MakeVersion(Scanned scanned, OutputOptions output)
+    {
+        NoPositional(scanned.Command, scanned.Positional);
+        var raw = Last(scanned.Seen, "output");
+        if (raw is null || raw == "text")
+        {
+            return new VersionCommand(output, scanned.Has("verbose"), false);
+        }
+
+        if (raw == "json")
+        {
+            return new VersionCommand(output, scanned.Has("verbose"), true);
+        }
+
+        var allowed = new[] { "text", "json" };
+        var near = Suggestions.Nearest(raw, allowed);
+        throw new CommandLineException(
+            $"--output takes {string.Join(", ", allowed)}, not '{raw}'" +
+            (near is null ? "" : $"; did you mean --output {near}?"));
     }
 
     private static Command MakeLicense(Scanned scanned, OutputOptions output)
@@ -701,6 +726,12 @@ internal static class CommandLine
         if (argument == "-e")
         {
             seen.Add((Options.First(o => o.Long == "exact"), [], "-e"));
+            return;
+        }
+
+        if (argument == "-V")
+        {
+            seen.Add((Options.First(o => o.Long == "verbose"), [], "-V"));
             return;
         }
 
