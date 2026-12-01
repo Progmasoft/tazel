@@ -156,6 +156,15 @@ internal sealed record PortalModulesCommand(OutputOptions Output, PortalAction A
 
 internal sealed record DaemonCommand(OutputOptions Output, string Action) : Command(Output);
 
+/// <summary><c>tazel new &lt;name&gt; [--force]</c>: creates a new module in a new directory.</summary>
+internal sealed record NewCommand(OutputOptions Output, string Name, bool Force) : Command(Output);
+
+/// <summary><c>tazel init [--force]</c>: initializes a module in the current working directory.</summary>
+internal sealed record InitCommand(OutputOptions Output, bool Force) : Command(Output);
+
+/// <summary><c>tazel git add</c>: stages the module's files with system <c>git</c>.</summary>
+internal sealed record GitAddCommand(OutputOptions Output) : Command(Output);
+
 /// <summary><c>tazel cache keygen</c>: a key pair for signing the results of a remote cache.</summary>
 internal sealed record CacheKeygenCommand(OutputOptions Output, Cache.SigningAlgorithm Algorithm) : Command(Output);
 

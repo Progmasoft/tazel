@@ -20,7 +20,7 @@ internal static class CommandLine
 {
     /// <summary>The commands, as <c>tazel help</c> lists them.</summary>
     public static IReadOnlyList<string> Commands { get; } =
-        ["build", "run", "test", "coverage", "query", "cquery", "aquery", "fetch", "vendor", "clean", "package", "custom",
+        ["build", "run", "test", "coverage", "query", "cquery", "aquery", "new", "init", "git", "fetch", "vendor", "clean", "package", "custom",
             "portal-modules", "cache", "explain", "version", "help", "license", "shell-completion", "dotnet", "limited-time", "options", "custom-cmds", "envs", "tool", "ignore"];
 
     private static readonly string[] Building = ["build", "run", "test", "coverage", "cquery", "aquery"];
@@ -38,6 +38,7 @@ internal static class CommandLine
         new("output-dir", OptionKind.Value, null, "tool", "package"),
         new("remote", OptionKind.Flag, null, "cache"),
         new("dry-run", OptionKind.Flag, null, "clean"),
+        new("force", OptionKind.Flag, null, "new", "init"),
         new("list", OptionKind.Flag, null, "package"),
         new("allow-dirty", OptionKind.Flag, null, "package"),
         new("verbose", OptionKind.Flag, null, "version"),

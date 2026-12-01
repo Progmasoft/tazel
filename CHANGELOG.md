@@ -5,6 +5,10 @@
 
 ## Unreleased
 
+- `tazel new <name> [--force]` and `tazel init [--force]` interactively create `MODULE.csx` (with SPDX license
+  validation), `.gitignore` (`/.tazel`), and a local Git repository.
+- `tazel git add` stages the module's files with system `git`, respecting `.gitignore`.
+
 - `tazel version` now supports `-V`/`--verbose` and `-o`/`--output text|json`.
 - `tazel clean` now supports `--dry-run` (lists directories and byte sizes without deleting).
 - `tazel package` now supports `--list`, `--allow-dirty`, and `-o`/`--output-dir <dir>`.

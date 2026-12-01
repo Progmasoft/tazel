@@ -335,6 +335,26 @@ internal static class Help
               tazel shell-completion fish > ~/.config/fish/completions/tazel.fish
               tazel shell-completion powershell | Out-String | Invoke-Expression
             """),
+        ["new"] = new("tazel new <name> [--force]: interactively creates a new module in a new directory.", """
+            tazel new <name> [--force]
+
+            Creates <name>/, asks for MODULE.csx fields interactively, writes MODULE.csx and .gitignore (with /.tazel),
+            and initializes a local Git repository with system git. Requires an interactive terminal.
+              --force   allow an existing non-empty directory and replace MODULE.csx
+            """),
+        ["init"] = new("tazel init [--force]: interactively initializes a module in the current directory.", """
+            tazel init [--force]
+
+            Asks for MODULE.csx fields interactively, writes MODULE.csx and .gitignore (with /.tazel), and initializes
+            a local Git repository if none exists. Requires an interactive terminal.
+              --force   replace an existing MODULE.csx and keep existing .gitignore/.git
+            """),
+        ["git"] = new("tazel git add: stages the module's files with system git.", """
+            tazel git add
+
+            Stages MODULE.csx, reachable BUILD.csx files, target sources/headers/data, configuration files, LOCK.sqlite3,
+            .tazelignore and .gitignore using system git add -- <paths>, respecting .gitignore.
+            """),
     };
 
     private const string GlobalOptions = """
