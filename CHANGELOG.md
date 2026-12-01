@@ -5,6 +5,8 @@
 
 ## Unreleased
 
+## 0.4.0 - 2026-12-02
+
 - Added `tazel dump` (reads the running daemon and Cedre Celeste state with `--cedre-celeste`, `--daemon`, `--watcher`,
   `--scripts`, `--executor`, `--memory`, `--filter`, `--label`, and `-o text|json`) and `tazel ide compdb [labels]`
   (generates deterministic `compile_commands.json`).
