@@ -5,6 +5,9 @@
 
 ## Unreleased
 
+- Removed `tazel portal-modules search` and `tazel portal-modules info` (and their `-e`/`--exact` flag); dependency
+  resolution and `tazel vendor` continue to read Tazel Portal Modules.
+
 - `query`, `cquery`, and `aquery` now support `--output` types `label`, `labelkind`, `build`, `package`, `location`,
   `graph`, `xml`, `proto`, `streamedproto`, `streamed-jsonproto`, `csx`/`C#`, `minrank`, and `maxrank` (no underscores;
   `label_kind` suggests `labelkind`, `starlark` suggests `csx`).

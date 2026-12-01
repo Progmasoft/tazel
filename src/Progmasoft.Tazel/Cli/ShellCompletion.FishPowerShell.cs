@@ -118,8 +118,6 @@ internal static class FishPowerShellCompletions
         sb.AppendLine("complete -c tazel -n '__tazel_needs_subcmd tool' -a 'launch create-wrapper'");
         AppendFishValueOption(sb, "__fish_seen_subcommand_from tool", "output-dir", null, "Output directory", shortOpt: "o", requireFiles: true);
         sb.AppendLine("complete -c tazel -n '__tazel_needs_subcmd ignore' -a 'create-from validate add delete del'");
-        sb.AppendLine("complete -c tazel -n '__tazel_needs_subcmd portal-modules' -a 'search info'");
-        sb.AppendLine("complete -c tazel -n '__fish_seen_subcommand_from portal-modules' -s e -l exact -d 'Exact match'");
         sb.AppendLine("complete -c tazel -n '__tazel_needs_subcmd limited-time' -a 'C#'");
         return sb.ToString().TrimEnd();
     }
@@ -234,7 +232,6 @@ internal static class FishPowerShellCompletions
                         'envs'             { $candidates += @('--user', '--project', '--local'); if ($null -eq $subcmd) { $candidates += @('validate') } }
                         'tool'             { $candidates += @('--output-dir', '-o'); if ($null -eq $subcmd) { $candidates += @('launch', 'create-wrapper') } }
                         'ignore'           { if ($null -eq $subcmd) { $candidates += @('create-from', 'validate', 'add', 'delete', 'del') } }
-                        'portal-modules'   { $candidates += @('--exact', '-e'); if ($null -eq $subcmd) { $candidates += @('search', 'info') } }
                         'limited-time'     { if ($null -eq $subcmd) { $candidates += @('C#') } }
                     }
                 }

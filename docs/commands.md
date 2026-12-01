@@ -18,7 +18,6 @@
 | `tazel log cache\|workspace\|what-ran\|what-failed\|what-up\|snoop\|daemon\|registries` | read-only inspection of cache, module root, recent runs, daemon status, and effective registries |
 | `tazel fetch` | downloads and checks the modules and plugins the module depends on, without building |
 | `tazel vendor` | copies the modules of Tazel Portal Modules and their indexes into `vendor/` |
-| `tazel portal-modules search\|info [-e] [--] <module\|group:module>` | searches Tazel Portal Modules, or shows one module |
 | `tazel clean [--expunge] [--dry-run]` | removes the outputs, the test logs, zig's cache and the compiled project files; `--expunge` removes all of `.tazel`; `--dry-run` lists what would be removed without deleting |
 | `tazel cache keygen [--algorithm ed25519\|rsa-4096\|ml-dsa]` | prints a key pair for signing the results of a remote cache ([Remote cache](remote-cache.md)) |
 | `tazel cache validate [--remote]` | checks the records of `.tazel`, and with `--remote` the remote cache and its keys; changes nothing |
@@ -431,18 +430,6 @@ A dependency `Module.From(new() { Group, Name, Version, Alias })` comes from Taz
 that anything asks for, from the indexes `$group/$module/index.json`; a yanked version takes part in no resolution.
 Each archive is checked against its `.sha256sums` and unpacked once below `.tazel/external`. `tazel vendor` copies
 the archives and the indexes into `vendor/`, and a build reads `vendor/` first, so a module with it builds offline.
-
-```text
-tazel portal-modules search json
-tazel portal-modules search com.example:json -e
-tazel portal-modules info json
-tazel portal-modules info --exact -- com.example:json
-```
-
-`search` lists the modules whose `group:module` holds the query, from `index.json` at the top of the portal; with
-`-e`/`--exact` only that one, and the group is required. `info` prints the versions of one module, yanked ones marked,
-with their push dates and dependencies; without `-e` the group may be left out unless the name is a module of more
-than one group. `--` ends the options, so a query may start with a dash.
 
 ## tazel_envs.txt
 

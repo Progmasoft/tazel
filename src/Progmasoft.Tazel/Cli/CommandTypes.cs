@@ -144,16 +144,6 @@ internal sealed record MigrateCommand(OutputOptions Output) : Command(Output);
 
 internal sealed record VendorCommand(OutputOptions Output) : Command(Output);
 
-/// <summary>Searching Tazel Portal Modules, or the versions of one module.</summary>
-internal enum PortalAction
-{
-    Search,
-    Info,
-}
-
-internal sealed record PortalModulesCommand(OutputOptions Output, PortalAction Action, string Query, bool Exact)
-    : Command(Output);
-
 internal sealed record DaemonCommand(OutputOptions Output, string Action) : Command(Output);
 
 /// <summary><c>tazel new &lt;name&gt; [--force]</c>: creates a new module in a new directory.</summary>
