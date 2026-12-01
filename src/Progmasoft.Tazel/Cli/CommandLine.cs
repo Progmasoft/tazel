@@ -105,7 +105,7 @@ internal enum LicenseFormat
     RestructuredText,
 }
 
-internal sealed record LicenseCommand(OutputOptions Output, LicenseFormat Format = LicenseFormat.Text) : Command(Output);
+internal sealed record LicenseCommand(OutputOptions Output, LicenseFormat Format) : Command(Output);
 
 internal sealed record HelpCommand(OutputOptions Output, string? Topic, HelpLength Length = HelpLength.Medium) : Command(Output)
 {
