@@ -27,21 +27,21 @@ internal sealed class NewInitCommands(
     /// <summary>Creates a new module in a new directory <paramref name="name"/>.</summary>
     public int New(string name, bool force)
     {
-        if (string.IsNullOrWhiteSpace(name) || name.Contains(Path.DirectorySeparatorChar, StringComparison.Ordinal) ||
-            name.Contains(Path.AltDirectorySeparatorChar, StringComparison.Ordinal) || name is "." or "..")
+        var safeName = Path.GetFileName(name);
+        if (string.IsNullOrWhiteSpace(name) || safeName != name || safeName is "." or "..")
         {
             throw new CommandLineException($"'{name}' is not a valid directory name for tazel new");
         }
 
-        var directory = Path.GetFullPath(Path.Combine(workingDirectory, name));
+        var directory = Path.GetFullPath(Path.Combine(workingDirectory, safeName));
         if (Directory.Exists(directory) && Directory.EnumerateFileSystemEntries(directory).Any() && !force)
         {
             reporter.Error(ErrorCodes.Project,
-                $"directory '{name}' already exists and is not empty; pass --force to overwrite MODULE.csx");
+                $"directory '{safeName}' already exists and is not empty; pass --force to overwrite MODULE.csx");
             return 1;
         }
 
-        return CreateModule(directory, name, force);
+        return CreateModule(directory, safeName, force);
     }
 
     /// <summary>Initializes a module in the current working directory.</summary>
