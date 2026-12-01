@@ -34,9 +34,7 @@ internal sealed record DaemonConfig(
     /// <summary>Builds the daemon configuration from the current process environment.</summary>
     public static DaemonConfig FromEnvironment(string? executableOverride = null)
     {
-        var executable = Path.GetFullPath(executableOverride
-            ?? Environment.ProcessPath
-            ?? typeof(DaemonConfig).Assembly.Location);
+        var executable = Path.GetFullPath(executableOverride ?? ResolveExecutable());
         var hash = HashInstallPath(executable);
         var dir = ResolveDirectory();
         var mvid = typeof(DaemonConfig).Assembly.ManifestModule.ModuleVersionId.ToString("N");
@@ -160,5 +158,31 @@ internal sealed record DaemonConfig(
         }
 
         return Path.Combine(Path.GetTempPath(), "tazel-daemon");
+    }
+
+    private static string ResolveExecutable()
+    {
+        var processPath = Environment.ProcessPath;
+        if (!string.IsNullOrWhiteSpace(processPath))
+        {
+            var name = Path.GetFileNameWithoutExtension(processPath);
+            if (string.Equals(name, "tazel", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(name, "dotnet", StringComparison.OrdinalIgnoreCase))
+            {
+                return processPath;
+            }
+        }
+
+        var assemblyDir = Path.GetDirectoryName(typeof(DaemonConfig).Assembly.Location);
+        if (!string.IsNullOrWhiteSpace(assemblyDir))
+        {
+            var candidate = Path.Combine(assemblyDir, OperatingSystem.IsWindows() ? "tazel.exe" : "tazel");
+            if (File.Exists(candidate))
+            {
+                return candidate;
+            }
+        }
+
+        return processPath ?? typeof(DaemonConfig).Assembly.Location;
     }
 }
