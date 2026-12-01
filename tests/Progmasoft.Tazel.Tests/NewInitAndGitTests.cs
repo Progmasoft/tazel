@@ -87,7 +87,7 @@ public sealed class NewInitAndGitTests
         }
         finally
         {
-            Directory.Delete(dir, recursive: true);
+            DeleteDirectory(dir);
         }
     }
 
@@ -122,8 +122,66 @@ public sealed class NewInitAndGitTests
         }
         finally
         {
-            Directory.Delete(dir, recursive: true);
+            DeleteDirectory(dir);
         }
+    }
+
+    [Fact]
+    public void InitForcePreservesGitIgnoreAndRepromptsInvalidFields()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "tazel-init-force-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            File.WriteAllText(Path.Combine(dir, "MODULE.csx"), "// existing\n");
+            File.WriteAllText(Path.Combine(dir, ".gitignore"), "*.tmp\n");
+
+            using var writer = new StringWriter();
+            var reporter = new Reporter(MessageFormat.RichStdio, writer, When.Never, quiet: false, When.Never);
+
+            var answers = new Queue<string>([
+                ".bad-group",
+                "com.example",
+                "bad name!",
+                "demo",
+                "not-semver",
+                "1.0.0",
+                "",
+                "",
+                "",
+                "MIT",
+                "",
+            ]);
+            var commands = new NewInitCommands(reporter, dir, (_, _) => answers.Dequeue(), interactiveOverride: true);
+
+            Assert.Equal(1, commands.Init(false));
+            Assert.Equal(0, commands.Init(true));
+            var ignore = File.ReadAllText(Path.Combine(dir, ".gitignore"));
+            Assert.Contains("*.tmp", ignore, StringComparison.Ordinal);
+            Assert.Contains("/.tazel", ignore, StringComparison.Ordinal);
+            Assert.True(Directory.Exists(Path.Combine(dir, ".git")));
+
+            Assert.Throws<CommandLineException>(() => commands.New("../escape", false));
+        }
+        finally
+        {
+            DeleteDirectory(dir);
+        }
+    }
+
+    private static void DeleteDirectory(string path)
+    {
+        if (!Directory.Exists(path))
+        {
+            return;
+        }
+
+        foreach (var file in Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories))
+        {
+            File.SetAttributes(file, FileAttributes.Normal);
+        }
+
+        Directory.Delete(path, recursive: true);
     }
 
     private static string RunGit(string directory, params string[] args)
