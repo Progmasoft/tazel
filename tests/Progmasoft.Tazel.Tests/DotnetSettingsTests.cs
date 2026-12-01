@@ -209,7 +209,7 @@ public sealed class DotnetSettingsTests
         var cli = DotnetGlossary.Find("CLI")!;
         Assert.Equal("Common Language Infrastructure", cli.Title);
         Assert.DoesNotContain("Command-Line Interface", cli.Text, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("no persistent daemon", DotnetGlossary.Find("daemon")!.Text, StringComparison.Ordinal);
+        Assert.Contains("tazel dotnet daemon start|restart|terminate|kill", DotnetGlossary.Find("daemon")!.Text, StringComparison.Ordinal);
         Assert.Equal("CLI", DotnetGlossary.Nearest("cli"));
         Assert.Equal("RyuJIT", DotnetGlossary.Nearest("RyuJT"));
     }
@@ -238,7 +238,7 @@ public sealed class DotnetSettingsTests
         Assert.Contains("tazel dotnet get <setting>", help, StringComparison.Ordinal);
         Assert.Contains("tazel dotnet what-is <term>", help, StringComparison.Ordinal);
         Assert.Contains("--dotnet-settings", help, StringComparison.Ordinal);
-        Assert.Contains("This Tazel has no", help, StringComparison.Ordinal);
+        Assert.Contains("tazel dotnet daemon start|restart|terminate|kill", help, StringComparison.Ordinal);
         Assert.Equal(ErrorCodes.DotnetSettingRefused, ErrorCodes.Find(ErrorCodes.DotnetSettingRefused)!.Code);
     }
 }

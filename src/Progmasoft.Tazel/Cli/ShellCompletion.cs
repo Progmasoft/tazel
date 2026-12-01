@@ -266,7 +266,11 @@ internal static class ShellCompletion
                         if [[ -z "$subcmd" ]]; then words="$words keygen validate repair"; fi
                         ;;
                     dotnet)
-                        if [[ -z "$subcmd" ]]; then words="$words get what-is start-daemon restart-daemon stop-daemon"; fi
+                        if [[ -z "$subcmd" ]]; then
+                            words="$words get what-is daemon"
+                        elif [[ "$subcmd" == "daemon" ]]; then
+                            words="$words start restart terminate kill"
+                        fi
                         ;;
                     options)
                         words="$words --user --project --local --create"
@@ -380,7 +384,7 @@ internal static class ShellCompletion
         sb.AppendLine("                    _arguments $global_opts '1:action:(keygen validate repair)' '--algorithm[Signing algorithm]:algorithm:(ed25519 rsa-4096 ml-dsa)' '--remote[Include remote cache]'");
         sb.AppendLine("                    ;;");
         sb.AppendLine("                dotnet)");
-        sb.AppendLine("                    _arguments $global_opts '1:action:(get what-is start-daemon restart-daemon stop-daemon)'");
+        sb.AppendLine("                    _arguments $global_opts '1:action:(get what-is daemon)' '2:subaction:(start restart terminate kill)'");
         sb.AppendLine("                    ;;");
         sb.AppendLine("                options)");
         sb.AppendLine("                    _arguments $global_opts '1:action:(validate get what-is update)' '--user' '--project' '--local' '--create'");

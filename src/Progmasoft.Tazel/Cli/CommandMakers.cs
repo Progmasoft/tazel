@@ -232,7 +232,6 @@ internal static class CommandMakers
 
     private static Command MakeDaemon(ScannedCommand scanned, OutputOptions output)
     {
-        var actions = new[] { "start-daemon", "restart-daemon", "stop-daemon", "get", "what-is" };
         var positional = scanned.Positional;
         if (positional is ["get", var setting])
         {
@@ -249,15 +248,50 @@ internal static class CommandMakers
             throw new CommandLineException($"tazel dotnet {positional[0]} takes one {(positional[0] == "get" ? "setting" : "term")}");
         }
 
-        if (positional.Count == 1 && actions.Contains(positional[0], StringComparer.Ordinal))
+        if (positional is ["daemon", ..])
         {
-            return new DaemonCommand(output, positional[0]);
+            return MakeDaemonAction(positional, output);
         }
 
-        var near = positional.Count == 1 ? Suggestions.Nearest(positional[0], actions) : null;
+        var legacy = positional.Count == 1 ? LegacyDaemonHint(positional[0]) : null;
+        if (legacy is not null)
+        {
+            throw new CommandLineException($"tazel dotnet {positional[0]} was replaced; use 'tazel dotnet daemon {legacy}'");
+        }
+
+        var topActions = new[] { "get", "what-is", "daemon" };
+        var near = positional.Count >= 1 ? Suggestions.Nearest(positional[0], topActions) : null;
         throw new CommandLineException(
-            $"tazel dotnet takes get, what-is, start-daemon, restart-daemon or stop-daemon{(near is null ? "" : $"; did you mean {near}?")}");
+            $"tazel dotnet takes get, what-is or daemon{(near is null ? "" : $"; did you mean {near}?")}");
     }
+
+    private static DaemonCommand MakeDaemonAction(List<string> positional, OutputOptions output)
+    {
+        if (positional.Count != 2)
+        {
+            throw new CommandLineException("tazel dotnet daemon takes one action: start, restart, terminate or kill");
+        }
+
+        return positional[1] switch
+        {
+            "start" => new DaemonCommand(output, DaemonAction.Start),
+            "restart" => new DaemonCommand(output, DaemonAction.Restart),
+            "terminate" => new DaemonCommand(output, DaemonAction.Terminate),
+            "kill" => new DaemonCommand(output, DaemonAction.Kill),
+            "stop" => throw new CommandLineException("tazel dotnet daemon has no 'stop'; did you mean terminate?"),
+            var other => throw new CommandLineException(
+                $"tazel dotnet daemon takes start, restart, terminate or kill" +
+                (Suggestions.Nearest(other, ["start", "restart", "terminate", "kill"]) is { } near ? $"; did you mean {near}?" : "")),
+        };
+    }
+
+    private static string? LegacyDaemonHint(string action) => action switch
+    {
+        "start-daemon" or "start-deamon" => "start",
+        "restart-daemon" or "restart-deamon" => "restart",
+        "stop-daemon" or "stop-deamon" => "terminate",
+        _ => null,
+    };
 
     private static Command MakeCache(ScannedCommand scanned, OutputOptions output)
     {
