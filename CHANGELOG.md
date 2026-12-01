@@ -5,6 +5,10 @@
 
 ## Unreleased
 
+- Added `Progmasoft.Tazel.CedreCeleste`, Tazel's internal demand-driven, revision-based incremental evaluation engine
+  with interned keys, ordered dynamic dependencies, 128-bit content-hash change pruning, async evaluation without
+  restarts, cycle detection, error-as-value caching, and graph introspection snapshots.
+
 - Added `tazel dotnet daemon start|restart|terminate|kill` (replacing `start-daemon|restart-daemon|stop-daemon`) with a
   persistent .NET daemon over a user-private Unix domain socket (`TAZEL_DAEMON`, `TAZEL_DAEMON_IDLE_MINUTES`,
   `TAZEL_DAEMON_MAX_HEAP`, `TAZEL_DAEMON_DIR`) and live status reporting in `tazel log daemon`.

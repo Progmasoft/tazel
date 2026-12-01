@@ -1,0 +1,14 @@
+<!-- SPDX-FileCopyrightText: 2026 Progmasoft <support@progmasoft.com> -->
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Cedre Celeste: Tazel's internal demand-driven incremental evaluation engine. -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>Progmasoft.Tazel.CedreCeleste</RootNamespace>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Progmasoft.Tazel" />
+    <InternalsVisibleTo Include="Progmasoft.Tazel.Tests" />
+    <InternalsVisibleTo Include="Progmasoft.Tazel.Benchmarks" />
+  </ItemGroup>
+</Project>

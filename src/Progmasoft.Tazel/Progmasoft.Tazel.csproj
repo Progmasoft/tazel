@@ -10,6 +10,7 @@
     <TieredPGO>true</TieredPGO>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../Progmasoft.Tazel.CedreCeleste/Progmasoft.Tazel.CedreCeleste.csproj" />
     <ProjectReference Include="../Progmasoft.Tazel.Dsl/Progmasoft.Tazel.Dsl.csproj" />
     <ProjectReference Include="../Progmasoft.Tazel.PluginApi/Progmasoft.Tazel.PluginApi.csproj" />
   </ItemGroup>

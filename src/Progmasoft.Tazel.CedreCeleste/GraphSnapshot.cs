@@ -1,0 +1,104 @@
+// SPDX-FileCopyrightText: 2026 Progmasoft <support@progmasoft.com>
+// SPDX-License-Identifier: MIT
+
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text;
+
+namespace Progmasoft.Tazel.CedreCeleste;
+
+/// <summary>Snapshot of a single node in the Cedre Celeste graph.</summary>
+public sealed record GraphNodeSnapshot(
+    NodeKey Key,
+    bool IsInput,
+    long ChangedAt,
+    long VerifiedAt,
+    ContentHash Hash,
+    bool HasValue,
+    string? ErrorMessage,
+    IReadOnlyList<NodeKey> Dependencies);
+
+/// <summary>Point-in-time introspection snapshot of a <see cref="GraphEngine"/>.</summary>
+public sealed record GraphSnapshot(
+    long Revision,
+    long GreenHits,
+    long RedEvaluations,
+    long PrunedEvaluations,
+    IReadOnlyList<GraphNodeSnapshot> Nodes)
+{
+    /// <summary>Formats the snapshot according to a <c>tazel dump --cedre-celeste=&lt;view&gt;</c> mode.</summary>
+    public string Format(string view) => view.ToLowerInvariant() switch
+    {
+        "summary" => FormatSummary(),
+        "count" => FormatCounts(),
+        "deps" => FormatDeps(),
+        "rdeps" => FormatReverseDeps(),
+        "value" => FormatValues(),
+        _ => FormatSummary(),
+    };
+
+    private string FormatSummary() =>
+        $"revision: {Revision}\nnodes:    {Nodes.Count}\ngreen:    {GreenHits}\nred:      {RedEvaluations}\npruned:   {PrunedEvaluations}";
+
+    private string FormatCounts()
+    {
+        var sb = new StringBuilder();
+        foreach (var group in Nodes.GroupBy(n => n.Key.Kind, StringComparer.Ordinal).OrderBy(g => g.Key, StringComparer.Ordinal))
+        {
+            sb.AppendLine($"{group.Key}: {group.Count()}");
+        }
+
+        return sb.ToString().TrimEnd();
+    }
+
+    private string FormatDeps()
+    {
+        var sb = new StringBuilder();
+        foreach (var node in Nodes.OrderBy(n => n.Key.ToString(), StringComparer.Ordinal))
+        {
+            sb.AppendLine($"{node.Key} -> [{string.Join(", ", node.Dependencies)}]");
+        }
+
+        return sb.ToString().TrimEnd();
+    }
+
+    private string FormatReverseDeps()
+    {
+        var reverse = new Dictionary<NodeKey, List<NodeKey>>();
+        foreach (var node in Nodes)
+        {
+            reverse.TryAdd(node.Key, []);
+            foreach (var dep in node.Dependencies)
+            {
+                if (!reverse.TryGetValue(dep, out var list))
+                {
+                    list = [];
+                    reverse[dep] = list;
+                }
+
+                list.Add(node.Key);
+            }
+        }
+
+        var sb = new StringBuilder();
+        foreach (var (key, callers) in reverse.OrderBy(pair => pair.Key.ToString(), StringComparer.Ordinal))
+        {
+            sb.AppendLine($"{key} <- [{string.Join(", ", callers.OrderBy(c => c.ToString(), StringComparer.Ordinal))}]");
+        }
+
+        return sb.ToString().TrimEnd();
+    }
+
+    private string FormatValues()
+    {
+        var sb = new StringBuilder();
+        foreach (var node in Nodes.OrderBy(n => n.Key.ToString(), StringComparer.Ordinal))
+        {
+            var state = node.ErrorMessage is not null ? $"error({node.ErrorMessage})" : node.HasValue ? $"hash={node.Hash}" : $"evicted(hash={node.Hash})";
+            sb.AppendLine($"{node.Key}: changed@{node.ChangedAt} verified@{node.VerifiedAt} {state}");
+        }
+
+        return sb.ToString().TrimEnd();
+    }
+}
