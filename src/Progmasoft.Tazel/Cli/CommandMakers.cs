@@ -29,7 +29,6 @@ internal static class CommandMakers
         ["explain"] = (scanned, output) => Explain(output, scanned.Positional, scanned.Has("short"), scanned.Has("long")),
         ["fetch"] = (scanned, output) => Bare(scanned, new FetchCommand(output)),
         ["vendor"] = (scanned, output) => Bare(scanned, new VendorCommand(output)),
-        ["portal-modules"] = (scanned, output) => PortalModules(output, scanned.Positional, scanned.Has("exact")),
         ["clean"] = (scanned, output) => Bare(scanned, new CleanCommand(output, scanned.Has("expunge"), scanned.Has("dry-run"))),
         ["package"] = (scanned, output) => Bare(scanned, new PackageCommand(output, scanned.Has("list"), scanned.Has("allow-dirty"), scanned.Last("output-dir"))),
         ["custom"] = (scanned, output) => scanned.Positional.Count == 0
@@ -337,42 +336,6 @@ internal static class CommandMakers
         flags.LinkerOptions.AddRange(scanned.All("linker-options"));
         flags.ZigCompilerOptions.AddRange(scanned.All("zig-compiler-options"));
         return flags;
-    }
-
-    /// <summary>A query is module or group:module, and group:module with --exact.</summary>
-    private static void CheckModuleQuery(string action, string query, bool exact)
-    {
-        var parts = query.Split(':');
-        if (exact && (parts.Length != 2 || parts[0].Length == 0))
-        {
-            throw new CommandLineException(
-                $"with -e or --exact, tazel portal-modules {action} needs the group too: group:{query.TrimStart(':')}");
-        }
-
-        if (parts.Length > 2 || parts.Any(part => part.Length == 0))
-        {
-            throw new CommandLineException($"'{query}' is not module or group:module");
-        }
-    }
-
-    private static PortalModulesCommand PortalModules(OutputOptions output, List<string> positional, bool exact)
-    {
-        var actions = new[] { "search", "info" };
-        if (positional.Count == 0 || !actions.Contains(positional[0], StringComparer.Ordinal))
-        {
-            var near = positional.Count > 0 ? Suggestions.Nearest(positional[0], actions) : null;
-            throw new CommandLineException(
-                $"tazel portal-modules takes search or info{(near is null ? "" : $"; did you mean {near}?")}");
-        }
-
-        if (positional.Count != 2)
-        {
-            throw new CommandLineException($"tazel portal-modules {positional[0]} takes one module: module or group:module");
-        }
-
-        var query = positional[1];
-        CheckModuleQuery(positional[0], query, exact);
-        return new PortalModulesCommand(output, positional[0] == "search" ? PortalAction.Search : PortalAction.Info, query, exact);
     }
 
     private static Command MakeShellCompletion(ScannedCommand scanned, OutputOptions output)

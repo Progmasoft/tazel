@@ -69,7 +69,6 @@ internal static class ShellCompletion
         ("clean", "Remove build outputs"),
         ("package", "Create a module archive"),
         ("custom", "Run a custom command from tazel_custom.txt"),
-        ("portal-modules", "Search or inspect Tazel Portal Modules"),
         ("cache", "Manage remote cache keys and validate or repair caches"),
         ("explain", "Explain an error code"),
         ("version", "Print the Tazel version"),
@@ -284,10 +283,6 @@ internal static class ShellCompletion
                     ignore)
                         if [[ -z "$subcmd" ]]; then words="$words create-from validate add delete del"; fi
                         ;;
-                    portal-modules)
-                        words="$words --exact -e"
-                        if [[ -z "$subcmd" ]]; then words="$words search info"; fi
-                        ;;
                     limited-time)
                         if [[ -z "$subcmd" ]]; then words="$words C#"; fi
                         ;;
@@ -398,9 +393,6 @@ internal static class ShellCompletion
         sb.AppendLine("                    ;;");
         sb.AppendLine("                ignore)");
         sb.AppendLine("                    _arguments $global_opts '1:action:(create-from validate add delete del)'");
-        sb.AppendLine("                    ;;");
-        sb.AppendLine("                portal-modules)");
-        sb.AppendLine("                    _arguments $global_opts '1:action:(search info)' '(-e --exact)'{-e,--exact}'[Exact match]'");
         sb.AppendLine("                    ;;");
         sb.AppendLine("                limited-time)");
         sb.AppendLine("                    _arguments $global_opts '1:migration:(C#)'");

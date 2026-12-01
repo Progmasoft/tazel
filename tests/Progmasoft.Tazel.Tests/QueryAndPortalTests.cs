@@ -120,28 +120,10 @@ public sealed class HelpTests
 public sealed class PortalCommandLineTests
 {
     [Theory]
-    [InlineData(new[] { "portal-modules", "search", "json" }, "search", "json", false)]
-    [InlineData(new[] { "portal-modules", "search", "com.example:json", "-e" }, "search", "com.example:json", true)]
-    [InlineData(new[] { "portal-modules", "search", "com.example:json", "--exact" }, "search", "com.example:json", true)]
-    [InlineData(new[] { "portal-modules", "search", "--", "-json" }, "search", "-json", false)]
-    [InlineData(new[] { "portal-modules", "search", "-e", "--", "com.example:json" }, "search", "com.example:json", true)]
-    [InlineData(new[] { "portal-modules", "info", "json" }, "info", "json", false)]
-    [InlineData(new[] { "portal-modules", "info", "--exact", "--", "com.example:json" }, "info", "com.example:json", true)]
-    public void ReadsSearchAndInfo(string[] arguments, string action, string query, bool exact)
-    {
-        var command = Assert.IsType<PortalModulesCommand>(CommandLine.Parse(arguments));
-        Assert.Equal(action == "search" ? PortalAction.Search : PortalAction.Info, command.Action);
-        Assert.Equal(query, command.Query);
-        Assert.Equal(exact, command.Exact);
-    }
-
-    [Theory]
-    [InlineData(new[] { "portal-modules", "search", "json", "-e" }, "needs the group too: group:json")]
-    [InlineData(new[] { "portal-modules", "info", "-e", "--", "json" }, "needs the group too")]
-    [InlineData(new[] { "portal-modules", "serch", "json" }, "did you mean search?")]
-    [InlineData(new[] { "portal-modules", "info", "a:b:c" }, "is not module or group:module")]
+    [InlineData(new[] { "portal-modules", "search", "json" }, "is not a command of tazel")]
+    [InlineData(new[] { "portal-modules", "info", "json" }, "is not a command of tazel")]
     [InlineData(new[] { "fetch", "x" }, "tazel fetch takes no 'x'")]
-    [InlineData(new[] { "build", "--exact" }, "--exact is not an option of tazel build")]
+    [InlineData(new[] { "build", "--exact" }, "--exact is not an option")]
     public void RefusesWhatIsWrong(string[] arguments, string message)
     {
         var error = Assert.Throws<CommandLineException>(() => CommandLine.Parse(arguments));
@@ -342,38 +324,6 @@ public sealed class PortalTests
         Assert.Contains("the index of com.example:json: '..' is not the name of a module", error.Message, StringComparison.Ordinal);
     }
 
-    [Fact]
-    public async Task SearchesAndShowsModules()
-    {
-        using var served = new TemporaryModule();
-        using var portal = new FakePortal(served.Root);
-        portal.Push("com.example", "json", "1.0.0", Library);
-        portal.Push("com.example", "json", "1.1.0", Library);
-        portal.Push("org.other", "json", "0.1.0", Library);
-        portal.Catalog(("com.example", "json", "1.1.0", "JSON for C"), ("org.other", "json", "0.1.0", "Another"),
-            ("com.example", "yaml", "0.2.0", "YAML"));
-        using var module = new TemporaryModule();
-        using var address = new EnvironmentVariable("TAZEL_PORTAL_MODULES_URL", portal.Address);
-
-        var (status, output) = await module.TazelAsync(".", "portal-modules", "search", "json");
-        Assert.True(status == 0, output);
-        Assert.Contains("com.example:json", output, StringComparison.Ordinal);
-        Assert.Contains("org.other:json", output, StringComparison.Ordinal);
-        Assert.DoesNotContain("yaml", output, StringComparison.Ordinal);
-
-        (status, output) = await module.TazelAsync(".", "portal-modules", "search", "com.example:json", "-e");
-        Assert.True(status == 0, output);
-        Assert.DoesNotContain("org.other", output, StringComparison.Ordinal);
-
-        (status, output) = await module.TazelAsync(".", "portal-modules", "info", "json");
-        Assert.Equal(2, status);
-        Assert.Contains("json is a module of com.example, org.other; write the group", output, StringComparison.Ordinal);
-
-        (status, output) = await module.TazelAsync(".", "portal-modules", "info", "com.example:json", "--exact");
-        Assert.True(status == 0, output);
-        Assert.Contains("latest 1.1.0", output, StringComparison.Ordinal);
-        Assert.Contains("1.0.0", output, StringComparison.Ordinal);
-    }
 }
 
 /// <summary>Sets an environment variable for one test and puts it back.</summary>

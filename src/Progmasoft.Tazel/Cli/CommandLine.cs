@@ -21,7 +21,7 @@ internal static class CommandLine
     /// <summary>The commands, as <c>tazel help</c> lists them.</summary>
     public static IReadOnlyList<string> Commands { get; } =
         ["build", "run", "test", "coverage", "query", "cquery", "aquery", "new", "init", "git", "log", "fetch", "vendor", "clean", "package", "custom",
-            "portal-modules", "cache", "explain", "version", "help", "license", "shell-completion", "dotnet", "limited-time", "options", "custom-cmds", "envs", "tool", "ignore"];
+            "cache", "explain", "version", "help", "license", "shell-completion", "dotnet", "limited-time", "options", "custom-cmds", "envs", "tool", "ignore"];
 
     private static readonly string[] Building = ["build", "run", "test", "coverage", "cquery", "aquery"];
 
@@ -60,7 +60,6 @@ internal static class CommandLine
         new("expunge", OptionKind.Flag, null, "clean"),
         new("short", OptionKind.Flag, null, "help", "explain"),
         new("long", OptionKind.Flag, null, "help", "explain"),
-        new("exact", OptionKind.Flag, null, "portal-modules"),
         new("algorithm", OptionKind.Value, ["ed25519", "rsa-4096", "ml-dsa"], "cache"),
         new("output", OptionKind.Value, null, "query", "cquery", "aquery", "license", "version"),
     ];
@@ -103,13 +102,6 @@ internal static class CommandLine
         if (scanned.Has("help") && command != "help")
         {
             return new HelpCommand(output, command);
-        }
-
-        if (command == "portal-modules")
-        {
-            // After -- a query may start with a dash.
-            scanned.Positional.AddRange(scanned.AfterDashes);
-            scanned.AfterDashes.Clear();
         }
 
         if (scanned.AfterDashes.Count > 0 && command != "run")
@@ -324,12 +316,6 @@ internal static class CommandLine
         if (argument == "-h")
         {
             seen.Add((Options.First(o => o.Long == "help"), [], "-h"));
-            return;
-        }
-
-        if (argument == "-e")
-        {
-            seen.Add((Options.First(o => o.Long == "exact"), [], "-e"));
             return;
         }
 

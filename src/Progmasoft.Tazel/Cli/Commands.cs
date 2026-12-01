@@ -42,7 +42,6 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
             QueryCommand query => QueryAsync(query),
             FetchCommand => FetchAsync(),
             VendorCommand => VendorAsync(cancel),
-            PortalModulesCommand portal => PortalModulesAsync(portal, cancel),
             PackageCommand package => PackageAsync(package),
             GitAddCommand => new GitCommands(reporter, workingDirectory).AddAsync(TazelVersion),
             NewCommand create => Task.FromResult(new NewInitCommands(reporter, workingDirectory).New(create.Name, create.Force)),

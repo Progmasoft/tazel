@@ -132,20 +132,6 @@ internal static class Help
             Copies every module of Tazel Portal Modules the module depends on into vendor/, with its .sha256sums.
             Builds take an archive from vendor/ before they download it, so a module with vendor/ builds offline.
             """),
-        ["portal-modules"] = new("tazel portal-modules search|info [-e] [--] <module|group:module>: Tazel Portal Modules.", """
-            tazel portal-modules search [-e|--exact] [--] <module|group:module>
-            tazel portal-modules info [-e|--exact] [--] <module|group:module>
-
-            search lists the modules whose group:module holds the query; info prints the versions of one module, with
-            yanked ones marked, their push dates and dependencies.
-              -e, --exact   only group:module, exactly; the group is required with it
-            Without -e the group may be left out; for info, a name that is a module of more than one group needs it.
-            -- ends the options, so a query may start with a dash.
-
-            Examples:
-              tazel portal-modules search json
-              tazel portal-modules info com.example:json -e
-            """),
         ["clean"] = new("tazel clean [--expunge]: removes what builds made.", """
             tazel clean [--expunge]
 
