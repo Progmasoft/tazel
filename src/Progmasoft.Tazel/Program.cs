@@ -126,7 +126,7 @@ internal static class Program
     /// </summary>
     private static void ApplyDotnetSettings(Command command, string directory)
     {
-        if (command is HelpCommand or ExplainCommand or VersionCommand or DotnetWhatIsCommand)
+        if (command is HelpCommand or ExplainCommand or VersionCommand or LicenseCommand or DotnetWhatIsCommand)
         {
             return;
         }

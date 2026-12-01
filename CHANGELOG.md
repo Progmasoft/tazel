@@ -5,6 +5,10 @@
 
 ## Unreleased
 
+- `tazel help [command]` now supports `--short` (brief) alongside the medium default and `--long` (full).
+- `tazel license [--output|-o text|md|markdown|rst]` prints Tazel's MIT license, the Progmasoft Patent Grant 1.1, and
+  the licenses of the libraries Tazel ships with to standard output.
+
 ## 0.3.0 - 2026-11-30
 
 - `tazel cache validate [--remote]` checks the action records, test results and compiled project files of `.tazel`
