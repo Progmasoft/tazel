@@ -1,0 +1,185 @@
+// SPDX-FileCopyrightText: 2026 Progmasoft <support@progmasoft.com>
+// SPDX-License-Identifier: MIT
+
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Progmasoft.Tazel.Dsl.Common;
+using Progmasoft.Tazel.Output;
+
+namespace Progmasoft.Tazel.Cli;
+
+/// <summary>A command line that cannot be taken, with a hint when there is one.</summary>
+public sealed class CommandLineException : Exception
+{
+    /// <summary>What cannot be taken, and how to put it right.</summary>
+    public CommandLineException(string message)
+        : base(message)
+    {
+    }
+
+    /// <summary>Nothing to say.</summary>
+    public CommandLineException()
+    {
+    }
+
+    /// <summary>What cannot be taken, and why.</summary>
+    public CommandLineException(string message, Exception inner)
+        : base(message, inner)
+    {
+    }
+}
+
+/// <summary>How Tazel prints, for every command.</summary>
+internal sealed record OutputOptions(When Color, When Progress, bool Quiet, MessageFormat Format = MessageFormat.RichStdio);
+
+/// <summary>What <c>build</c>, <c>run</c> and <c>test</c> take beyond their labels.</summary>
+internal sealed record BuildFlags
+{
+    public BuildMode? Mode { get; init; }
+
+    public Platform? Platform { get; init; }
+
+    public int? Jobs { get; init; }
+
+    public bool KeepGoing { get; init; }
+
+    /// <summary><c>--recompile</c>: every compilation runs.</summary>
+    public bool Recompile { get; init; }
+
+    /// <summary><c>--no-cache</c>: every action and test runs, and no cache is read or written.</summary>
+    public bool NoCache { get; init; }
+
+    public List<string> FeaturesOn { get; } = [];
+
+    public List<string> FeaturesOff { get; } = [];
+
+    public List<string> CompilerOptions { get; } = [];
+
+    public List<string> CCompilerOptions { get; } = [];
+
+    public List<string> CppCompilerOptions { get; } = [];
+
+    public List<string> LinkerOptions { get; } = [];
+
+    public List<string> ZigCompilerOptions { get; } = [];
+}
+
+/// <summary>A command line, read into what it asks for; later stages do not look at its text again.</summary>
+internal abstract record Command(OutputOptions Output)
+{
+    /// <summary>The settings of --dotnet-settings, Name=Value each, checked; for this Tazel process alone.</summary>
+    public IReadOnlyList<Runtime.DotnetSetting> DotnetSettings { get; init; } = [];
+}
+
+internal sealed record BuildCommand(OutputOptions Output, IReadOnlyList<string> Labels, BuildFlags Flags) : Command(Output);
+
+internal sealed record TestCommand(OutputOptions Output, IReadOnlyList<string> Labels, BuildFlags Flags) : Command(Output);
+
+internal sealed record RunCommand(OutputOptions Output, string? Label, BuildFlags Flags, IReadOnlyList<string> Arguments)
+    : Command(Output);
+
+internal sealed record CleanCommand(OutputOptions Output, bool Expunge, bool DryRun) : Command(Output);
+
+internal sealed record PackageCommand(OutputOptions Output, bool List, bool AllowDirty, string? OutputDir) : Command(Output);
+
+internal sealed record CustomCommandLine(OutputOptions Output, IReadOnlyList<string> Words) : Command(Output);
+
+internal sealed record VersionCommand(OutputOptions Output, bool Verbose, bool Json) : Command(Output);
+
+/// <summary>How much <c>tazel help</c> or <c>tazel explain</c> prints: <c>--short</c>, medium (default), or <c>--long</c>.</summary>
+internal enum HelpLength
+{
+    Short,
+    Medium,
+    Long,
+}
+
+/// <summary>Output format of <c>tazel license</c>.</summary>
+internal enum LicenseFormat
+{
+    Text,
+    Markdown,
+    RestructuredText,
+}
+
+internal sealed record LicenseCommand(OutputOptions Output, LicenseFormat Format) : Command(Output);
+
+internal sealed record HelpCommand(OutputOptions Output, string? Topic, HelpLength Length = HelpLength.Medium) : Command(Output)
+{
+    public bool Long => Length == HelpLength.Long;
+}
+
+internal sealed record CoverageCommand(OutputOptions Output, IReadOnlyList<string> Labels, BuildFlags Flags) : Command(Output);
+
+/// <summary>Which query: of the target graph, of the configured targets, or of the actions.</summary>
+internal enum QueryKind
+{
+    Query,
+    CQuery,
+    AQuery,
+}
+
+internal sealed record QueryCommand(OutputOptions Output, QueryKind Kind, string Expression, BuildFlags Flags, string Format)
+    : Command(Output);
+
+internal sealed record FetchCommand(OutputOptions Output) : Command(Output);
+
+internal sealed record ExplainCommand(OutputOptions Output, string Code, HelpLength Length = HelpLength.Medium) : Command(Output)
+{
+    public bool Long => Length == HelpLength.Long;
+}
+
+/// <summary><c>tazel shell-completion bash|zsh|fish|powershell</c>: emits a shell completion script to stdout.</summary>
+internal sealed record ShellCompletionCommand(OutputOptions Output, ShellKind Shell) : Command(Output);
+
+/// <summary><c>tazel dotnet get &lt;setting&gt;</c>: what this process has for a .NET setting.</summary>
+internal sealed record DotnetGetCommand(OutputOptions Output, string Setting) : Command(Output);
+
+/// <summary><c>tazel dotnet what-is &lt;term&gt;</c>: what a term of .NET means.</summary>
+internal sealed record DotnetWhatIsCommand(OutputOptions Output, string Term) : Command(Output);
+
+/// <summary><c>tazel limited-time C#</c>: the migration to BUILD.csx and labels in Depends, until Tazel 1.0.0.</summary>
+internal sealed record MigrateCommand(OutputOptions Output) : Command(Output);
+
+internal sealed record VendorCommand(OutputOptions Output) : Command(Output);
+
+/// <summary>Searching Tazel Portal Modules, or the versions of one module.</summary>
+internal enum PortalAction
+{
+    Search,
+    Info,
+}
+
+internal sealed record PortalModulesCommand(OutputOptions Output, PortalAction Action, string Query, bool Exact)
+    : Command(Output);
+
+internal sealed record DaemonCommand(OutputOptions Output, string Action) : Command(Output);
+
+/// <summary><c>tazel cache keygen</c>: a key pair for signing the results of a remote cache.</summary>
+internal sealed record CacheKeygenCommand(OutputOptions Output, Cache.SigningAlgorithm Algorithm) : Command(Output);
+
+internal enum OptionKind
+{
+    Flag,
+    Value,
+    List,
+
+    // A list after whitespace too: --dotnet-settings A=1,B=2.
+    ListAlways,
+}
+
+internal sealed record OptionSpec(string Long, OptionKind Kind, IReadOnlyList<string>? Values, params string[] Scope);
+
+/// <summary>The words of a command line, scanned into command name, positionals, after-dashes, and options.</summary>
+internal sealed record ScannedCommand(
+    string Command, List<string> Positional, List<string> AfterDashes, List<(OptionSpec Option, List<string> Values, string Written)> Seen)
+{
+    public bool Has(string option) => Seen.Any(entry => entry.Option.Long == option);
+
+    public string? Last(string name) =>
+        Seen.LastOrDefault(entry => entry.Option.Long == name).Values?.LastOrDefault();
+
+    public IEnumerable<string> All(string name) =>
+        Seen.Where(entry => entry.Option.Long == name).SelectMany(entry => entry.Values);
+}
