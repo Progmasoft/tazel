@@ -5,7 +5,6 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
-using Microsoft.Z3;
 using NuGet.Versioning;
 
 namespace Progmasoft.Tazel.Lock;
@@ -108,22 +107,29 @@ public static class Z3ModuleResolver
         ArgumentNullException.ThrowIfNull(catalog);
         ArgumentNullException.ThrowIfNull(alreadyLockedKeys);
 
-        Z3NativeLibrary.EnsureInitialized();
+        Z3Native.EnsureInitialized();
 
         var orderedKeys = CollectCanonicalKeys(requests, catalog);
         var eligible = FilterAndSortCandidates(orderedKeys, catalog, alreadyLockedKeys);
 
-        using var ctx = new Context(new Dictionary<string, string>
+        var cfg = Z3Native.Z3_mk_config();
+        Z3Native.Z3_set_param_value(cfg, "rlimit", rlimit.ToString(CultureInfo.InvariantCulture));
+        Z3Native.Z3_set_param_value(cfg, "timeout", timeoutMs.ToString(CultureInfo.InvariantCulture));
+        var ctx = Z3Native.Z3_mk_context(cfg);
+        Z3Native.Z3_del_config(cfg);
+
+        try
         {
-            ["rlimit"] = rlimit.ToString(CultureInfo.InvariantCulture),
-            ["timeout"] = timeoutMs.ToString(CultureInfo.InvariantCulture),
-        });
-
-        var (model, vars) = SolveOptimal(ctx, orderedKeys, eligible, requests, rootGroup, rootModule);
-        var (modules, edges) = ExtractSelection(model, vars, orderedKeys, eligible, requests, rootGroup, rootModule);
-        CheckForCycles(rootGroup, rootModule, edges);
-
-        return new LockDocument(tazelVersion, rootGroup, rootModule, rootVersion, requests, modules, edges);
+            var intSort = Z3Native.Z3_mk_int_sort(ctx);
+            var (selectedIndices, _) = SolveOptimal(ctx, intSort, orderedKeys, eligible, requests, rootGroup, rootModule);
+            var (modules, edges) = ExtractSelection(selectedIndices, orderedKeys, eligible, requests, rootGroup, rootModule);
+            CheckForCycles(rootGroup, rootModule, edges);
+            return new LockDocument(tazelVersion, rootGroup, rootModule, rootVersion, requests, modules, edges);
+        }
+        finally
+        {
+            Z3Native.Z3_del_context(ctx);
+        }
     }
 
     private static List<string> CollectCanonicalKeys(
@@ -174,93 +180,130 @@ public static class Z3ModuleResolver
         return result;
     }
 
-    private static (Model Model, Dictionary<string, IntExpr> Vars) SolveOptimal(
-        Context ctx,
+    private sealed record TrackedConstraint(string Label, IntPtr Formula);
+
+    private static (Dictionary<string, int> Selection, Dictionary<string, IntPtr> Vars) SolveOptimal(
+        IntPtr ctx,
+        IntPtr intSort,
         List<string> orderedKeys,
         Dictionary<string, List<CandidateModuleVersion>> eligible,
         IReadOnlyList<LockRequest> requests,
         string rootGroup,
         string rootModule)
     {
-        var vars = CreateVariables(ctx, orderedKeys);
-        using var opt = ctx.MkOptimize();
-        var constraints = BuildConstraints(ctx, orderedKeys, eligible, vars, requests, rootGroup, rootModule);
-
-        AddDomainBounds(ctx, opt, orderedKeys, eligible, vars);
-        foreach (var c in constraints)
+        var vars = CreateVariables(ctx, intSort, orderedKeys);
+        var opt = Z3Native.Z3_mk_optimize(ctx);
+        Z3Native.Z3_optimize_inc_ref(ctx, opt);
+        try
         {
-            opt.Assert(c.Formula);
-        }
+            var constraints = BuildConstraints(ctx, intSort, orderedKeys, eligible, vars, requests, rootGroup, rootModule);
+            AddDomainBounds(ctx, intSort, opt, orderedKeys, eligible, vars);
+            foreach (var c in constraints)
+            {
+                Z3Native.Z3_optimize_assert(ctx, opt, c.Formula);
+            }
 
-        AddObjectives(ctx, opt, orderedKeys, vars);
-        var status = opt.Check();
-        if (status == Status.SATISFIABLE)
+            AddObjectives(ctx, intSort, opt, orderedKeys, vars);
+            var status = Z3Native.Z3_optimize_check(ctx, opt, 0, null);
+            if (status == Z3Native.LTrue)
+            {
+                return (EvaluateSelection(ctx, opt, orderedKeys, vars), vars);
+            }
+
+            if (status == Z3Native.LUndef)
+            {
+                throw new ResolutionException(
+                    "Z3 dependency resolution reached its resource or time limit; try narrowing dependency version ranges.");
+            }
+
+            var conflicts = ComputeMinimalConflictCore(ctx, intSort, orderedKeys, eligible, vars, constraints);
+            var detail = string.Join("; ", conflicts);
+            throw new ResolutionException($"dependency resolution failed (a minimal set of conflicting requests): {detail}", conflicts);
+        }
+        finally
         {
-            return (opt.Model, vars);
+            Z3Native.Z3_optimize_dec_ref(ctx, opt);
         }
-
-        if (status == Status.UNKNOWN)
-        {
-            throw new ResolutionException(
-                "Z3 dependency resolution reached its resource or time limit; try narrowing dependency version ranges.");
-        }
-
-        var conflicts = ComputeMinimalConflictCore(ctx, orderedKeys, eligible, vars, constraints);
-        var detail = string.Join("; ", conflicts);
-        throw new ResolutionException($"dependency resolution failed (a minimal set of conflicting requests): {detail}", conflicts);
     }
 
-    private static Dictionary<string, IntExpr> CreateVariables(Context ctx, List<string> orderedKeys)
+    private static Dictionary<string, int> EvaluateSelection(
+        IntPtr ctx, IntPtr opt, List<string> orderedKeys, Dictionary<string, IntPtr> vars)
     {
-        var vars = new Dictionary<string, IntExpr>(StringComparer.Ordinal);
+        var model = Z3Native.Z3_optimize_get_model(ctx, opt);
+        Z3Native.Z3_model_inc_ref(ctx, model);
+        try
+        {
+            var selection = new Dictionary<string, int>(StringComparer.Ordinal);
+            foreach (var key in orderedKeys)
+            {
+                var value = 0;
+                var ok = Z3Native.Z3_model_eval(ctx, model, vars[key], modelCompletion: true, out var evaluated)
+                    && Z3Native.Z3_get_numeral_int(ctx, evaluated, out value);
+                selection[key] = ok ? value : 0;
+            }
+
+            return selection;
+        }
+        finally
+        {
+            Z3Native.Z3_model_dec_ref(ctx, model);
+        }
+    }
+
+    private static Dictionary<string, IntPtr> CreateVariables(IntPtr ctx, IntPtr intSort, List<string> orderedKeys)
+    {
+        var vars = new Dictionary<string, IntPtr>(StringComparer.Ordinal);
         for (var i = 0; i < orderedKeys.Count; i++)
         {
-            vars[orderedKeys[i]] = ctx.MkIntConst($"m_{i}");
+            var sym = Z3Native.Z3_mk_string_symbol(ctx, $"m_{i}");
+            vars[orderedKeys[i]] = Z3Native.Z3_mk_const(ctx, sym, intSort);
         }
 
         return vars;
     }
 
     private static void AddDomainBounds(
-        Context ctx, Optimize opt, List<string> orderedKeys,
-        Dictionary<string, List<CandidateModuleVersion>> eligible, Dictionary<string, IntExpr> vars)
+        IntPtr ctx, IntPtr intSort, IntPtr opt, List<string> orderedKeys,
+        Dictionary<string, List<CandidateModuleVersion>> eligible, Dictionary<string, IntPtr> vars)
     {
-        var zero = ctx.MkInt(0);
+        var zero = Z3Native.Z3_mk_int(ctx, 0, intSort);
         foreach (var key in orderedKeys)
         {
-            var max = ctx.MkInt(eligible[key].Count);
-            opt.Assert(ctx.MkGe(vars[key], zero));
-            opt.Assert(ctx.MkLe(vars[key], max));
+            var max = Z3Native.Z3_mk_int(ctx, eligible[key].Count, intSort);
+            Z3Native.Z3_optimize_assert(ctx, opt, Z3Native.Z3_mk_ge(ctx, vars[key], zero));
+            Z3Native.Z3_optimize_assert(ctx, opt, Z3Native.Z3_mk_le(ctx, vars[key], max));
         }
     }
 
-    private static void AddObjectives(Context ctx, Optimize opt, List<string> orderedKeys, Dictionary<string, IntExpr> vars)
+    private static void AddObjectives(IntPtr ctx, IntPtr intSort, IntPtr opt, List<string> orderedKeys, Dictionary<string, IntPtr> vars)
     {
         if (orderedKeys.Count == 0)
         {
             return;
         }
 
-        var zero = ctx.MkInt(0);
-        var one = ctx.MkInt(1);
+        var zero = Z3Native.Z3_mk_int(ctx, 0, intSort);
+        var one = Z3Native.Z3_mk_int(ctx, 1, intSort);
         var indicators = orderedKeys
-            .Select(k => (ArithExpr)ctx.MkITE(ctx.MkGt(vars[k], zero), one, zero))
+            .Select(k => Z3Native.Z3_mk_ite(ctx, Z3Native.Z3_mk_gt(ctx, vars[k], zero), one, zero))
             .ToArray();
-        opt.MkMinimize(indicators.Length == 1 ? indicators[0] : ctx.MkAdd(indicators));
+        var sum = indicators.Length == 1
+            ? indicators[0]
+            : Z3Native.Z3_mk_add(ctx, (uint)indicators.Length, indicators);
+        Z3Native.Z3_optimize_minimize(ctx, opt, sum);
 
         foreach (var key in orderedKeys)
         {
-            opt.MkMaximize(vars[key]);
+            Z3Native.Z3_optimize_maximize(ctx, opt, vars[key]);
         }
     }
 
-    private sealed record TrackedConstraint(string Label, BoolExpr Formula);
-
     private static List<TrackedConstraint> BuildConstraints(
-        Context ctx,
+        IntPtr ctx,
+        IntPtr intSort,
         List<string> orderedKeys,
         Dictionary<string, List<CandidateModuleVersion>> eligible,
-        Dictionary<string, IntExpr> vars,
+        Dictionary<string, IntPtr> vars,
         IReadOnlyList<LockRequest> requests,
         string rootGroup,
         string rootModule)
@@ -270,7 +313,7 @@ public static class Z3ModuleResolver
 
         foreach (var req in requests.OrderBy(r => r.Key, StringComparer.Ordinal))
         {
-            var match = BuildRangeMatch(ctx, vars[req.Key], eligible[req.Key], req.VersionRange);
+            var match = BuildRangeMatch(ctx, intSort, vars[req.Key], eligible[req.Key], req.VersionRange);
             list.Add(new TrackedConstraint($"{rootLabel} -> {req.Key} {req.VersionRange}", match));
         }
 
@@ -280,13 +323,13 @@ public static class Z3ModuleResolver
             for (var idx = 0; idx < candidates.Count; idx++)
             {
                 var cand = candidates[idx];
-                var isSelected = ctx.MkEq(vars[key], ctx.MkInt(idx + 1));
+                var isSelected = Z3Native.Z3_mk_eq(ctx, vars[key], Z3Native.Z3_mk_int(ctx, idx + 1, intSort));
                 foreach (var edge in cand.Dependencies.OrderBy(e => $"{e.ToGroup}:{e.ToModule}", StringComparer.Ordinal))
                 {
                     var targetKey = $"{edge.ToGroup}:{edge.ToModule}";
-                    var match = BuildRangeMatch(ctx, vars[targetKey], eligible[targetKey], edge.VersionRange);
+                    var match = BuildRangeMatch(ctx, intSort, vars[targetKey], eligible[targetKey], edge.VersionRange);
                     var label = $"{key}@{cand.Version.ToNormalizedString()} -> {targetKey} {edge.VersionRange}";
-                    list.Add(new TrackedConstraint(label, ctx.MkImplies(isSelected, match)));
+                    list.Add(new TrackedConstraint(label, Z3Native.Z3_mk_implies(ctx, isSelected, match)));
                 }
             }
         }
@@ -294,24 +337,24 @@ public static class Z3ModuleResolver
         return list;
     }
 
-    private static BoolExpr BuildRangeMatch(
-        Context ctx, IntExpr targetVar, List<CandidateModuleVersion> candidates, string rangeText)
+    private static IntPtr BuildRangeMatch(
+        IntPtr ctx, IntPtr intSort, IntPtr targetVar, List<CandidateModuleVersion> candidates, string rangeText)
     {
         var range = ParseRange(rangeText);
-        var options = new List<BoolExpr>();
+        var options = new List<IntPtr>();
         for (var idx = 0; idx < candidates.Count; idx++)
         {
             if (range.Satisfies(candidates[idx].Version))
             {
-                options.Add(ctx.MkEq(targetVar, ctx.MkInt(idx + 1)));
+                options.Add(Z3Native.Z3_mk_eq(ctx, targetVar, Z3Native.Z3_mk_int(ctx, idx + 1, intSort)));
             }
         }
 
         return options.Count switch
         {
-            0 => ctx.MkFalse(),
+            0 => Z3Native.Z3_mk_false(ctx),
             1 => options[0],
-            _ => ctx.MkOr([.. options]),
+            _ => Z3Native.Z3_mk_or(ctx, (uint)options.Count, [.. options]),
         };
     }
 
@@ -331,57 +374,115 @@ public static class Z3ModuleResolver
     }
 
     private static List<string> ComputeMinimalConflictCore(
-        Context ctx,
+        IntPtr ctx,
+        IntPtr intSort,
         List<string> orderedKeys,
         Dictionary<string, List<CandidateModuleVersion>> eligible,
-        Dictionary<string, IntExpr> vars,
+        Dictionary<string, IntPtr> vars,
         List<TrackedConstraint> constraints)
     {
-        using var solver = ctx.MkSolver();
-        var p = ctx.MkParams();
-        p.Add("core.minimize", true);
-        solver.Parameters = p;
+        var solver = Z3Native.Z3_mk_solver(ctx);
+        Z3Native.Z3_solver_inc_ref(ctx, solver);
+        try
+        {
+            ConfigureCoreMinimize(ctx, solver);
+            AssertSolverDomainBounds(ctx, intSort, solver, orderedKeys, eligible, vars);
+            var assumptions = AssertGuardedConstraints(ctx, solver, constraints);
 
-        var zero = ctx.MkInt(0);
+            var allGuards = assumptions.Select(a => a.Guard).ToArray();
+            if (Z3Native.Z3_solver_check_assumptions(ctx, solver, (uint)allGuards.Length, allGuards) != Z3Native.LFalse)
+            {
+                return constraints.Select(c => c.Label).ToList();
+            }
+
+            var coreSet = ReadUnsatCoreHandles(ctx, solver);
+            var active = assumptions.Where(a => coreSet.Contains(a.Guard)).ToList();
+            MinimizeByDeletion(ctx, solver, active);
+            return active.Select(a => a.Constraint.Label).ToList();
+        }
+        finally
+        {
+            Z3Native.Z3_solver_dec_ref(ctx, solver);
+        }
+    }
+
+    private static void ConfigureCoreMinimize(IntPtr ctx, IntPtr solver)
+    {
+        var p = Z3Native.Z3_mk_params(ctx);
+        Z3Native.Z3_params_inc_ref(ctx, p);
+        try
+        {
+            Z3Native.Z3_params_set_bool(ctx, p, Z3Native.Z3_mk_string_symbol(ctx, "core.minimize"), true);
+            Z3Native.Z3_solver_set_params(ctx, solver, p);
+        }
+        finally
+        {
+            Z3Native.Z3_params_dec_ref(ctx, p);
+        }
+    }
+
+    private static void AssertSolverDomainBounds(
+        IntPtr ctx, IntPtr intSort, IntPtr solver, List<string> orderedKeys,
+        Dictionary<string, List<CandidateModuleVersion>> eligible, Dictionary<string, IntPtr> vars)
+    {
+        var zero = Z3Native.Z3_mk_int(ctx, 0, intSort);
         foreach (var key in orderedKeys)
         {
-            solver.Assert(ctx.MkGe(vars[key], zero));
-            solver.Assert(ctx.MkLe(vars[key], ctx.MkInt(eligible[key].Count)));
+            Z3Native.Z3_solver_assert(ctx, solver, Z3Native.Z3_mk_ge(ctx, vars[key], zero));
+            Z3Native.Z3_solver_assert(ctx, solver, Z3Native.Z3_mk_le(ctx, vars[key], Z3Native.Z3_mk_int(ctx, eligible[key].Count, intSort)));
         }
+    }
 
-        var assumptions = new List<(BoolExpr Guard, TrackedConstraint Constraint)>(constraints.Count);
+    private static List<(IntPtr Guard, TrackedConstraint Constraint)> AssertGuardedConstraints(
+        IntPtr ctx, IntPtr solver, List<TrackedConstraint> constraints)
+    {
+        var boolSort = Z3Native.Z3_mk_bool_sort(ctx);
+        var assumptions = new List<(IntPtr Guard, TrackedConstraint Constraint)>(constraints.Count);
         for (var i = 0; i < constraints.Count; i++)
         {
-            var guard = ctx.MkBoolConst($"req_{i}");
-            solver.Assert(ctx.MkImplies(guard, constraints[i].Formula));
+            var guard = Z3Native.Z3_mk_const(ctx, Z3Native.Z3_mk_string_symbol(ctx, $"req_{i}"), boolSort);
+            Z3Native.Z3_solver_assert(ctx, solver, Z3Native.Z3_mk_implies(ctx, guard, constraints[i].Formula));
             assumptions.Add((guard, constraints[i]));
         }
 
-        var check = solver.Check((IEnumerable<BoolExpr>)assumptions.Select(a => a.Guard).ToList());
-        if (check != Status.UNSATISFIABLE)
+        return assumptions;
+    }
+
+    private static HashSet<IntPtr> ReadUnsatCoreHandles(IntPtr ctx, IntPtr solver)
+    {
+        var coreVec = Z3Native.Z3_solver_get_unsat_core(ctx, solver);
+        Z3Native.Z3_ast_vector_inc_ref(ctx, coreVec);
+        try
         {
-            return constraints.Select(c => c.Label).ToList();
+            var count = Z3Native.Z3_ast_vector_size(ctx, coreVec);
+            var coreSet = new HashSet<IntPtr>();
+            for (uint i = 0; i < count; i++)
+            {
+                coreSet.Add(Z3Native.Z3_ast_vector_get(ctx, coreVec, i));
+            }
+
+            return coreSet;
         }
+        finally
+        {
+            Z3Native.Z3_ast_vector_dec_ref(ctx, coreVec);
+        }
+    }
 
-        var coreSet = solver.UnsatCore.Select(e => e.ToString()).ToHashSet(StringComparer.Ordinal);
-        var active = assumptions.Where(a => coreSet.Contains(a.Guard.ToString())).ToList();
-
-        // Deletion-based subset minimization.
+    private static void MinimizeByDeletion(IntPtr ctx, IntPtr solver, List<(IntPtr Guard, TrackedConstraint Constraint)> active)
+    {
         for (var i = active.Count - 1; i >= 0; i--)
         {
-            IEnumerable<BoolExpr> trial = active.Where((_, idx) => idx != i).Select(a => a.Guard).ToList();
-            if (solver.Check(trial) == Status.UNSATISFIABLE)
+            var trial = active.Where((_, idx) => idx != i).Select(a => a.Guard).ToArray();
+            if (Z3Native.Z3_solver_check_assumptions(ctx, solver, (uint)trial.Length, trial) == Z3Native.LFalse)
             {
                 active.RemoveAt(i);
             }
         }
-
-        return active.Select(a => a.Constraint.Label).ToList();
     }
 
     private static (List<LockModule> Modules, List<LockEdge> Edges) ExtractSelection(
-        Model model,
-        Dictionary<string, IntExpr> vars,
+        Dictionary<string, int> selection,
         List<string> orderedKeys,
         Dictionary<string, List<CandidateModuleVersion>> eligible,
         IReadOnlyList<LockRequest> requests,
@@ -399,7 +500,7 @@ public static class Z3ModuleResolver
 
         foreach (var key in orderedKeys)
         {
-            var val = ((IntNum)model.Evaluate(vars[key], completion: true)).Int;
+            var val = selection[key];
             if (val <= 0)
             {
                 continue;
