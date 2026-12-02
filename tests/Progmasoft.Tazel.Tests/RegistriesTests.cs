@@ -90,8 +90,22 @@ public sealed class RegistriesTests
         var entries = TazelRegistriesFile.Parse(text);
         Assert.Equal(3, entries.Count);
         Assert.Equal("Title Case", entries[0].Name);
+        Assert.Equal("TAZEL_REGISTRY_TITLE_CASE_TOKEN", entries[0].TokenEnvironmentVariable);
+        Assert.Equal(64, entries[0].CacheKey.Length);
+        Assert.DoesNotContain('/', entries[0].CacheKey);
         Assert.Equal("Corp_Internal", entries[1].Name);
+        Assert.Equal("TAZEL_REGISTRY_CORP_INTERNAL_TOKEN", entries[1].TokenEnvironmentVariable);
         Assert.Equal("My Team Registry", entries[2].Name);
+        Assert.Equal("TAZEL_REGISTRY_MY_TEAM_REGISTRY_TOKEN", entries[2].TokenEnvironmentVariable);
+    }
+
+    [Fact]
+    public void RejectsOversizedRegistryName()
+    {
+        var longName = new string('a', TazelRegistriesFile.MaxNameLength + 1);
+        var ex = Assert.Throws<CustomCommandsException>(() =>
+            TazelRegistriesFile.Parse($"1. {longName}\n  \"https://a.example\""));
+        Assert.Contains("maximum length", ex.Diagnostic!.Message, StringComparison.OrdinalIgnoreCase);
     }
 
     [Theory]
@@ -99,6 +113,11 @@ public sealed class RegistriesTests
     [InlineData("1. custom\n   \"https://tazel.example.com\"", "multiple of 2")]
     [InlineData("1. custom\n \t\"https://tazel.example.com\"", "mixed tabs and spaces")]
     [InlineData("1. portal-modules\n  \"https://tazel.example.com\"", "cannot declare a custom address")]
+    [InlineData("1. Portal-Modules\n  \"https://tazel.example.com\"", "reserved keyword")]
+    [InlineData("1. \"portal-modules\"\n  \"https://tazel.example.com\"", "reserved")]
+    [InlineData("1. \" Title \"\n  \"https://tazel.example.com\"", "leading or trailing whitespace")]
+    [InlineData("1. Corp\n  \"https://a.example\"\n2. corp\n  \"https://b.example\"", "duplicate registry name")]
+    [InlineData("1. \"Title Case\"\n  \"https://a.example\"\n2. \"Title-Case\"\n  \"https://b.example\"", "collides")]
     [InlineData("1. custom\n", "missing its indented address")]
     [InlineData("1. custom\n  \"https://a.example\"\n  \"https://b.example\"", "more than one indented line")]
     [InlineData("1. custom\n  https://a.example", "unexpected character")]

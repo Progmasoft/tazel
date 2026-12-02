@@ -6,6 +6,8 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
 using Progmasoft.Tazel.Dsl.Configuration;
 using Progmasoft.Tazel.Dsl.Custom;
 using Progmasoft.Tazel.Project;
@@ -14,7 +16,7 @@ namespace Progmasoft.Tazel.Dsl.Registries;
 
 /// <summary>One module registry entry from <c>tazel_registries.txt</c>, ordered by <see cref="Priority"/>.</summary>
 /// <param name="Priority">The positive integer priority (1 first).</param>
-/// <param name="Name">The registry name, or <c>portal-modules</c> for the built-in Tazel Portal Modules registry.</param>
+/// <param name="Name">The NFC-normalized registry name, or <c>portal-modules</c> for the built-in Tazel Portal Modules registry.</param>
 /// <param name="Address">The base repository URI without a trailing slash.</param>
 /// <param name="IsBuiltIn">Whether this entry refers to the built-in <c>portal-modules</c> registry.</param>
 /// <param name="Line">The 1-based line number in the source file, or 0 for the implicit built-in default.</param>
@@ -22,6 +24,12 @@ public sealed record RegistryEntry(int Priority, string Name, Uri Address, bool 
 {
     /// <summary>The index document URI (<c>&lt;address&gt;/index.json</c>).</summary>
     public Uri IndexUri => new($"{Address.AbsoluteUri.TrimEnd('/')}/index.json");
+
+    /// <summary>The normalized environment variable name (<c>TAZEL_REGISTRY_&lt;NORM&gt;_TOKEN</c>), or <see langword="null"/> if the name has no ASCII alphanumerics.</summary>
+    public string? TokenEnvironmentVariable => TazelRegistriesFile.TokenEnvironmentVariableFor(Name);
+
+    /// <summary>Filesystem-safe SHA-256 hex cache key derived from normalized name and address (never uses raw name as a path).</summary>
+    public string CacheKey => TazelRegistriesFile.CacheKeyFor(Name, Address);
 }
 
 /// <summary>The effective registry list and where it came from.</summary>
@@ -29,12 +37,13 @@ public sealed record RegistryEntry(int Priority, string Name, Uri Address, bool 
 /// <param name="Entries">The registries ordered by ascending <see cref="RegistryEntry.Priority"/>.</param>
 public sealed record ResolvedRegistries(string? Source, IReadOnlyList<RegistryEntry> Entries)
 {
-    /// <summary>Finds a registry by name, or <see langword="null"/> when no entry has that name.</summary>
+    /// <summary>Finds a registry by name (NFC, case-insensitive), or <see langword="null"/> when no entry matches.</summary>
     /// <param name="name">The registry name.</param>
     public RegistryEntry? FindByName(string name)
     {
         ArgumentNullException.ThrowIfNull(name);
-        return Entries.FirstOrDefault(entry => string.Equals(entry.Name, name, StringComparison.Ordinal));
+        var normalized = name.Normalize(NormalizationForm.FormC);
+        return Entries.FirstOrDefault(entry => string.Equals(entry.Name, normalized, StringComparison.OrdinalIgnoreCase));
     }
 }
 
@@ -52,9 +61,52 @@ public static class TazelRegistriesFile
     /// <summary>The default base URI of Tazel Portal Modules.</summary>
     public static Uri PortalModulesUri { get; } = new("https://modules.tazel.net");
 
+    /// <summary>The maximum length of a registry name in characters.</summary>
+    public static int MaxNameLength { get; } = 128;
+
     /// <summary>The default registry list used when no <c>tazel_registries.txt</c> exists.</summary>
     public static IReadOnlyList<RegistryEntry> BuiltInDefault { get; } =
         [new RegistryEntry(1, PortalModulesKeyword, PortalModulesUri, IsBuiltIn: true, Line: 0)];
+
+    /// <summary>
+    /// Computes the token environment variable name (<c>TAZEL_REGISTRY_&lt;NORM&gt;_TOKEN</c>) for <paramref name="name"/>,
+    /// or <see langword="null"/> when <paramref name="name"/> contains no ASCII alphanumeric characters.
+    /// </summary>
+    /// <param name="name">The registry name.</param>
+    public static string? TokenEnvironmentVariableFor(string name)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        var normalized = name.Normalize(NormalizationForm.FormC);
+        var sb = new StringBuilder();
+        var prevUnderscore = true;
+        foreach (var ch in normalized)
+        {
+            if (char.IsAsciiLetterOrDigit(ch))
+            {
+                sb.Append(char.ToUpperInvariant(ch));
+                prevUnderscore = false;
+            }
+            else if (!prevUnderscore)
+            {
+                sb.Append('_');
+                prevUnderscore = true;
+            }
+        }
+
+        var token = sb.ToString().TrimEnd('_');
+        return token.Length == 0 ? null : $"TAZEL_REGISTRY_{token}_TOKEN";
+    }
+
+    /// <summary>Computes a filesystem-safe lowercase SHA-256 hex cache key from normalized registry name and address.</summary>
+    /// <param name="name">The registry name.</param>
+    /// <param name="address">The normalized repository base URI.</param>
+    public static string CacheKeyFor(string name, Uri address)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(address);
+        var key = $"{name.Normalize(NormalizationForm.FormC).ToLowerInvariant()}\0{address.AbsoluteUri.TrimEnd('/')}";
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key))).ToLowerInvariant();
+    }
 
     /// <summary>Parses <paramref name="text"/> as <c>tazel_registries.txt</c>, sorted by ascending priority.</summary>
     /// <param name="text">The file contents.</param>
@@ -399,7 +451,8 @@ internal static class RegistryParser
     {
         var entries = new List<RegistryEntry>();
         var seenPriorities = new Dictionary<int, int>();
-        var seenNames = new Dictionary<string, int>(StringComparer.Ordinal);
+        var seenNames = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var seenEnvVars = new Dictionary<string, (string Name, int Line)>(StringComparer.Ordinal);
         var index = 0;
 
         while (index < lines.Count)
@@ -414,7 +467,7 @@ internal static class RegistryParser
             }
 
             var (priority, name) = ParseHeader(header, text, file);
-            CheckDuplicates(priority, name, header.Line, seenPriorities, seenNames, text, file);
+            CheckDuplicates(priority, name, header.Line, seenPriorities, seenNames, seenEnvVars, text, file);
 
             index++;
             var entry = ParseEntryBody(priority, name, header.Line, lines, ref index, text, file);
@@ -444,23 +497,85 @@ internal static class RegistryParser
                 "use 1, 2, 3, ...");
         }
 
-        ValidateRegistryName(tokens[2], text, file);
-        return (priority, tokens[2].Text);
+        var normalizedName = ValidateRegistryName(tokens[2], text, file);
+        return (priority, normalizedName);
     }
 
-    private static void ValidateRegistryName(RegistryToken token, string text, string file)
+    private static string ValidateRegistryName(RegistryToken token, string text, string file)
     {
-        if (string.IsNullOrWhiteSpace(token.Text))
+        var normalized = token.Text.Normalize(NormalizationForm.FormC);
+        if (string.IsNullOrWhiteSpace(normalized))
         {
             throw RegistryLexer.Fail(text, file, token.Line, token.Column,
                 "registry name cannot be empty or whitespace",
                 "provide a non-empty registry name");
         }
+
+        if (char.IsWhiteSpace(normalized[0]) || char.IsWhiteSpace(normalized[^1]))
+        {
+            throw RegistryLexer.Fail(text, file, token.Line, token.Column,
+                $"registry name '{normalized}' cannot have leading or trailing whitespace",
+                "trim leading and trailing spaces from the registry name");
+        }
+
+        if (normalized.Length > TazelRegistriesFile.MaxNameLength)
+        {
+            throw RegistryLexer.Fail(text, file, token.Line, token.Column,
+                $"registry name exceeds maximum length of {TazelRegistriesFile.MaxNameLength} characters",
+                "use a shorter registry name");
+        }
+
+        if (HasControlCharacter(normalized))
+        {
+            throw RegistryLexer.Fail(text, file, token.Line, token.Column,
+                "registry name cannot contain control characters",
+                "use printable characters only");
+        }
+
+        ValidateReservedKeyword(token, normalized, text, file);
+        return normalized;
+    }
+
+    private static void ValidateReservedKeyword(RegistryToken token, string normalized, string text, string file)
+    {
+        if (!string.Equals(normalized, TazelRegistriesFile.PortalModulesKeyword, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        if (token.Kind == RegistryTokenKind.String)
+        {
+            throw RegistryLexer.Fail(text, file, token.Line, token.Column,
+                $"'{normalized}' is reserved for the built-in '{TazelRegistriesFile.PortalModulesKeyword}' keyword",
+                "use unquoted 'portal-modules' for the built-in registry or choose a different name");
+        }
+
+        if (!string.Equals(normalized, TazelRegistriesFile.PortalModulesKeyword, StringComparison.Ordinal))
+        {
+            throw RegistryLexer.Fail(text, file, token.Line, token.Column,
+                $"'{normalized}' conflicts with reserved keyword '{TazelRegistriesFile.PortalModulesKeyword}'",
+                "write 'portal-modules' in lower-case for the built-in registry or choose a different name");
+        }
+    }
+
+    private static bool HasControlCharacter(string value)
+    {
+        foreach (var ch in value)
+        {
+            if (ch < 0x20 || ch == 0x7F)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static void CheckDuplicates(
         int priority, string name, int line,
-        Dictionary<int, int> seenPriorities, Dictionary<string, int> seenNames,
+        Dictionary<int, int> seenPriorities,
+        Dictionary<string, int> seenNames,
+        Dictionary<string, (string Name, int Line)> seenEnvVars,
         string text, string file)
     {
         if (seenPriorities.TryGetValue(priority, out var prevPriorityLine))
@@ -473,12 +588,24 @@ internal static class RegistryParser
         if (seenNames.TryGetValue(name, out var prevNameLine))
         {
             throw RegistryLexer.Fail(text, file, line, 1,
-                $"duplicate registry name '{name}' (already defined on line {prevNameLine})",
+                $"duplicate registry name '{name}' (conflicts case-insensitively with line {prevNameLine})",
                 "give each registry entry a unique name");
+        }
+
+        var envVar = TazelRegistriesFile.TokenEnvironmentVariableFor(name);
+        if (envVar is not null && seenEnvVars.TryGetValue(envVar, out var prevEnv))
+        {
+            throw RegistryLexer.Fail(text, file, line, 1,
+                $"registry name '{name}' collides with '{prevEnv.Name}' (line {prevEnv.Line}) on token variable '{envVar}'",
+                "rename one registry so they map to distinct TAZEL_REGISTRY_*_TOKEN environment variables");
         }
 
         seenPriorities[priority] = line;
         seenNames[name] = line;
+        if (envVar is not null)
+        {
+            seenEnvVars[envVar] = (name, line);
+        }
     }
 
     private static RegistryEntry ParseEntryBody(
