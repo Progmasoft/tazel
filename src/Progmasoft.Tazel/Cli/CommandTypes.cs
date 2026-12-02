@@ -50,6 +50,15 @@ internal sealed record BuildFlags
     /// <summary><c>--no-cache</c>: every action and test runs, and no cache is read or written.</summary>
     public bool NoCache { get; init; }
 
+    /// <summary><c>--locked</c>: require <c>LOCK.sqlite3</c> to exist and match <c>MODULE.csx</c>.</summary>
+    public bool Locked { get; init; }
+
+    /// <summary><c>--frozen</c>: implies <c>--locked</c> and <c>--offline</c>.</summary>
+    public bool Frozen { get; init; }
+
+    /// <summary><c>--offline</c>: forbid network access during resolution and fetching.</summary>
+    public bool Offline { get; init; }
+
     public List<string> FeaturesOn { get; } = [];
 
     public List<string> FeaturesOff { get; } = [];
@@ -123,7 +132,39 @@ internal enum QueryKind
 internal sealed record QueryCommand(OutputOptions Output, QueryKind Kind, string Expression, BuildFlags Flags, string Format)
     : Command(Output);
 
-internal sealed record FetchCommand(OutputOptions Output) : Command(Output);
+internal sealed record FetchCommand(OutputOptions Output, bool Locked = false, bool Frozen = false, bool Offline = false) : Command(Output);
+
+/// <summary>Subcommand of <c>tazel modules</c>.</summary>
+internal enum ModulesAction
+{
+    Graph,
+    Deps,
+    Explain,
+    Tidy,
+    Resolve,
+    Diff,
+    Merge,
+    Export,
+    Verify,
+}
+
+/// <summary><c>tazel modules &lt;action&gt;</c>: dependency resolution, lockfile inspection, export, diff, merge, and verification.</summary>
+internal sealed record ModulesCommand(
+    OutputOptions Output,
+    ModulesAction Action,
+    IReadOnlyList<string> Arguments,
+    bool Locked,
+    bool Frozen,
+    bool Offline,
+    bool AllFeatures,
+    bool Duplicates,
+    string? Invert,
+    int? Depth,
+    string? Path,
+    string Format) : Command(Output);
+
+/// <summary><c>tazel update</c>: updates project and system dependencies.</summary>
+internal sealed record UpdateCommand(OutputOptions Output, bool Locked, bool Frozen, bool Offline) : Command(Output);
 
 internal sealed record ExplainCommand(OutputOptions Output, string Code, HelpLength Length = HelpLength.Medium) : Command(Output)
 {

@@ -72,6 +72,9 @@ public sealed class ModuleCoordinates
 
     /// <summary>The name its labels use instead of <see cref="Name"/>.</summary>
     public string? Alias { get; init; }
+
+    /// <summary>Optional registry name pinning where this module is resolved from.</summary>
+    public string? Registry { get; init; }
 }
 
 /// <summary>A module in an archive of this module.</summary>

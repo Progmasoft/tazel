@@ -97,6 +97,13 @@ internal static class FishPowerShellCompletions
         sb.AppendLine("complete -c tazel -n '__fish_seen_subcommand_from new init' -l force -d 'Overwrite existing MODULE.csx'");
         sb.AppendLine("complete -c tazel -n '__tazel_needs_subcmd git' -a 'add'");
         sb.AppendLine("complete -c tazel -n '__tazel_needs_subcmd log' -a 'cache workspace what-ran what-failed what-up snoop daemon registries'");
+        sb.AppendLine("complete -c tazel -n '__tazel_needs_subcmd modules' -a 'graph deps explain tidy resolve diff merge export verify'");
+        sb.AppendLine("complete -c tazel -n '__fish_seen_subcommand_from modules update fetch' -l locked -d 'Require LOCK.sqlite3 to match MODULE.csx'");
+        sb.AppendLine("complete -c tazel -n '__fish_seen_subcommand_from modules update fetch' -l frozen -d 'Require --locked and --offline'");
+        sb.AppendLine("complete -c tazel -n '__fish_seen_subcommand_from modules update fetch' -l offline -d 'Forbid network access'");
+        sb.AppendLine("complete -c tazel -n '__fish_seen_subcommand_from modules' -l all-features -d 'Include all features'");
+        sb.AppendLine("complete -c tazel -n '__fish_seen_subcommand_from modules' -s d -l duplicates -d 'Show duplicate branches'");
+        AppendFishValueOption(sb, "__fish_seen_subcommand_from modules", "format", "text markdown", "Diff output format");
         sb.AppendLine("complete -c tazel -n '__fish_seen_subcommand_from help' -l short -d 'Short help'");
         sb.AppendLine("complete -c tazel -n '__fish_seen_subcommand_from help' -l long -d 'Detailed help'");
         sb.AppendLine($"complete -c tazel -n '__tazel_needs_subcmd help' -a '{string.Join(' ', CommandLine.Commands)}'");
@@ -233,6 +240,9 @@ internal static class FishPowerShellCompletions
                         'envs'             { $candidates += @('--user', '--project', '--local'); if ($null -eq $subcmd) { $candidates += @('validate') } }
                         'tool'             { $candidates += @('--output-dir', '-o'); if ($null -eq $subcmd) { $candidates += @('launch', 'create-wrapper') } }
                         'ignore'           { if ($null -eq $subcmd) { $candidates += @('create-from', 'validate', 'add', 'delete', 'del') } }
+                        'modules'          { $candidates += @('--locked', '--frozen', '--offline', '--all-features', '--duplicates', '-d', '--invert', '-i', '--depth', '--path', '--format'); if ($null -eq $subcmd) { $candidates += @('graph', 'deps', 'explain', 'tidy', 'resolve', 'diff', 'merge', 'export', 'verify') } }
+                        'update'           { $candidates += @('--locked', '--frozen', '--offline') }
+                        'fetch'            { $candidates += @('--locked', '--frozen', '--offline') }
                         'limited-time'     { if ($null -eq $subcmd) { $candidates += @('C#') } }
                     }
                 }
