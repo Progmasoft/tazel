@@ -19,6 +19,8 @@ internal static class LicenseText
         new("NuGet.Versioning", "Apache-2.0", "https://github.com/NuGet/NuGet.Client"),
         new("Lzma.Net", "MIT", "https://github.com/alirezahomai/Lzma.Net"),
         new("BouncyCastle.Cryptography", "MIT", "https://github.com/bcgit/bc-csharp"),
+        new("Microsoft.Data.Sqlite", "MIT", "https://github.com/dotnet/efcore"),
+        new("SQLitePCLRaw (with SQLite, public domain)", "Apache-2.0", "https://github.com/ericsink/SQLitePCL.raw"),
     ];
 
     /// <summary>Formats Tazel's license and shipped third-party notices in <paramref name="kind"/>.</summary>

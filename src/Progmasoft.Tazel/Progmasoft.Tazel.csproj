@@ -23,6 +23,7 @@
     <PackageReference Include="NuGet.Versioning" />
     <PackageReference Include="Lzma.Net" />
     <PackageReference Include="BouncyCastle.Cryptography" />
+    <PackageReference Include="Microsoft.Data.Sqlite" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../Progmasoft.Tazel.Packaging/Progmasoft.Tazel.Packaging.csproj" />
