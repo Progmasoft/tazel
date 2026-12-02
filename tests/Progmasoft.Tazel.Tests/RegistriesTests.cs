@@ -56,6 +56,25 @@ public sealed class RegistriesTests
         Assert.Equal("https://tazel.example.com/a/b", entries[0].Address.AbsoluteUri);
     }
 
+    [Fact]
+    public void AcceptsTazelProtocolSchemes()
+    {
+        var text = """
+            1. proto-https
+              "tazel+https://reg.example.com/modules"
+            2. proto-ssh
+              "tazel+ssh://reg.example.com/modules"
+            3. proto-plain
+              "tazel://reg.example.com/modules"
+            """;
+
+        var entries = TazelRegistriesFile.Parse(text);
+        Assert.Equal(3, entries.Count);
+        Assert.Equal("tazel+https", entries[0].Address.Scheme);
+        Assert.Equal("tazel+ssh", entries[1].Address.Scheme);
+        Assert.Equal("tazel", entries[2].Address.Scheme);
+    }
+
     [Theory]
     [InlineData("1. custom\n \"https://tazel.example.com\"", "multiple of 2")]
     [InlineData("1. custom\n   \"https://tazel.example.com\"", "multiple of 2")]
@@ -64,7 +83,13 @@ public sealed class RegistriesTests
     [InlineData("1. custom\n", "missing its indented address")]
     [InlineData("1. custom\n  \"https://a.example\"\n  \"https://b.example\"", "more than one indented line")]
     [InlineData("1. custom\n  https://a.example", "unexpected character")]
-    [InlineData("1. custom\n  \"ftp://a.example\"", "invalid registry address")]
+    [InlineData("1. custom\n  \"http://a.example\"", "invalid or unsupported registry address")]
+    [InlineData("1. custom\n  \"ftp://a.example\"", "invalid or unsupported registry address")]
+    [InlineData("1. custom\n  \"https://a.example?x=1\"", "must not contain a query or fragment")]
+    [InlineData("1. custom\n  \"https://a.example#frag\"", "must not contain a query or fragment")]
+    [InlineData("1. custom\n  \"https://user:pass@a.example\"", "must not contain embedded credentials")]
+    [InlineData("1. CustomRepo\n  \"https://a.example\"", "lower-case kebab-case")]
+    [InlineData("1. bad_name\n  \"https://a.example\"", "lower-case kebab-case")]
     [InlineData("0. portal-modules", "positive integer")]
     [InlineData("1. portal-modules\n1. custom\n  \"https://a.example\"", "duplicate registry priority")]
     [InlineData("1. custom\n  \"https://a.example\"\n2. custom\n  \"https://b.example\"", "duplicate registry name")]
@@ -111,7 +136,7 @@ public sealed class RegistriesTests
                 """, TestContext.Current.CancellationToken);
             await File.WriteAllTextAsync(Path.Combine(dir, "tazel_registries.txt"), """
                 2. corp
-                  "https://user:secret@tazel.example.com/reg"
+                  "https://tazel.example.com/reg"
                 1. portal-modules
                 """, TestContext.Current.CancellationToken);
 
@@ -122,7 +147,6 @@ public sealed class RegistriesTests
             var text = output.ToString();
             Assert.Contains("1. portal-modules (built-in)  https://modules.tazel.net", text, StringComparison.Ordinal);
             Assert.Contains("2. corp  https://tazel.example.com/reg", text, StringComparison.Ordinal);
-            Assert.DoesNotContain("secret", text, StringComparison.Ordinal);
         }
         finally
         {

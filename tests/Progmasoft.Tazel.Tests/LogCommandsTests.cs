@@ -66,7 +66,7 @@ public sealed class LogCommandsTests
                 "using Progmasoft.Tazel.Dsl.Module.Prelude;\nmodule = Module.Define(new() { Group = \"com.example\", Name = \"logdemo\", Version = \"0.1.0\", License = \"MIT\" });\n",
                 TestContext.Current.CancellationToken);
             await File.WriteAllTextAsync(Path.Combine(dir, "tazel_registries.txt"),
-                "1. portal-modules\n2. corp\n  \"https://user:super-secret-value@tazel.example.com\"\n",
+                "1. portal-modules\n2. corp\n  \"https://tazel.example.com\"\n",
                 TestContext.Current.CancellationToken);
             var logsDir = Path.Combine(dir, ".tazel", "testlogs");
             Directory.CreateDirectory(logsDir);

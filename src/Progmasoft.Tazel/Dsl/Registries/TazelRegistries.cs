@@ -444,7 +444,39 @@ internal static class RegistryParser
                 "use 1, 2, 3, ...");
         }
 
+        ValidateRegistryName(tokens[2], text, file);
         return (priority, tokens[2].Text);
+    }
+
+    private static void ValidateRegistryName(RegistryToken token, string text, string file)
+    {
+        var name = token.Text;
+        if (!IsLowerKebabCase(name))
+        {
+            throw RegistryLexer.Fail(text, file, token.Line, token.Column,
+                $"registry name '{name}' must be lower-case kebab-case",
+                "use lower-case letters, digits, and single hyphens, such as 'company-internal'");
+        }
+    }
+
+    private static bool IsLowerKebabCase(string name)
+    {
+        if (name.Length == 0 || !char.IsAsciiLetterLower(name[0]) || name[^1] == '-')
+        {
+            return false;
+        }
+
+        for (var i = 1; i < name.Length; i++)
+        {
+            var ch = name[i];
+            var valid = char.IsAsciiLetterLower(ch) || char.IsAsciiDigit(ch) || (ch == '-' && name[i - 1] != '-');
+            if (!valid)
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private static void CheckDuplicates(
@@ -512,6 +544,14 @@ internal static class RegistryParser
         return new RegistryEntry(priority, name, address, IsBuiltIn: false, headerLine);
     }
 
+    private static readonly HashSet<string> AllowedSchemes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "https",
+        "tazel+https",
+        "tazel+ssh",
+        "tazel",
+    };
+
     private static Uri ParseAddress(RegistryLogicalLine line, string name, string text, string file)
     {
         if (line.Tokens.Count != 1 || line.Tokens[0].Kind != RegistryTokenKind.String)
@@ -523,14 +563,33 @@ internal static class RegistryParser
         }
 
         var raw = line.Tokens[0].Text.Trim();
-        if (!Uri.TryCreate(raw, UriKind.Absolute, out var uri) ||
-            (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+        var uri = ParseAndValidateUri(raw, line.Tokens[0], text, file);
+        return new Uri(uri.AbsoluteUri.TrimEnd('/'));
+    }
+
+    private static Uri ParseAndValidateUri(string raw, RegistryToken token, string text, string file)
+    {
+        if (!Uri.TryCreate(raw, UriKind.Absolute, out var uri) || !AllowedSchemes.Contains(uri.Scheme))
         {
-            throw RegistryLexer.Fail(text, file, line.Tokens[0].Line, line.Tokens[0].Column,
-                $"invalid registry address '{raw}'",
-                "provide an absolute http:// or https:// repository base URL");
+            throw RegistryLexer.Fail(text, file, token.Line, token.Column,
+                $"invalid or unsupported registry address '{raw}'",
+                "use https://, tazel+https://, tazel+ssh://, or tazel:// (http:// is refused)");
         }
 
-        return new Uri(uri.AbsoluteUri.TrimEnd('/'));
+        if (!string.IsNullOrEmpty(uri.Query) || !string.IsNullOrEmpty(uri.Fragment))
+        {
+            throw RegistryLexer.Fail(text, file, token.Line, token.Column,
+                $"registry address '{raw}' must not contain a query or fragment",
+                "provide only the base repository URI without '?' or '#'");
+        }
+
+        if (!string.IsNullOrEmpty(uri.UserInfo))
+        {
+            throw RegistryLexer.Fail(text, file, token.Line, token.Column,
+                "registry address must not contain embedded credentials",
+                "supply credentials via TAZEL_REGISTRY_<NAME>_TOKEN or tazel login instead");
+        }
+
+        return uri;
     }
 }

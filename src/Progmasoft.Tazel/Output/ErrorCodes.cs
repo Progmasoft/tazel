@@ -347,9 +347,10 @@ internal static partial class ErrorCodes
             "ML-DSA-65 and a PKCS #8 key for RSA. tazel cache keygen makes a pair.",
             "PublicKey = \"AAECAwQF...\"", "PublicKey = \"ed25519:AAECAwQF...\"", "MODULE.csx"),
         new(RegistriesInvalid, "a tazel_registries.txt file Tazel cannot read",
-            "tazel_registries.txt lists numbered module registries in priority order with indented quoted HTTP/HTTPS URLs; " +
+            "tazel_registries.txt lists numbered lower-case kebab-case module registries in priority order with indented quoted " +
+            "https://, tazel+https://, tazel+ssh://, or tazel:// URLs (no http://, query, fragment, or embedded credentials); " +
             "'portal-modules' is a built-in keyword with no address line.",
-            "1. custom\n  not-a-url", "1. portal-modules\n2. custom\n  \"https://tazel.example.com\"", "tazel_registries.txt"),
+            "1. custom\n  \"http://tazel.example.com\"", "1. portal-modules\n2. custom\n  \"https://tazel.example.com\"", "tazel_registries.txt"),
         new(Label, "a label Tazel cannot read",
             "A label names a target: //dir:name, //:name, :name in the current package, @dependency//dir:name; //dir/... " +
             "and //... are patterns of packages. Names hold letters, digits and _ + . -.",
