@@ -17,9 +17,10 @@ using Progmasoft.Tazel.Project;
 
 namespace Progmasoft.Tazel.Cli;
 
-internal sealed partial class ModulesCommands
+/// <summary>Implements <c>tazel modules merge</c> and <c>tazel modules tidy</c>.</summary>
+internal static class ModulesMergeTidy
 {
-    private int Merge(ModulesCommand command)
+    internal static int Merge(Reporter reporter, string workingDirectory, Version tazelVersion, ModulesCommand command)
     {
         var basePath = Path.GetFullPath(command.Arguments[0], workingDirectory);
         var oursPath = Path.GetFullPath(command.Arguments[1], workingDirectory);
@@ -110,13 +111,13 @@ internal sealed partial class ModulesCommands
         LockDocument baseDoc, LockDocument oursDoc, LockDocument theirsDoc)
     {
         var map = new Dictionary<string, List<CandidateModuleVersion>>(StringComparer.Ordinal);
-        AddExistingLockedCandidates(baseDoc, map);
-        AddExistingLockedCandidates(oursDoc, map);
-        AddExistingLockedCandidates(theirsDoc, map);
+        ModulesCommands.AddExistingLockedCandidates(baseDoc, map);
+        ModulesCommands.AddExistingLockedCandidates(oursDoc, map);
+        ModulesCommands.AddExistingLockedCandidates(theirsDoc, map);
         return map.ToDictionary(kv => kv.Key, kv => (IReadOnlyList<CandidateModuleVersion>)kv.Value, StringComparer.Ordinal);
     }
 
-    private async Task<int> TidyAsync()
+    internal static async Task<int> TidyAsync(Reporter reporter, string workingDirectory, Version tazelVersion)
     {
         var main = await Workspace.LoadMainModuleAsync(workingDirectory, tazelVersion).ConfigureAwait(false);
         var modulePath = Path.Combine(main.Root, ModuleFiles.ModuleFile);

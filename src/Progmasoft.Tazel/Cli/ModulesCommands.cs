@@ -18,7 +18,7 @@ using Progmasoft.Tazel.Project;
 namespace Progmasoft.Tazel.Cli;
 
 /// <summary>Implements <c>tazel modules &lt;action&gt;</c> and <c>tazel update</c>.</summary>
-internal sealed partial class ModulesCommands(Reporter reporter, string workingDirectory, Version tazelVersion)
+internal sealed class ModulesCommands(Reporter reporter, string workingDirectory, Version tazelVersion)
 {
     public Task<int> RunAsync(ModulesCommand command, CancellationToken cancel)
     {
@@ -28,10 +28,10 @@ internal sealed partial class ModulesCommands(Reporter reporter, string workingD
             ModulesAction.Graph => GraphAsync(command),
             ModulesAction.Deps => DepsAsync(command),
             ModulesAction.Explain => ExplainAsync(command),
-            ModulesAction.Tidy => TidyAsync(),
+            ModulesAction.Tidy => ModulesMergeTidy.TidyAsync(reporter, workingDirectory, tazelVersion),
             ModulesAction.Resolve => ResolveAsync(command.Locked, command.Frozen, command.Offline),
             ModulesAction.Diff => Task.FromResult(Diff(command)),
-            ModulesAction.Merge => Task.FromResult(Merge(command)),
+            ModulesAction.Merge => Task.FromResult(ModulesMergeTidy.Merge(reporter, workingDirectory, tazelVersion, command)),
             ModulesAction.Export => Task.FromResult(Export(command)),
             ModulesAction.Verify => VerifyAsync(),
             _ => Task.FromResult(1),
@@ -389,7 +389,7 @@ internal sealed partial class ModulesCommands(Reporter reporter, string workingD
         return map.ToDictionary(kv => kv.Key, kv => (IReadOnlyList<CandidateModuleVersion>)kv.Value, StringComparer.Ordinal);
     }
 
-    private static void AddExistingLockedCandidates(LockDocument existing, Dictionary<string, List<CandidateModuleVersion>> map)
+    internal static void AddExistingLockedCandidates(LockDocument existing, Dictionary<string, List<CandidateModuleVersion>> map)
     {
         var edgesByFrom = existing.Edges
             .GroupBy(e => $"{e.FromGroup}:{e.FromModule}", StringComparer.Ordinal)
