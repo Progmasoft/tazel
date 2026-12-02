@@ -42,6 +42,9 @@ internal static class ShellCompletion
         "--keep-going",
         "--recompile",
         "--no-cache",
+        "--locked",
+        "--frozen",
+        "--offline",
         "--feature",
         "--no-feature",
         "--compiler-options",
@@ -67,6 +70,8 @@ internal static class ShellCompletion
         ("doctor", "Check local tools, runtime, KVM/MicroVM, and daemon status"),
         ("dump", "Inspect the running daemon and Cedre Celeste state"),
         ("ide", "Generate IDE integration files such as compile_commands.json"),
+        ("modules", "Resolve dependencies and inspect, diff, merge, export, or verify LOCK.sqlite3"),
+        ("update", "Update project and system dependencies"),
         ("fetch", "Download and verify dependencies"),
         ("vendor", "Copy dependencies into vendor/"),
         ("clean", "Remove build outputs"),
@@ -251,6 +256,13 @@ internal static class ShellCompletion
                     log)
                         if [[ -z "$subcmd" ]]; then words="$words cache workspace what-ran what-failed what-up snoop daemon registries"; fi
                         ;;
+                    modules)
+                        words="$words --locked --frozen --offline --all-features --duplicates -d --invert -i --depth --path --format"
+                        if [[ -z "$subcmd" ]]; then words="$words graph deps explain tidy resolve diff merge export verify"; fi
+                        ;;
+                    update|fetch)
+                        words="$words --locked --frozen --offline"
+                        ;;
                     help)
                         words="$words --short --long"
                         if [[ -z "$subcmd" ]]; then words="$words {{commands}}"; fi
@@ -404,6 +416,12 @@ internal static class ShellCompletion
         sb.AppendLine("                limited-time)");
         sb.AppendLine("                    _arguments $global_opts '1:migration:(C#)'");
         sb.AppendLine("                    ;;");
+        sb.AppendLine("                modules)");
+        sb.AppendLine("                    _arguments $global_opts '1:action:(graph deps explain tidy resolve diff merge export verify)' '--locked' '--frozen' '--offline' '--all-features' '(-d --duplicates)'{-d,--duplicates} '(-i --invert)'{-i,--invert}':module:' '--depth:depth:' '--path:file:_files' '--format:format:(text markdown)'");
+        sb.AppendLine("                    ;;");
+        sb.AppendLine("                update|fetch)");
+        sb.AppendLine("                    _arguments $global_opts '--locked' '--frozen' '--offline'");
+        sb.AppendLine("                    ;;");
         sb.AppendLine("            esac");
         sb.AppendLine("            ;;");
         sb.AppendLine("    esac");
@@ -413,5 +431,32 @@ internal static class ShellCompletion
         sb.AppendLine("    compdef _tazel tazel");
         sb.AppendLine("fi");
         return sb.ToString().TrimEnd();
+    }
+
+    /// <summary>
+    /// Escapes an arbitrary registry name (including spaces, quotes, shell metacharacters, or Unicode) for safe
+    /// insertion as a single shell argument in <paramref name="shell"/>.
+    /// </summary>
+    public static string EscapeRegistryValue(ShellKind shell, string value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        if (value.Length == 0)
+        {
+            return "''";
+        }
+
+        var safeBare = value.All(ch => char.IsAsciiLetterOrDigit(ch) || ch is '-' or '_' or '.' or '/');
+        if (safeBare)
+        {
+            return value;
+        }
+
+        return shell switch
+        {
+            ShellKind.Bash or ShellKind.Zsh => $"'{value.Replace("'", "'\\''", StringComparison.Ordinal)}'",
+            ShellKind.Fish => $"'{value.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("'", "\\'", StringComparison.Ordinal)}'",
+            ShellKind.PowerShell => $"'{value.Replace("'", "''", StringComparison.Ordinal)}'",
+            _ => value,
+        };
     }
 }

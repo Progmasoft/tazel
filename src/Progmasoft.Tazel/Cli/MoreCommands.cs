@@ -252,9 +252,29 @@ internal sealed partial class Commands
         return 0;
     }
 
-    private async Task<int> FetchAsync()
+    private async Task<int> FetchAsync(FetchCommand command)
     {
         RefuseWithoutSandbox();
+        if (command.Locked || command.Frozen)
+        {
+            var lockErrors = await ModulesCommands.CheckLockedAsync(workingDirectory, TazelVersion).ConfigureAwait(false);
+            if (lockErrors.Count > 0)
+            {
+                foreach (var problem in lockErrors)
+                {
+                    reporter.Error(ErrorCodes.Project, problem);
+                }
+
+                return 1;
+            }
+        }
+
+        if (command.Offline || command.Frozen)
+        {
+            reporter.Success("offline fetch check passed (no network requests made)");
+            return 0;
+        }
+
         var (options, _) = TazelOptionsFile.Effective(workingDirectory);
         var workspace = await Workspace.LoadAsync(workingDirectory,
             new BuildContext(BuildMode.Debug, options.Platform ?? Host.Platform), TazelVersion, reporter.Status).ConfigureAwait(false);

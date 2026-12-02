@@ -5,6 +5,7 @@
 
 ## Unreleased
 
+- Added `tazel modules` (`graph`, `deps`, `explain`, `tidy`, `resolve`, `diff`, `merge`, `export`, `verify`), `tazel update`, `--locked`/`--frozen`/`--offline` lockfile enforcement on builds and fetches, `ModuleCoordinates.Registry`, and shell-completion registry-name escaping across Bash, Zsh, Fish, and PowerShell.
 - Added `Z3ModuleResolver` (`Microsoft.Z3`) for order-independent lexicographic dependency resolution with unreachable-module elimination, yanked-version handling, cycle detection, and subset-minimal UNSAT conflict cores.
 - Added `Progmasoft.Tazel.Lock` (`LOCK.sqlite3`) deterministic SQLite lockfile reader, writer (`VACUUM INTO`, fixed page size, sorted inserts), JSON exporter, semantic diff/Markdown formatter, and verifier.
 - Added `tazel_registries.txt` lexer and parser (`Progmasoft.Tazel.Dsl.Registries`), error code `E0510`, fuzz target

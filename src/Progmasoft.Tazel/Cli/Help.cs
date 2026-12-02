@@ -121,10 +121,30 @@ internal static class Help
             {BuildOptions}
             """),
         ["fetch"] = new("tazel fetch: downloads and checks what the module depends on.", """
-            tazel fetch
+            tazel fetch [--locked] [--frozen] [--offline]
 
             Downloads and checks the modules of Tazel Portal Modules and the plugins the module depends on, and unpacks
             its local modules and plugins, without building. It takes no arguments.
+            """),
+        ["modules"] = new("tazel modules <action>: manages dependency resolution and LOCK.sqlite3.", """
+            tazel modules graph [--locked] [--all-features] [-d|--duplicates] [-i|--invert <module>] [--depth <n>]
+            tazel modules deps <group>:<module>[:<version>]...
+            tazel modules explain <group>:<module>[:<version>]
+            tazel modules tidy
+            tazel modules resolve [--locked] [--frozen] [--offline]
+            tazel modules diff <lockfile> [<lockfile>] [--format text|markdown]
+            tazel modules merge <base> <ours> <theirs>
+            tazel modules export [--path <file>]
+            tazel modules verify
+
+            Resolves dependencies with Microsoft.Z3, manages deterministic LOCK.sqlite3 files, diffs/merges/exports
+            lockfiles, and tidies unused MODULE.csx dependencies via Roslyn syntax analysis.
+            """),
+        ["update"] = new("tazel update: updates project and system dependencies.", """
+            tazel update [--locked] [--frozen] [--offline]
+
+            Refreshes project dependencies and writes an updated LOCK.sqlite3. Refuses to modify LOCK.sqlite3 when
+            --locked or --frozen is set.
             """),
         ["vendor"] = new("tazel vendor: copies the modules of Tazel Portal Modules into vendor/.", """
             tazel vendor

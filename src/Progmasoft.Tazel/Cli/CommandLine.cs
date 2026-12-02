@@ -20,10 +20,11 @@ internal static class CommandLine
 {
     /// <summary>The commands, as <c>tazel help</c> lists them.</summary>
     public static IReadOnlyList<string> Commands { get; } =
-        ["build", "run", "test", "coverage", "query", "cquery", "aquery", "new", "init", "git", "log", "doctor", "dump", "ide", "fetch", "vendor", "clean", "package", "custom",
+        ["build", "run", "test", "coverage", "query", "cquery", "aquery", "new", "init", "git", "log", "doctor", "dump", "ide", "modules", "update", "fetch", "vendor", "clean", "package", "custom",
             "cache", "explain", "version", "help", "license", "shell-completion", "dotnet", "limited-time", "options", "custom-cmds", "envs", "tool", "ignore"];
 
     private static readonly string[] Building = ["build", "run", "test", "coverage", "cquery", "aquery", "ide"];
+    private static readonly string[] LockScoped = ["build", "run", "test", "coverage", "fetch", "modules", "update"];
 
     private static readonly OptionSpec[] Options =
     [
@@ -50,6 +51,15 @@ internal static class CommandLine
         new("keep-going", OptionKind.Flag, null, Building),
         new("recompile", OptionKind.Flag, null, "build", "run", "test", "coverage"),
         new("no-cache", OptionKind.Flag, null, "build", "run", "test", "coverage"),
+        new("locked", OptionKind.Flag, null, LockScoped),
+        new("frozen", OptionKind.Flag, null, LockScoped),
+        new("offline", OptionKind.Flag, null, LockScoped),
+        new("all-features", OptionKind.Flag, null, "modules"),
+        new("duplicates", OptionKind.Flag, null, "modules"),
+        new("invert", OptionKind.Value, null, "modules"),
+        new("depth", OptionKind.Value, null, "modules"),
+        new("path", OptionKind.Value, null, "modules"),
+        new("format", OptionKind.Value, ["text", "markdown"], "modules"),
         new("feature", OptionKind.List, null, Building),
         new("no-feature", OptionKind.List, null, Building),
         new("compiler-options", OptionKind.List, null, Building),
@@ -333,7 +343,39 @@ internal static class CommandLine
             return;
         }
 
+        if (argument == "-d")
+        {
+            seen.Add((Options.First(o => o.Long == "duplicates"), [], "-d"));
+            return;
+        }
+
+        if (argument == "-i" || argument.StartsWith("-i", StringComparison.Ordinal))
+        {
+            ReadShortValue(argument, "-i", "invert", arguments, ref index, seen);
+            return;
+        }
+
         throw new CommandLineException($"{argument} is not an option; tazel help lists them");
+    }
+
+    private static void ReadShortValue(
+        string argument,
+        string shortFlag,
+        string longName,
+        IReadOnlyList<string> arguments,
+        ref int index,
+        List<(OptionSpec, List<string>, string)> seen)
+    {
+        var value = argument == shortFlag
+            ? (index < arguments.Count ? arguments[index++] : throw new CommandLineException($"{shortFlag} needs a value"))
+            : argument[2] is '=' or ':' ? argument[3..] : argument[2..];
+
+        if (value.Length == 0)
+        {
+            throw new CommandLineException($"{shortFlag} has an empty value");
+        }
+
+        seen.Add((Options.First(o => o.Long == longName), [value], shortFlag));
     }
 
     private static void Check(OptionSpec option, List<string> values, string written)

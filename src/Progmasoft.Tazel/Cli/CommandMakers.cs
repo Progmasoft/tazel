@@ -29,8 +29,14 @@ internal static class CommandMakers
         ["doctor"] = (scanned, output) => Bare(scanned, new DoctorCommand(output)),
         ["dump"] = MakeDump,
         ["ide"] = MakeIde,
+        ["modules"] = MakeModules,
+        ["update"] = MakeUpdate,
         ["explain"] = (scanned, output) => Explain(output, scanned.Positional, scanned.Has("short"), scanned.Has("long")),
-        ["fetch"] = (scanned, output) => Bare(scanned, new FetchCommand(output)),
+        ["fetch"] = (scanned, output) => Bare(scanned, new FetchCommand(
+            output,
+            scanned.Has("locked") || scanned.Has("frozen"),
+            scanned.Has("frozen"),
+            scanned.Has("offline") || scanned.Has("frozen"))),
         ["vendor"] = (scanned, output) => Bare(scanned, new VendorCommand(output)),
         ["clean"] = (scanned, output) => Bare(scanned, new CleanCommand(output, scanned.Has("expunge"), scanned.Has("dry-run"))),
         ["package"] = (scanned, output) => Bare(scanned, new PackageCommand(output, scanned.Has("list"), scanned.Has("allow-dirty"), scanned.Last("output-dir"))),
@@ -117,6 +123,88 @@ internal static class CommandMakers
 
     private static bool ParseDumpBool(ScannedCommand scanned, string option) =>
         !string.Equals(scanned.Last(option), "false", StringComparison.OrdinalIgnoreCase);
+
+    private static readonly Dictionary<string, ModulesAction> ModulesActions = new(StringComparer.Ordinal)
+    {
+        ["graph"] = ModulesAction.Graph,
+        ["deps"] = ModulesAction.Deps,
+        ["explain"] = ModulesAction.Explain,
+        ["tidy"] = ModulesAction.Tidy,
+        ["resolve"] = ModulesAction.Resolve,
+        ["diff"] = ModulesAction.Diff,
+        ["merge"] = ModulesAction.Merge,
+        ["export"] = ModulesAction.Export,
+        ["verify"] = ModulesAction.Verify,
+    };
+
+    private static ModulesCommand MakeModules(ScannedCommand scanned, OutputOptions output)
+    {
+        if (scanned.Positional.Count == 0 || !ModulesActions.TryGetValue(scanned.Positional[0], out var action))
+        {
+            var names = ModulesActions.Keys.ToArray();
+            var near = scanned.Positional.Count > 0 ? Suggestions.Nearest(scanned.Positional[0], names) : null;
+            throw new CommandLineException(
+                $"tazel modules takes {string.Join(", ", names)}{(near is null ? "" : $"; did you mean {near}?")}");
+        }
+
+        var args = scanned.Positional.Skip(1).ToList();
+        ValidateModulesArgs(action, args);
+        var depth = ParseNonNegativeInt(scanned.Last("depth"), "--depth");
+        var frozen = scanned.Has("frozen");
+        return new ModulesCommand(
+            output,
+            action,
+            args,
+            scanned.Has("locked") || frozen,
+            frozen,
+            scanned.Has("offline") || frozen,
+            scanned.Has("all-features"),
+            scanned.Has("duplicates"),
+            scanned.Last("invert"),
+            depth,
+            scanned.Last("path"),
+            scanned.Last("format") ?? "text");
+    }
+
+    private static void ValidateModulesArgs(ModulesAction action, List<string> args)
+    {
+        var error = action switch
+        {
+            ModulesAction.Deps when args.Count < 1 => "tazel modules deps takes at least one module coordinate (group:module or group:module:version)",
+            ModulesAction.Explain when args.Count != 1 => "tazel modules explain takes one module coordinate (group:module or group:module:version)",
+            ModulesAction.Diff when args.Count is < 1 or > 2 => "tazel modules diff takes one or two lockfile paths",
+            ModulesAction.Merge when args.Count != 3 => "tazel modules merge takes three lockfile paths: <base> <ours> <theirs>",
+            ModulesAction.Graph or ModulesAction.Tidy or ModulesAction.Resolve or ModulesAction.Export or ModulesAction.Verify when args.Count > 0 =>
+                $"tazel modules {action.ToString().ToLowerInvariant()} takes no '{args[0]}'",
+            _ => null,
+        };
+        if (error is not null)
+        {
+            throw new CommandLineException(error);
+        }
+    }
+
+    private static int? ParseNonNegativeInt(string? text, string optionName)
+    {
+        if (text is null)
+        {
+            return null;
+        }
+
+        if (int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var value) && value >= 0)
+        {
+            return value;
+        }
+
+        throw new CommandLineException($"{optionName} takes a non-negative integer, not '{text}'");
+    }
+
+    private static UpdateCommand MakeUpdate(ScannedCommand scanned, OutputOptions output)
+    {
+        NoPositional("update", scanned.Positional);
+        var frozen = scanned.Has("frozen");
+        return new UpdateCommand(output, scanned.Has("locked") || frozen, frozen, scanned.Has("offline") || frozen);
+    }
 
     private static IdeCompdbCommand MakeIde(ScannedCommand scanned, OutputOptions output)
     {
@@ -409,6 +497,9 @@ internal static class CommandMakers
             KeepGoing = scanned.Has("keep-going"),
             Recompile = scanned.Has("recompile"),
             NoCache = scanned.Has("no-cache"),
+            Locked = scanned.Has("locked") || scanned.Has("frozen"),
+            Frozen = scanned.Has("frozen"),
+            Offline = scanned.Has("offline") || scanned.Has("frozen"),
         };
         flags.FeaturesOn.AddRange(scanned.All("feature"));
         flags.FeaturesOff.AddRange(scanned.All("no-feature"));

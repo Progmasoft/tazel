@@ -330,6 +330,13 @@ jobs:
           dotnet test --project tests/Progmasoft.Tazel.Tests -c Release --no-build --output Detailed
           --filter-class Progmasoft.Tazel.Tests.Z3ResolverTests
 
+      - name: Test ModulesCommandsTests (macOS)
+        if: runner.os == 'macOS'
+        timeout-minutes: 10
+        run: >-
+          dotnet test --project tests/Progmasoft.Tazel.Tests -c Release --no-build --output Detailed
+          --filter-class Progmasoft.Tazel.Tests.ModulesCommandsTests
+
       - name: Test
         # A test that hangs is named and dumped at 15 minutes, and the run stops itself at 20, before the step's own
         # limit, so the job ends with its log and its files kept instead of being cancelled at the job's limit.

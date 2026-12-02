@@ -40,7 +40,9 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
             CoverageCommand coverage => BuildAsync(coverage.Labels, coverage.Flags, BuildKind.Coverage, null, cancel),
             RunCommand run => BuildAsync(run.Label is null ? [] : [run.Label], run.Flags, BuildKind.Run, run.Arguments, cancel),
             QueryCommand query => QueryAsync(query),
-            FetchCommand => FetchAsync(),
+            FetchCommand fetch => FetchAsync(fetch),
+            ModulesCommand modules => new ModulesCommands(reporter, workingDirectory, TazelVersion).RunAsync(modules, cancel),
+            UpdateCommand update => new ModulesCommands(reporter, workingDirectory, TazelVersion).UpdateAsync(update, cancel),
             VendorCommand => VendorAsync(cancel),
             PackageCommand package => PackageAsync(package),
             GitAddCommand => new GitCommands(reporter, workingDirectory).AddAsync(TazelVersion),
@@ -442,6 +444,20 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
         CancellationToken cancel)
     {
         RefuseWithoutSandbox();
+        if (flags.Locked || flags.Frozen)
+        {
+            var lockErrors = await ModulesCommands.CheckLockedAsync(workingDirectory, TazelVersion).ConfigureAwait(false);
+            if (lockErrors.Count > 0)
+            {
+                foreach (var problem in lockErrors)
+                {
+                    reporter.Error(ErrorCodes.Project, problem);
+                }
+
+                return 1;
+            }
+        }
+
         var (options, _) = TazelOptionsFile.Effective(workingDirectory);
         var platform = flags.Platform ?? options.Platform ?? Host.Platform;
         var mode = flags.Mode ?? BuildMode.Debug;
