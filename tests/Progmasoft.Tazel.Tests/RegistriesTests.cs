@@ -75,6 +75,25 @@ public sealed class RegistriesTests
         Assert.Equal("tazel", entries[2].Address.Scheme);
     }
 
+    [Fact]
+    public void AcceptsAnyCaseAndQuotedSpacedRegistryNames()
+    {
+        var text = """
+            1. "Title Case"
+              "https://title.example.com"
+            2. Corp_Internal
+              "https://corp.example.com"
+            3. 'My Team Registry'
+              "https://team.example.com"
+            """;
+
+        var entries = TazelRegistriesFile.Parse(text);
+        Assert.Equal(3, entries.Count);
+        Assert.Equal("Title Case", entries[0].Name);
+        Assert.Equal("Corp_Internal", entries[1].Name);
+        Assert.Equal("My Team Registry", entries[2].Name);
+    }
+
     [Theory]
     [InlineData("1. custom\n \"https://tazel.example.com\"", "multiple of 2")]
     [InlineData("1. custom\n   \"https://tazel.example.com\"", "multiple of 2")]
@@ -88,8 +107,8 @@ public sealed class RegistriesTests
     [InlineData("1. custom\n  \"https://a.example?x=1\"", "must not contain a query or fragment")]
     [InlineData("1. custom\n  \"https://a.example#frag\"", "must not contain a query or fragment")]
     [InlineData("1. custom\n  \"https://user:pass@a.example\"", "must not contain embedded credentials")]
-    [InlineData("1. CustomRepo\n  \"https://a.example\"", "lower-case kebab-case")]
-    [InlineData("1. bad_name\n  \"https://a.example\"", "lower-case kebab-case")]
+    [InlineData("1. \"\"\n  \"https://a.example\"", "cannot be empty or whitespace")]
+    [InlineData("1. \"   \"\n  \"https://a.example\"", "cannot be empty or whitespace")]
     [InlineData("0. portal-modules", "positive integer")]
     [InlineData("1. portal-modules\n1. custom\n  \"https://a.example\"", "duplicate registry priority")]
     [InlineData("1. custom\n  \"https://a.example\"\n2. custom\n  \"https://b.example\"", "duplicate registry name")]

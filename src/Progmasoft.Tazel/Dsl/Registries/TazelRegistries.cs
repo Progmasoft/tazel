@@ -428,13 +428,13 @@ internal static class RegistryParser
     private static (int Priority, string Name) ParseHeader(RegistryLogicalLine line, string text, string file)
     {
         var tokens = line.Tokens;
-        if (tokens.Count != 3 || tokens[0].Kind != RegistryTokenKind.Number || tokens[1].Kind != RegistryTokenKind.Dot ||
-            tokens[2].Kind != RegistryTokenKind.Name)
+        var validNameToken = tokens.Count == 3 && (tokens[2].Kind == RegistryTokenKind.Name || tokens[2].Kind == RegistryTokenKind.String);
+        if (!validNameToken || tokens[0].Kind != RegistryTokenKind.Number || tokens[1].Kind != RegistryTokenKind.Dot)
         {
             var tok = tokens[0];
             throw RegistryLexer.Fail(text, file, tok.Line, tok.Column,
                 "invalid registry entry header",
-                "write each entry as '<priority>. <name>', for example '1. portal-modules'");
+                "write each entry as '<priority>. <name>', for example '1. portal-modules' or '2. \"Title Case\"'");
         }
 
         if (!int.TryParse(tokens[0].Text, NumberStyles.None, CultureInfo.InvariantCulture, out var priority) || priority < 1)
@@ -450,33 +450,12 @@ internal static class RegistryParser
 
     private static void ValidateRegistryName(RegistryToken token, string text, string file)
     {
-        var name = token.Text;
-        if (!IsLowerKebabCase(name))
+        if (string.IsNullOrWhiteSpace(token.Text))
         {
             throw RegistryLexer.Fail(text, file, token.Line, token.Column,
-                $"registry name '{name}' must be lower-case kebab-case",
-                "use lower-case letters, digits, and single hyphens, such as 'company-internal'");
+                "registry name cannot be empty or whitespace",
+                "provide a non-empty registry name");
         }
-    }
-
-    private static bool IsLowerKebabCase(string name)
-    {
-        if (name.Length == 0 || !char.IsAsciiLetterLower(name[0]) || name[^1] == '-')
-        {
-            return false;
-        }
-
-        for (var i = 1; i < name.Length; i++)
-        {
-            var ch = name[i];
-            var valid = char.IsAsciiLetterLower(ch) || char.IsAsciiDigit(ch) || (ch == '-' && name[i - 1] != '-');
-            if (!valid)
-            {
-                return false;
-            }
-        }
-
-        return true;
     }
 
     private static void CheckDuplicates(
