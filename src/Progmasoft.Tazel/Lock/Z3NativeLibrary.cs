@@ -12,7 +12,7 @@ namespace Progmasoft.Tazel.Lock;
 /// Registers a <see cref="NativeLibrary"/> fallback resolver for <c>libz3</c> and exposes the minimal architecture-independent
 /// Z3 C API bindings required by <see cref="Z3ModuleResolver"/> (works on x64 and arm64 across Linux, macOS, Windows, and BSDs).
 /// </summary>
-internal static partial class Z3Native
+internal static class Z3Native
 {
     internal const int LFalse = -1;
     internal const int LUndef = 0;
