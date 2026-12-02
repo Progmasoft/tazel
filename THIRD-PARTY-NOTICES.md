@@ -15,6 +15,7 @@ Tazel ships with the libraries below. Their licenses are in [LICENSES/](LICENSES
 | [BouncyCastle.Cryptography](https://github.com/bcgit/bc-csharp) | MIT | Copyright (c) 2000-2026 The Legion of the Bouncy Castle Inc. |
 | [Microsoft.Data.Sqlite](https://github.com/dotnet/efcore) | MIT | Copyright (c) .NET Foundation and Contributors |
 | [SQLitePCLRaw](https://github.com/ericsink/SQLitePCL.raw) (with SQLite, public domain) | Apache-2.0 | Copyright (c) Eric Sink |
+| [Microsoft.Z3](https://github.com/Z3Prover/z3) | MIT | Copyright (c) Microsoft Corporation |
 
 The libraries that only build and test Tazel (xUnit, CsCheck, Snapshooter, Coverlet, BenchmarkDotNet, SharpFuzz,
 DocFX) are not part of what is shipped.

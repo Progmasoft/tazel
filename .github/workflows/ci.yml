@@ -54,6 +54,19 @@ jobs:
           tar -xJf "$RUNNER_TEMP/zig.tar.xz" -C "$RUNNER_TEMP/zig" --strip-components=1
           echo "$RUNNER_TEMP/zig" >> "$GITHUB_PATH"
 
+      # Official Microsoft.Z3 NuGet does not bundle linux-x64 or osx-arm64 native binaries.
+      - name: Install libz3 (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libz3-4
+
+      - name: Install libz3 (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: brew install z3
+
       # clang on Windows takes the headers and libraries of MSVC from the environment vcvars64 sets.
       - name: Load the MSVC environment
         if: runner.os == 'Windows'
@@ -309,6 +322,13 @@ jobs:
         run: >-
           dotnet test --project tests/Progmasoft.Tazel.Tests -c Release --no-build --output Detailed
           --filter-class Progmasoft.Tazel.Tests.WorkspaceTests
+
+      - name: Test Z3ResolverTests (macOS)
+        if: runner.os == 'macOS'
+        timeout-minutes: 10
+        run: >-
+          dotnet test --project tests/Progmasoft.Tazel.Tests -c Release --no-build --output Detailed
+          --filter-class Progmasoft.Tazel.Tests.Z3ResolverTests
 
       - name: Test
         # A test that hangs is named and dumped at 15 minutes, and the run stops itself at 20, before the step's own
