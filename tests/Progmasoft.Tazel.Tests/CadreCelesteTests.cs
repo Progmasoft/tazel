@@ -5,12 +5,12 @@ using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using CsCheck;
-using Progmasoft.Tazel.CedreCeleste;
+using Progmasoft.Tazel.CadreCeleste;
 using Xunit;
 
 namespace Progmasoft.Tazel.Tests;
 
-public sealed class CedreCelesteTests
+public sealed class CadreCelesteTests
 {
     [Fact]
     public async Task UnchangedInputDoesNotAdvanceRevisionOrRerunNodes()

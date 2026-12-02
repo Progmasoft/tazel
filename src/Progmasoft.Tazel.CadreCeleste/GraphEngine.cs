@@ -9,7 +9,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
-namespace Progmasoft.Tazel.CedreCeleste;
+namespace Progmasoft.Tazel.CadreCeleste;
 
 /// <summary>Evaluation context passed to node evaluators for dynamic dependency reads.</summary>
 public interface IEvaluationContext

@@ -6,9 +6,9 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 
-namespace Progmasoft.Tazel.CedreCeleste;
+namespace Progmasoft.Tazel.CadreCeleste;
 
-/// <summary>Snapshot of a single node in the Cedre Celeste graph.</summary>
+/// <summary>Snapshot of a single node in the Cadre Celeste graph.</summary>
 public sealed record GraphNodeSnapshot(
     NodeKey Key,
     bool IsInput,
@@ -27,7 +27,7 @@ public sealed record GraphSnapshot(
     long PrunedEvaluations,
     IReadOnlyList<GraphNodeSnapshot> Nodes)
 {
-    /// <summary>Formats the snapshot according to a <c>tazel dump --cedre-celeste=&lt;view&gt;</c> mode.</summary>
+    /// <summary>Formats the snapshot according to a <c>tazel dump --cadre-celeste=&lt;view&gt;</c> mode.</summary>
     public string Format(string view) => view.ToLowerInvariant() switch
     {
         "summary" => FormatSummary(),

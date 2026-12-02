@@ -18,8 +18,8 @@ public sealed class DumpAndIdeTests
     [Fact]
     public void ParsesDumpAndIdeCompdbCommands()
     {
-        var dump = Assert.IsType<DumpCommand>(CommandLine.Parse(["dump", "--cedre-celeste=deps", "--watcher=false", "-o", "json"]));
-        Assert.Equal("deps", dump.CedreCelesteView);
+        var dump = Assert.IsType<DumpCommand>(CommandLine.Parse(["dump", "--cadre-celeste=deps", "--watcher=false", "-o", "json"]));
+        Assert.Equal("deps", dump.CadreCelesteView);
         Assert.False(dump.IncludeWatcher);
         Assert.True(dump.IncludeDaemon);
         Assert.Equal("json", dump.Format);
@@ -28,7 +28,7 @@ public sealed class DumpAndIdeTests
         Assert.Equal(["//app:hello"], compdb.Labels);
         Assert.Equal("out.json", compdb.OutputPath);
 
-        Assert.Throws<CommandLineException>(() => CommandLine.Parse(["dump", "--cedre-celeste=bogus"]));
+        Assert.Throws<CommandLineException>(() => CommandLine.Parse(["dump", "--cadre-celeste=bogus"]));
         Assert.Throws<CommandLineException>(() => CommandLine.Parse(["dump", "--filter=[unclosed"]));
         Assert.Throws<CommandLineException>(() => CommandLine.Parse(["ide"]));
         Assert.Throws<CommandLineException>(() => CommandLine.Parse(["ide", "unknown"]));
@@ -60,8 +60,8 @@ public sealed class DumpAndIdeTests
             }
 
             using var textOut = new StringWriter();
-            Assert.Equal(0, await Program.RunAsync(["--color", "never", "dump", "--cedre-celeste=summary"], dir, textOut, cts.Token));
-            Assert.Contains("cedre-celeste (summary)", textOut.ToString(), StringComparison.Ordinal);
+            Assert.Equal(0, await Program.RunAsync(["--color", "never", "dump", "--cadre-celeste=summary"], dir, textOut, cts.Token));
+            Assert.Contains("cadre-celeste (summary)", textOut.ToString(), StringComparison.Ordinal);
 
             using var jsonOut = new StringWriter();
             Assert.Equal(0, await Program.RunAsync(["--color", "never", "dump", "-o", "json"], dir, jsonOut, cts.Token));

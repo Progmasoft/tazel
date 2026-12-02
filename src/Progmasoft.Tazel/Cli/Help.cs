@@ -388,12 +388,12 @@ internal static class Help
             whether the .NET daemon is running) and prints a summary table with actionable hints. Runs without a
             workspace and never starts a daemon.
             """),
-        ["dump"] = new("tazel dump [--cedre-celeste=...] [-o text|json]: inspects the running daemon.", """
-            tazel dump [--cedre-celeste=false|summary|count|value|deps|rdeps|funcgraph|active-dirs|active-dirs-frontier-deps]
+        ["dump"] = new("tazel dump [--cadre-celeste=...] [-o text|json]: inspects the running daemon.", """
+            tazel dump [--cadre-celeste=false|summary|count|value|deps|rdeps|funcgraph|active-dirs|active-dirs-frontier-deps]
                        [--daemon=false] [--watcher=false] [--scripts=false] [--executor=false] [--memory=false]
                        [--filter=<regex>] [--label=<label>] [-o|--output text|json]
 
-            Reads the running .NET daemon's internal state and Cedre Celeste evaluation graph. Never starts a daemon.
+            Reads the running .NET daemon's internal state and Cadre Celeste evaluation graph. Never starts a daemon.
             """),
         ["ide"] = new("tazel ide compdb [labels] [-o <file>]: writes compile_commands.json.", """
             tazel ide compdb [labels] [-o|--output <file>]
