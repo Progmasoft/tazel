@@ -110,7 +110,7 @@ internal static class CommandMakers
         DumpCommands.ValidateFilter(filter);
         return new DumpCommand(
             output,
-            scanned.Last("cedre-celeste") ?? "summary",
+            scanned.Last("cadre-celeste") ?? "summary",
             ParseDumpBool(scanned, "daemon"),
             ParseDumpBool(scanned, "watcher"),
             ParseDumpBool(scanned, "scripts"),

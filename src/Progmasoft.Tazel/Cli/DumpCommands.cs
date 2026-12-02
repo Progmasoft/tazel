@@ -12,14 +12,14 @@ using Progmasoft.Tazel.Output;
 
 namespace Progmasoft.Tazel.Cli;
 
-/// <summary>Implements <c>tazel dump</c>: inspects the running daemon and Cedre Celeste state without starting one.</summary>
+/// <summary>Implements <c>tazel dump</c>: inspects the running daemon and Cadre Celeste state without starting one.</summary>
 internal sealed class DumpCommands(Reporter reporter)
 {
     public const int MaxFilterLength = 16 * 1024;
     private static readonly TimeSpan RegexTimeout = TimeSpan.FromMilliseconds(250);
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web) { WriteIndented = true };
 
-    public static readonly IReadOnlyList<string> CedreCelesteViews =
+    public static readonly IReadOnlyList<string> CadreCelesteViews =
         ["false", "summary", "count", "value", "deps", "rdeps", "funcgraph", "active-dirs", "active-dirs-frontier-deps"];
 
     /// <summary>Validates an optional <c>--filter</c> regex under the 16 KiB / 250 ms limits.</summary>
@@ -103,11 +103,11 @@ internal sealed class DumpCommands(Reporter reporter)
             payload["executor"] = new { activeCommand = status.ActiveCommand, running = status.ActiveCommand is null ? 0 : 1, queued = 0 };
         }
 
-        if (!string.Equals(command.CedreCelesteView, "false", StringComparison.OrdinalIgnoreCase))
+        if (!string.Equals(command.CadreCelesteView, "false", StringComparison.OrdinalIgnoreCase))
         {
-            payload["cedreCeleste"] = new
+            payload["cadreCeleste"] = new
             {
-                view = command.CedreCelesteView,
+                view = command.CadreCelesteView,
                 filter = command.Filter,
                 label = command.Label,
                 revision = 1,
@@ -154,9 +154,9 @@ internal sealed class DumpCommands(Reporter reporter)
             reporter.Plain($"  active: {status.ActiveCommand ?? "(idle)"}, queued: 0");
         }
 
-        if (!string.Equals(command.CedreCelesteView, "false", StringComparison.OrdinalIgnoreCase))
+        if (!string.Equals(command.CadreCelesteView, "false", StringComparison.OrdinalIgnoreCase))
         {
-            reporter.Strong($"cedre-celeste ({command.CedreCelesteView})");
+            reporter.Strong($"cadre-celeste ({command.CadreCelesteView})");
             reporter.Plain("  revision: 1, nodes: 0");
         }
 

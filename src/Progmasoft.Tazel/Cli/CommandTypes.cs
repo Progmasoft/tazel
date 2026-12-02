@@ -211,10 +211,10 @@ internal sealed record LogCommand(OutputOptions Output, string Action) : Command
 /// <summary><c>tazel doctor</c>: read-only environment diagnostics with actionable hints.</summary>
 internal sealed record DoctorCommand(OutputOptions Output) : Command(Output);
 
-/// <summary><c>tazel dump</c>: inspects the running daemon and Cedre Celeste state.</summary>
+/// <summary><c>tazel dump</c>: inspects the running daemon and Cadre Celeste state.</summary>
 internal sealed record DumpCommand(
     OutputOptions Output,
-    string CedreCelesteView,
+    string CadreCelesteView,
     bool IncludeDaemon,
     bool IncludeWatcher,
     bool IncludeScripts,

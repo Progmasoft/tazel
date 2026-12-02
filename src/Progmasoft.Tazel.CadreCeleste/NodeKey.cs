@@ -8,9 +8,9 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 
-namespace Progmasoft.Tazel.CedreCeleste;
+namespace Progmasoft.Tazel.CadreCeleste;
 
-/// <summary>Typed, immutable identity of a node in the Cedre Celeste evaluation graph.</summary>
+/// <summary>Typed, immutable identity of a node in the Cadre Celeste evaluation graph.</summary>
 public readonly record struct NodeKey(string Kind, string Name)
 {
     /// <inheritdoc/>

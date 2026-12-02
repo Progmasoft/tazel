@@ -68,7 +68,7 @@ internal static class ShellCompletion
         ("git", "Stage module files with git"),
         ("log", "Inspect workspace, cache, runs, daemon, and registries"),
         ("doctor", "Check local tools, runtime, KVM/MicroVM, and daemon status"),
-        ("dump", "Inspect the running daemon and Cedre Celeste state"),
+        ("dump", "Inspect the running daemon and Cadre Celeste state"),
         ("ide", "Generate IDE integration files such as compile_commands.json"),
         ("modules", "Resolve dependencies and inspect, diff, merge, export, or verify LOCK.sqlite3"),
         ("update", "Update project and system dependencies"),
