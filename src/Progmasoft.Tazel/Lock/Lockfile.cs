@@ -272,7 +272,7 @@ public static class Lockfile
         conn.Open();
         ExecuteNonQuery(conn, "PRAGMA page_size = 4096;");
         ExecuteNonQuery(conn, "PRAGMA journal_mode = DELETE;");
-        ExecuteNonQuery(conn, $"PRAGMA user_version = {SchemaVersion};");
+        ExecuteNonQuery(conn, "PRAGMA user_version = 1;");
 
         using var tx = conn.BeginTransaction();
         CreateSchema(conn, tx);
