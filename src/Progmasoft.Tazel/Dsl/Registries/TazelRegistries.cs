@@ -61,7 +61,7 @@ public static class TazelRegistriesFile
     /// <summary>The default base URI of Tazel Portal Modules.</summary>
     public static Uri PortalModulesUri { get; } = new("https://modules.tazel.net");
 
-    /// <summary>The maximum length of a registry name in characters.</summary>
+    /// <summary>The maximum length of a registry name in Unicode scalar values (Runes).</summary>
     public static int MaxNameLength { get; } = 128;
 
     /// <summary>The default registry list used when no <c>tazel_registries.txt</c> exists.</summary>
@@ -518,10 +518,10 @@ internal static class RegistryParser
                 "trim leading and trailing spaces from the registry name");
         }
 
-        if (normalized.Length > TazelRegistriesFile.MaxNameLength)
+        if (normalized.EnumerateRunes().Count() > TazelRegistriesFile.MaxNameLength)
         {
             throw RegistryLexer.Fail(text, file, token.Line, token.Column,
-                $"registry name exceeds maximum length of {TazelRegistriesFile.MaxNameLength} characters",
+                $"registry name exceeds maximum length of {TazelRegistriesFile.MaxNameLength} Unicode scalar values",
                 "use a shorter registry name");
         }
 

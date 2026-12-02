@@ -108,6 +108,25 @@ public sealed class RegistriesTests
         Assert.Contains("maximum length", ex.Diagnostic!.Message, StringComparison.OrdinalIgnoreCase);
     }
 
+    [Fact]
+    public void HandlesNonAsciiEmptyEnvVarAndFilesystemUnsafeNamesSafely()
+    {
+        var text = """
+            1. "日本語"
+              "https://jp.example.com"
+            2. "../CON"
+              "https://win.example.com"
+            """;
+
+        var entries = TazelRegistriesFile.Parse(text);
+        Assert.Equal(2, entries.Count);
+        Assert.Null(entries[0].TokenEnvironmentVariable);
+        Assert.Matches("^[0-9a-f]{64}$", entries[0].CacheKey);
+        Assert.Equal("TAZEL_REGISTRY_CON_TOKEN", entries[1].TokenEnvironmentVariable);
+        Assert.Matches("^[0-9a-f]{64}$", entries[1].CacheKey);
+        Assert.NotEqual(entries[0].CacheKey, entries[1].CacheKey);
+    }
+
     [Theory]
     [InlineData("1. custom\n \"https://tazel.example.com\"", "multiple of 2")]
     [InlineData("1. custom\n   \"https://tazel.example.com\"", "multiple of 2")]
