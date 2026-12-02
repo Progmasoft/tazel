@@ -21,6 +21,7 @@ internal static class LicenseText
         new("BouncyCastle.Cryptography", "MIT", "https://github.com/bcgit/bc-csharp"),
         new("Microsoft.Data.Sqlite", "MIT", "https://github.com/dotnet/efcore"),
         new("SQLitePCLRaw (with SQLite, public domain)", "Apache-2.0", "https://github.com/ericsink/SQLitePCL.raw"),
+        new("Microsoft.Z3", "MIT", "https://github.com/Z3Prover/z3"),
     ];
 
     /// <summary>Formats Tazel's license and shipped third-party notices in <paramref name="kind"/>.</summary>
