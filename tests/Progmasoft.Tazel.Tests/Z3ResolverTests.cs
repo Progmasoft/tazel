@@ -61,7 +61,7 @@ public sealed class Z3ResolverTests
         {
             ["com.a:lib"] =
             [
-                Cand("com.a", "lib", "1.0.0", yanked: false),
+                Cand("com.a", "lib", "1.0.0"),
                 Cand("com.a", "lib", "1.1.0", yanked: true),
             ],
         };
