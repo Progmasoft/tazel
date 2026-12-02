@@ -56,15 +56,97 @@ public sealed class RegistriesTests
         Assert.Equal("https://tazel.example.com/a/b", entries[0].Address.AbsoluteUri);
     }
 
+    [Fact]
+    public void AcceptsTazelProtocolSchemes()
+    {
+        var text = """
+            1. proto-https
+              "tazel+https://reg.example.com/modules"
+            2. proto-ssh
+              "tazel+ssh://reg.example.com/modules"
+            3. proto-plain
+              "tazel://reg.example.com/modules"
+            """;
+
+        var entries = TazelRegistriesFile.Parse(text);
+        Assert.Equal(3, entries.Count);
+        Assert.Equal("tazel+https", entries[0].Address.Scheme);
+        Assert.Equal("tazel+ssh", entries[1].Address.Scheme);
+        Assert.Equal("tazel", entries[2].Address.Scheme);
+    }
+
+    [Fact]
+    public void AcceptsAnyCaseAndQuotedSpacedRegistryNames()
+    {
+        var text = """
+            1. "Title Case"
+              "https://title.example.com"
+            2. Corp_Internal
+              "https://corp.example.com"
+            3. 'My Team Registry'
+              "https://team.example.com"
+            """;
+
+        var entries = TazelRegistriesFile.Parse(text);
+        Assert.Equal(3, entries.Count);
+        Assert.Equal("Title Case", entries[0].Name);
+        Assert.Equal("TAZEL_REGISTRY_TITLE_CASE_TOKEN", entries[0].TokenEnvironmentVariable);
+        Assert.Equal(64, entries[0].CacheKey.Length);
+        Assert.DoesNotContain('/', entries[0].CacheKey);
+        Assert.Equal("Corp_Internal", entries[1].Name);
+        Assert.Equal("TAZEL_REGISTRY_CORP_INTERNAL_TOKEN", entries[1].TokenEnvironmentVariable);
+        Assert.Equal("My Team Registry", entries[2].Name);
+        Assert.Equal("TAZEL_REGISTRY_MY_TEAM_REGISTRY_TOKEN", entries[2].TokenEnvironmentVariable);
+    }
+
+    [Fact]
+    public void RejectsOversizedRegistryName()
+    {
+        var longName = new string('a', TazelRegistriesFile.MaxNameLength + 1);
+        var ex = Assert.Throws<CustomCommandsException>(() =>
+            TazelRegistriesFile.Parse($"1. {longName}\n  \"https://a.example\""));
+        Assert.Contains("maximum length", ex.Diagnostic!.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void HandlesNonAsciiEmptyEnvVarAndFilesystemUnsafeNamesSafely()
+    {
+        var text = """
+            1. "日本語"
+              "https://jp.example.com"
+            2. "../CON"
+              "https://win.example.com"
+            """;
+
+        var entries = TazelRegistriesFile.Parse(text);
+        Assert.Equal(2, entries.Count);
+        Assert.Null(entries[0].TokenEnvironmentVariable);
+        Assert.Matches("^[0-9a-f]{64}$", entries[0].CacheKey);
+        Assert.Equal("TAZEL_REGISTRY_CON_TOKEN", entries[1].TokenEnvironmentVariable);
+        Assert.Matches("^[0-9a-f]{64}$", entries[1].CacheKey);
+        Assert.NotEqual(entries[0].CacheKey, entries[1].CacheKey);
+    }
+
     [Theory]
     [InlineData("1. custom\n \"https://tazel.example.com\"", "multiple of 2")]
     [InlineData("1. custom\n   \"https://tazel.example.com\"", "multiple of 2")]
     [InlineData("1. custom\n \t\"https://tazel.example.com\"", "mixed tabs and spaces")]
     [InlineData("1. portal-modules\n  \"https://tazel.example.com\"", "cannot declare a custom address")]
+    [InlineData("1. Portal-Modules\n  \"https://tazel.example.com\"", "reserved keyword")]
+    [InlineData("1. \"portal-modules\"\n  \"https://tazel.example.com\"", "reserved")]
+    [InlineData("1. \" Title \"\n  \"https://tazel.example.com\"", "leading or trailing whitespace")]
+    [InlineData("1. Corp\n  \"https://a.example\"\n2. corp\n  \"https://b.example\"", "duplicate registry name")]
+    [InlineData("1. \"Title Case\"\n  \"https://a.example\"\n2. \"Title-Case\"\n  \"https://b.example\"", "collides")]
     [InlineData("1. custom\n", "missing its indented address")]
     [InlineData("1. custom\n  \"https://a.example\"\n  \"https://b.example\"", "more than one indented line")]
     [InlineData("1. custom\n  https://a.example", "unexpected character")]
-    [InlineData("1. custom\n  \"ftp://a.example\"", "invalid registry address")]
+    [InlineData("1. custom\n  \"http://a.example\"", "invalid or unsupported registry address")]
+    [InlineData("1. custom\n  \"ftp://a.example\"", "invalid or unsupported registry address")]
+    [InlineData("1. custom\n  \"https://a.example?x=1\"", "must not contain a query or fragment")]
+    [InlineData("1. custom\n  \"https://a.example#frag\"", "must not contain a query or fragment")]
+    [InlineData("1. custom\n  \"https://user:pass@a.example\"", "must not contain embedded credentials")]
+    [InlineData("1. \"\"\n  \"https://a.example\"", "cannot be empty or whitespace")]
+    [InlineData("1. \"   \"\n  \"https://a.example\"", "cannot be empty or whitespace")]
     [InlineData("0. portal-modules", "positive integer")]
     [InlineData("1. portal-modules\n1. custom\n  \"https://a.example\"", "duplicate registry priority")]
     [InlineData("1. custom\n  \"https://a.example\"\n2. custom\n  \"https://b.example\"", "duplicate registry name")]
@@ -111,7 +193,7 @@ public sealed class RegistriesTests
                 """, TestContext.Current.CancellationToken);
             await File.WriteAllTextAsync(Path.Combine(dir, "tazel_registries.txt"), """
                 2. corp
-                  "https://user:secret@tazel.example.com/reg"
+                  "https://tazel.example.com/reg"
                 1. portal-modules
                 """, TestContext.Current.CancellationToken);
 
@@ -122,7 +204,6 @@ public sealed class RegistriesTests
             var text = output.ToString();
             Assert.Contains("1. portal-modules (built-in)  https://modules.tazel.net", text, StringComparison.Ordinal);
             Assert.Contains("2. corp  https://tazel.example.com/reg", text, StringComparison.Ordinal);
-            Assert.DoesNotContain("secret", text, StringComparison.Ordinal);
         }
         finally
         {
