@@ -270,9 +270,11 @@ public static class Lockfile
 
         using var conn = new SqliteConnection(cs);
         conn.Open();
-        ExecuteNonQuery(conn, "PRAGMA page_size = 4096;");
-        ExecuteNonQuery(conn, "PRAGMA journal_mode = DELETE;");
-        ExecuteNonQuery(conn, "PRAGMA user_version = 1;");
+        using (var pragmaCmd = conn.CreateCommand())
+        {
+            pragmaCmd.CommandText = "PRAGMA page_size = 4096; PRAGMA journal_mode = DELETE; PRAGMA user_version = 1;";
+            pragmaCmd.ExecuteNonQuery();
+        }
 
         using var tx = conn.BeginTransaction();
         CreateSchema(conn, tx);
@@ -302,7 +304,9 @@ public static class Lockfile
 
     private static void CreateSchema(SqliteConnection conn, SqliteTransaction tx)
     {
-        ExecuteNonQuery(conn, tx, """
+        using var cmd = conn.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = """
             CREATE TABLE meta (
                 key TEXT PRIMARY KEY,
                 value TEXT NOT NULL
@@ -335,7 +339,8 @@ public static class Lockfile
                 version_range TEXT NOT NULL,
                 PRIMARY KEY (from_group, from_module, to_group, to_module)
             ) WITHOUT ROWID;
-            """);
+            """;
+        cmd.ExecuteNonQuery();
     }
 
     private static void InsertMeta(SqliteConnection conn, SqliteTransaction tx, LockDocument doc)
@@ -586,21 +591,6 @@ public static class Lockfile
                 errors.Add($"dangling edge target '{toKey}' in LOCK.sqlite3");
             }
         }
-    }
-
-    private static void ExecuteNonQuery(SqliteConnection conn, string sql)
-    {
-        using var cmd = conn.CreateCommand();
-        cmd.CommandText = sql;
-        cmd.ExecuteNonQuery();
-    }
-
-    private static void ExecuteNonQuery(SqliteConnection conn, SqliteTransaction tx, string sql)
-    {
-        using var cmd = conn.CreateCommand();
-        cmd.Transaction = tx;
-        cmd.CommandText = sql;
-        cmd.ExecuteNonQuery();
     }
 
     private static void TryDelete(string path)
