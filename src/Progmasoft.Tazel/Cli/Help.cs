@@ -368,6 +368,17 @@ internal static class Help
             Stages MODULE.csx, reachable BUILD.csx files, target sources/headers/data, configuration files, LOCK.sqlite3,
             .tazelignore and .gitignore using system git add -- <paths>, respecting .gitignore.
             """),
+        ["trace"] = new("tazel trace [--output <file>]: the critical path of the last build.", """
+            tazel trace [--output <file>]
+
+            Prints the critical path of the last build, run, test or coverage: the chain of actions, each waiting for the
+            one before it, that decided how long the build took, with each action's time and the share of the build's
+            wall time the path took. Actions that were current took no time and are left out, but an action that waited
+            for one of them waited for what that one waited for.
+            --output writes the timeline in the Chrome Trace Event format, which Perfetto (ui.perfetto.dev) and
+            chrome://tracing open; one row per lane of actions that ran side by side. Every build keeps it in
+            .tazel/logs/trace.json.
+            """),
         ["trash"] = new("tazel trash list|size|restore|empty: caches moved by tazel clean --expunge.", """
             tazel trash list
             tazel trash size

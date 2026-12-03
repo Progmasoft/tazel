@@ -209,6 +209,9 @@ internal sealed record GitAddCommand(OutputOptions Output) : Command(Output);
 internal sealed record TrashCommand(OutputOptions Output, string Action, string? Fingerprint, TimeSpan? OlderThan, bool DryRun)
     : Command(Output);
 
+/// <summary><c>tazel trace [--output &lt;file&gt;]</c>: the critical path of the last build, and its timeline.</summary>
+internal sealed record TraceCommand(OutputOptions Output, string? OutputFile) : Command(Output);
+
 /// <summary><c>tazel log &lt;action&gt;</c>: read-only inspection of workspace, cache, runs, daemon, and registries.</summary>
 internal sealed record LogCommand(OutputOptions Output, string Action, string? Argument = null) : Command(Output);
 
