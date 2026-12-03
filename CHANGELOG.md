@@ -5,6 +5,8 @@
 
 ## Unreleased
 
+- Added SQLite graph metadata persistence (`CadreCelesteStore` + `GraphEngine.RestoreMetadata`) and conservative C/C++/Objective-C ABI-aware early-cutoff fingerprinting (`AbiFingerprint.HashHeaderTokens`, `AbiFingerprint.HashExportedSymbols`) in `Progmasoft.Tazel.CadreCeleste`.
+
 ## 0.5.0 - 2026-12-03
 
 - Renamed the evaluation engine from `Progmasoft.Tazel.CedreCeleste` (`--cedre-celeste`) to `Progmasoft.Tazel.CadreCeleste` (`--cadre-celeste`, JSON key `cadreCeleste`).
