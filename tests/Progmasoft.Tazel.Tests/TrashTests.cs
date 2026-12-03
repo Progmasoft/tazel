@@ -175,7 +175,7 @@ public sealed class TrashTests : IDisposable
 
     private void Age(Trash.Entry entry, TimeSpan by)
     {
-        var info = entry.Directory + Trash.InfoSuffix;
+        var info = entry.Location + Trash.InfoSuffix;
         var record = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(info))!;
         record["MovedAt"] = entry.MovedAt - by;
         File.WriteAllText(info, record.ToJsonString());

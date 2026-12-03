@@ -219,8 +219,8 @@ public static class Trash
 
             foreach (var entry in removed)
             {
-                Directory.Delete(entry.Directory, recursive: true);
-                File.Delete(InfoPath(entry.Directory));
+                Directory.Delete(entry.Location, recursive: true);
+                File.Delete(InfoPath(entry.Location));
             }
 
             // Written through the locked handle itself, which also moves the file's time to now: no second handle,
