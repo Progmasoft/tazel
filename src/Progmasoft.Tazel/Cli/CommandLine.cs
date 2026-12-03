@@ -20,7 +20,7 @@ internal static class CommandLine
 {
     /// <summary>The commands, as <c>tazel help</c> lists them.</summary>
     public static IReadOnlyList<string> Commands { get; } =
-        ["build", "run", "test", "coverage", "query", "cquery", "aquery", "new", "init", "git", "log", "doctor", "dump", "ide", "modules", "update", "fetch", "vendor", "clean", "package", "custom",
+        ["build", "run", "test", "coverage", "query", "cquery", "aquery", "new", "init", "git", "log", "doctor", "dump", "ide", "modules", "update", "fetch", "vendor", "clean", "trash", "package", "custom",
             "cache", "explain", "version", "help", "license", "shell-completion", "dotnet", "limited-time", "options", "custom-cmds", "envs", "tool", "ignore"];
 
     private static readonly string[] Building = ["build", "run", "test", "coverage", "cquery", "aquery", "ide"];
@@ -38,7 +38,8 @@ internal static class CommandLine
         new("create", OptionKind.Flag, null, "options"),
         new("output-dir", OptionKind.Value, null, "tool", "package"),
         new("remote", OptionKind.Flag, null, "cache"),
-        new("dry-run", OptionKind.Flag, null, "clean"),
+        new("dry-run", OptionKind.Flag, null, "clean", "trash"),
+        new("older-than", OptionKind.Value, null, "trash"),
         new("force", OptionKind.Flag, null, "new", "init"),
         new("list", OptionKind.Flag, null, "package"),
         new("allow-dirty", OptionKind.Flag, null, "package"),

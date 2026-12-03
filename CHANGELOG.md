@@ -5,6 +5,14 @@
 
 ## Unreleased
 
+- `tazel clean --expunge` moves `.tazel/` to `$TAZEL_HOME/Projects/<key>/Trash/.tazel-<fingerprint>`, named by the
+  SHA-256 of its contents, instead of deleting it; an entry is never overwritten, and a move across file systems is
+  copied, checked and only then deleted. New `tazel trash list|size|restore <fingerprint>|empty [--older-than <days>]
+  [--dry-run]` and error code `E0511`.
+- Files copied by Tazel (test data now, cache outputs later) are cloned where the file system allows: `ioctl(FICLONE)`
+  on Linux (Btrfs, XFS, bcachefs) and `clonefile` on macOS (APFS), for files of 64 KiB and more; elsewhere they are
+  copied as before. Windows block cloning is not wired yet.
+
 ## 0.5.0 - 2026-12-03
 
 - Renamed the evaluation engine from `Progmasoft.Tazel.CedreCeleste` (`--cedre-celeste`) to `Progmasoft.Tazel.CadreCeleste` (`--cadre-celeste`, JSON key `cadreCeleste`).

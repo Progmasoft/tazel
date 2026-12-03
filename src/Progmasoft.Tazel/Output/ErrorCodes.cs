@@ -91,6 +91,7 @@ internal static partial class ErrorCodes
     public const string CacheBroken = "E0508";
     public const string License = "E0509";
     public const string RegistriesInvalid = "E0510";
+    public const string Trash = "E0511";
     public const string Label = "E0600";
 
     private const string Lexer = "the text files: tazel_custom.txt, tazel_options.txt and tazel_envs.txt";
@@ -351,6 +352,11 @@ internal static partial class ErrorCodes
             "when containing spaces) with indented quoted https://, tazel+https://, tazel+ssh://, or tazel:// URLs (no http://, " +
             "query, fragment, or embedded credentials); 'portal-modules' is a built-in keyword with no address line.",
             "1. custom\n  \"http://tazel.example.com\"", "1. portal-modules\n2. \"Title Case\"\n  \"https://tazel.example.com\"", "tazel_registries.txt"),
+        new(Trash, "a Trash operation that was refused",
+            "tazel clean --expunge moves .tazel/ to $TAZEL_HOME/Projects/<key>/Trash/.tazel-<fingerprint>, named by the " +
+            "SHA-256 of its contents. An entry is never overwritten, a restore needs the module's .tazel/ to be gone, and " +
+            "a fingerprint is given by at least 8 of its digits. A refused operation changes nothing.",
+            "tazel trash restore 3fa", "tazel trash restore 3fa2c41b", "tazel trash"),
         new(Label, "a label Tazel cannot read",
             "A label names a target: //dir:name, //:name, :name in the current package, @dependency//dir:name; //dir/... " +
             "and //... are patterns of packages. Names hold letters, digits and _ + . -.",

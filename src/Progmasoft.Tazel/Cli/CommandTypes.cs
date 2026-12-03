@@ -205,6 +205,10 @@ internal sealed record InitCommand(OutputOptions Output, bool Force) : Command(O
 /// <summary><c>tazel git add</c>: stages the module's files with system <c>git</c>.</summary>
 internal sealed record GitAddCommand(OutputOptions Output) : Command(Output);
 
+/// <summary><c>tazel trash list|size|restore &lt;fingerprint&gt;|empty [--older-than &lt;days&gt;] [--dry-run]</c>.</summary>
+internal sealed record TrashCommand(OutputOptions Output, string Action, string? Fingerprint, TimeSpan? OlderThan, bool DryRun)
+    : Command(Output);
+
 /// <summary><c>tazel log &lt;action&gt;</c>: read-only inspection of workspace, cache, runs, daemon, and registries.</summary>
 internal sealed record LogCommand(OutputOptions Output, string Action) : Command(Output);
 

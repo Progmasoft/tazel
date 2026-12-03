@@ -8,6 +8,8 @@
     <RootNamespace>Progmasoft.Tazel</RootNamespace>
     <ServerGarbageCollection>false</ServerGarbageCollection>
     <TieredPGO>true</TieredPGO>
+    <!-- [LibraryImport] (FileClone) generates unsafe marshalling code. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Progmasoft.Tazel.CadreCeleste/Progmasoft.Tazel.CadreCeleste.csproj" />

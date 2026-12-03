@@ -99,6 +99,12 @@ internal static class Program
                 "Tazel ignores many things, but not a file it cannot read.");
             return 1;
         }
+        catch (Project.TrashException error)
+        {
+            reporter.Error(ErrorCodes.Trash, error.Message, "tazel explain E0511 says how the Trash works",
+                "Nothing was thrown away, not even the error.");
+            return 1;
+        }
         catch (ToolException error)
         {
             reporter.Error(ErrorCodes.Tool, error.Message, "tazel explain E0507 says where Tazel looks for tools",
