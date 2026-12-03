@@ -344,7 +344,7 @@ public static class Z3ModuleResolver
         var options = new List<IntPtr>();
         for (var idx = 0; idx < candidates.Count; idx++)
         {
-            if (range.Satisfies(candidates[idx].Version))
+            if (Accepts(range, candidates[idx].Version))
             {
                 options.Add(Z3Native.Z3_mk_eq(ctx, targetVar, Z3Native.Z3_mk_int(ctx, idx + 1, intSort)));
             }
@@ -358,19 +358,48 @@ public static class Z3ModuleResolver
         };
     }
 
-    private static VersionRange ParseRange(string rangeText)
+    /// <summary>
+    /// A version or range as NuGet reads it (Modules.md, USER 2026-11-29): a bare <c>1.2.0</c> means <c>&gt;= 1.2.0</c>,
+    /// <c>[1.2.0]</c> exactly 1.2.0, <c>[1.2.0, 2.0.0)</c> an interval, and <c>1.*</c> a floating version.
+    /// </summary>
+    internal static VersionRange ParseRange(string rangeText) =>
+        VersionRange.TryParse(rangeText, out var parsed)
+            ? parsed
+            : throw new ResolutionException($"invalid NuGet version or range '{rangeText}'");
+
+    /// <summary>
+    /// Whether <paramref name="version"/> is one <paramref name="range"/> allows. Beyond the range's bounds, a floating
+    /// range keeps the parts it fixes: <c>1.*</c> takes 1.x only and <c>1.2.*</c> 1.2.x only, where NuGet's own bounds
+    /// would let 2.0.0 through, since NuGet picks the highest match itself and leaves no upper bound; <c>1.2.0-*</c>
+    /// takes 1.2.0 and its pre-releases. A solver has to be told which versions match.
+    /// </summary>
+    internal static bool Accepts(VersionRange range, NuGetVersion version)
     {
-        if (NuGetVersion.TryParseStrict(rangeText, out var exact))
+        ArgumentNullException.ThrowIfNull(range);
+        ArgumentNullException.ThrowIfNull(version);
+        if (!range.Satisfies(version))
         {
-            return new VersionRange(exact, includeMinVersion: true, exact, includeMaxVersion: true);
+            return false;
         }
 
-        if (VersionRange.TryParse(rangeText, out var parsed))
+        if (!range.IsFloating)
         {
-            return parsed;
+            return true;
         }
 
-        throw new ResolutionException($"invalid SemVer version or range '{rangeText}'");
+        var floor = range.Float.MinVersion;
+        return range.Float.FloatBehavior switch
+        {
+            NuGetVersionFloatBehavior.Major or NuGetVersionFloatBehavior.AbsoluteLatest or
+                NuGetVersionFloatBehavior.PrereleaseMajor => true,
+            NuGetVersionFloatBehavior.Minor or NuGetVersionFloatBehavior.PrereleaseMinor => version.Major == floor.Major,
+            NuGetVersionFloatBehavior.Patch or NuGetVersionFloatBehavior.PrereleasePatch =>
+                version.Major == floor.Major && version.Minor == floor.Minor,
+            NuGetVersionFloatBehavior.Revision or NuGetVersionFloatBehavior.PrereleaseRevision =>
+                version.Major == floor.Major && version.Minor == floor.Minor && version.Patch == floor.Patch,
+            NuGetVersionFloatBehavior.Prerelease => version.Version == floor.Version,
+            _ => true,
+        };
     }
 
     private static List<string> ComputeMinimalConflictCore(
@@ -489,7 +518,9 @@ public static class Z3ModuleResolver
         string rootGroup,
         string rootModule)
     {
-        var aliasByKey = requests.ToDictionary(r => r.Key, r => r.Alias, StringComparer.Ordinal);
+        // Two requests of one module (as a merge may pass) name it once; the first alias given wins.
+        var aliasByKey = requests.GroupBy(r => r.Key, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.Select(r => r.Alias).FirstOrDefault(a => a is not null), StringComparer.Ordinal);
         var modules = new List<LockModule>();
         var edges = new List<LockEdge>();
 

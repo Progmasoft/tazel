@@ -26,6 +26,10 @@
 - Commands that write `.tazel/` (`build`, `test`, `coverage`, `run` until the program starts, `clean`, `fetch`, `vendor`,
   `package`, `cache repair`) hold an OS lock on the module, `$TAZEL_HOME/Locks/state-<key>.lock`; a second one says
   which process holds it and waits, and Ctrl+C stops the wait. The system releases the lock when a process ends.
+- The Z3 resolver reads dependency versions as NuGet does: a bare `1.2.0` is now `>= 1.2.0`, not exactly 1.2.0, and
+  floating `1.*` / `1.2.*` keep to their major or minor version. `tazel modules merge` combines both sides' requests of
+  one module into the intersection of their ranges (a conflict only when it is empty, or aliases or registries differ)
+  instead of failing on the second request.
 
 ## 0.5.0 - 2026-12-03
 

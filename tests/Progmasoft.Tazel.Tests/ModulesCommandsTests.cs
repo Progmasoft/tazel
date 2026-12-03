@@ -181,17 +181,43 @@ public sealed class ModulesCommandsTests
             var merged = Lockfile.Read(oursPath);
             Assert.Equal(2, merged.Modules.Count);
 
-            var conflictTheirs = new LockDocument(
+            // NuGet ranges: a bare 2.0.0 is >= 2.0.0, which ours' >= 1.0.0 allows, so both sides hold with a at 2.0.0.
+            var raisedTheirs = new LockDocument(
                 "0.5.0", "com.example", "app", "1.0.0",
                 [new LockRequest("com.acme", "a", "2.0.0", null, "portal-modules")],
                 [new LockModule("com.acme", "a", "2.0.0", null, "registry", "portal-modules", sha, sha, null)],
                 [new LockEdge("com.example", "app", "com.acme", "a", "2.0.0")]);
             Lockfile.Write(oursPath, oursDoc);
+            Lockfile.Write(theirsPath, raisedTheirs);
+            (mergeCode, _) = Run(dir, "modules", "merge", basePath, oursPath, theirsPath);
+            Assert.Equal(0, mergeCode);
+            var raised = Lockfile.Read(oursPath);
+            Assert.Equal("2.0.0", Assert.Single(raised.Modules).Version);
+            Assert.Equal("[2.0.0, )", Assert.Single(raised.Requests).VersionRange);
+
+            // Exact versions that differ cannot both hold: a conflict, and ours stays as it was.
+            var exactOurs = oursDoc with { Requests = [new LockRequest("com.acme", "a", "[1.0.0]", null, "portal-modules")] };
+            var conflictTheirs = new LockDocument(
+                "0.5.0", "com.example", "app", "1.0.0",
+                [new LockRequest("com.acme", "a", "[2.0.0]", null, "portal-modules")],
+                [new LockModule("com.acme", "a", "2.0.0", null, "registry", "portal-modules", sha, sha, null)],
+                [new LockEdge("com.example", "app", "com.acme", "a", "2.0.0")]);
+            Lockfile.Write(oursPath, exactOurs);
             Lockfile.Write(theirsPath, conflictTheirs);
             var originalBytes = File.ReadAllBytes(oursPath);
 
             var (conflictCode, _) = Run(dir, "modules", "merge", basePath, oursPath, theirsPath);
             Assert.Equal(1, conflictCode);
+            Assert.Equal(originalBytes, File.ReadAllBytes(oursPath));
+
+            // The same module under two aliases is a conflict as well.
+            var aliasTheirs = oursDoc with { Requests = [new LockRequest("com.acme", "a", "1.0.0", "other", "portal-modules")] };
+            Lockfile.Write(oursPath, oursDoc);
+            Lockfile.Write(theirsPath, aliasTheirs);
+            originalBytes = File.ReadAllBytes(oursPath);
+            var (aliasCode, aliasOutput) = Run(dir, "modules", "merge", basePath, oursPath, theirsPath);
+            Assert.Equal(1, aliasCode);
+            Assert.Contains("differently", aliasOutput, StringComparison.Ordinal);
             Assert.Equal(originalBytes, File.ReadAllBytes(oursPath));
         }
         finally

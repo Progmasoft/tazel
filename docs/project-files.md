@@ -56,6 +56,10 @@ toolchains = Toolchains.Define("//toolchains:clang");
   `GPL-2.0-or-later WITH Classpath-exception-2.0`. A license of your own is `LicenseRef-<name>`. A misspelt identifier
   is refused with the closest ones of the list, a deprecated one with what replaces it (`GPL-2.0` becomes
   `GPL-2.0-only` or `GPL-2.0-or-later`), as `error[E0509]`.
+- The `Version` of a dependency (`Module.From`) is a NuGet version or range, read as NuGet reads it: `1.2.0` means
+  1.2.0 or later, `[1.2.0]` exactly 1.2.0, `[1.2.0, 2.0.0)` an interval, `1.*` the 1.x versions and `1.2.*` the 1.2.x
+  ones. The Z3 resolver chooses, among the versions every request allows, the highest of each module in `group:module`
+  order, after selecting as few modules as possible.
 - `TazelVersion` has `Exactly`, `AtLeast`, `GreaterThan`, `AtMost`, `LessThan` and `Between`, which includes both
   ends. A Tazel outside the range stops with the range and its own version.
 - A dependency is a `LocalModule`: Tazel checks its archive against the SHA-256 and unpacks it once below `.tazel/`.
