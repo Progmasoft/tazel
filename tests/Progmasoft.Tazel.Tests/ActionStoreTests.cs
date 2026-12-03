@@ -71,9 +71,8 @@ public sealed class ActionStoreTests
     public void AStoreThatIsNeverUsedWritesNothing()
     {
         using var module = new TemporaryModule();
-        using (ActionStore.Open(Path.Combine(module.Root, ".tazel")))
-        {
-        }
+        var store = ActionStore.Open(Path.Combine(module.Root, ".tazel"));
+        store.Dispose();
 
         Assert.False(Directory.Exists(Path.Combine(module.Root, ".tazel")));
     }

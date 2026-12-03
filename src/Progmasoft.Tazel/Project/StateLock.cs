@@ -62,7 +62,9 @@ public sealed class StateLock : IDisposable
                     $"pid {Environment.ProcessId}, tazel {command}, since {DateTimeOffset.UtcNow:yyyy-MM-dd HH:mm:ss} UTC\n"));
                 return new StateLock(held, info);
             }
-            catch (IOException) when (!cancel.IsCancellationRequested)
+            // Held elsewhere. A cancellation that came meanwhile is thrown at the top of the next turn, never as this
+            // IOException.
+            catch (IOException)
             {
                 if (!told)
                 {
