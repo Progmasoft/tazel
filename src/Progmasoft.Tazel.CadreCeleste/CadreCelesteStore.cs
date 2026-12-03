@@ -57,6 +57,7 @@ public static class CadreCelesteStore
         var (revision, green, red, pruned) = ReadMeta(conn);
         var edgesByNode = ReadEdges(conn);
         var nodes = ReadNodes(conn, edgesByNode);
+        SqliteConnection.ClearPool(conn);
         return new GraphSnapshot(revision, green, red, pruned, nodes);
     }
 
