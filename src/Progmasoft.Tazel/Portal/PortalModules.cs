@@ -18,25 +18,30 @@ using Progmasoft.Tazel.Project;
 
 namespace Progmasoft.Tazel.Portal;
 
-/// <summary>A dependency of a version in an index.</summary>
-internal sealed record IndexDependency(
+/// <summary>
+/// A dependency of a version in a manifest: always required, since there are no test dependencies (Resolution.md §7).
+/// Its <c>version</c> is a NuGet version or range.
+/// </summary>
+internal sealed record ManifestDependency(
     [property: JsonPropertyName("group")] string Group,
     [property: JsonPropertyName("module")] string Module,
-    [property: JsonPropertyName("version")] string Version,
-    [property: JsonPropertyName("test")] bool Test);
+    [property: JsonPropertyName("version")] string Version);
 
-/// <summary>One version in an index.</summary>
-internal sealed record IndexVersion(
+/// <summary>One version in a manifest.</summary>
+internal sealed record ManifestVersion(
     [property: JsonPropertyName("version")] string Version,
     [property: JsonPropertyName("pushed")] DateTimeOffset Pushed,
     [property: JsonPropertyName("yanked")] bool Yanked,
-    [property: JsonPropertyName("dependencies")] IReadOnlyList<IndexDependency> Dependencies);
+    [property: JsonPropertyName("dependencies")] IReadOnlyList<ManifestDependency> Dependencies);
 
-/// <summary><c>modules.tazel.net/$group/$module/index.json</c>: every version of one module.</summary>
-internal sealed record ModuleIndex(
+/// <summary>
+/// <c>modules.tazel.net/$group/$module/$group.$module-manifest.json</c>: every version of one module, the document
+/// resolution reads (Resolution.md §6); the global <c>index.json</c> is for search only.
+/// </summary>
+internal sealed record ModuleManifest(
     [property: JsonPropertyName("group")] string Group,
     [property: JsonPropertyName("module")] string Module,
-    [property: JsonPropertyName("versions")] IReadOnlyList<IndexVersion> Versions);
+    [property: JsonPropertyName("versions")] IReadOnlyList<ManifestVersion> Versions);
 
 /// <summary>One module of <c>modules.tazel.net/index.json</c>, the list that search reads.</summary>
 internal sealed record CatalogEntry(
@@ -110,9 +115,10 @@ internal sealed class PortalModulesClient : IDisposable
     /// A client of the portal at <paramref name="address"/>; with <paramref name="vendor"/>, an index found there is read
     /// from there instead.
     /// </summary>
-    public PortalModulesClient(Uri? address = null, HttpMessageHandler? handler = null, string? vendor = null)
+    public PortalModulesClient(Uri? address = null, HttpMessageHandler? handler = null, string? vendor = null, bool offline = false)
     {
         _vendor = vendor;
+        Offline = offline;
         Address = address ?? new Uri(Environment.GetEnvironmentVariable("TAZEL_PORTAL_MODULES_URL") is { Length: > 0 } set
             ? set.TrimEnd('/')
             : DefaultAddress);
@@ -128,6 +134,9 @@ internal sealed class PortalModulesClient : IDisposable
 
     public Uri Address { get; }
 
+    /// <summary>Whether no request may leave the machine (<c>--offline</c>): only vendor/ is read.</summary>
+    public bool Offline { get; }
+
     /// <summary>The address as text without a closing slash, for the paths below it.</summary>
     private string Base => Address.ToString().TrimEnd('/');
 
@@ -136,24 +145,53 @@ internal sealed class PortalModulesClient : IDisposable
         await GetJsonAsync<Catalog>("index.json", cancel).ConfigureAwait(false)
             ?? throw new ProjectException($"{Base}/index.json is empty");
 
-    /// <summary>The index of <paramref name="group"/>:<paramref name="module"/>, or null when there is no such module.</summary>
-    public async Task<ModuleIndex?> IndexAsync(string group, string module, CancellationToken cancel)
+    /// <summary>The path of a module's manifest below the portal, and below vendor/.</summary>
+    public static string ManifestPath(string group, string module) => $"{group}/{module}/{group}.{module}-manifest.json";
+
+    /// <summary>
+    /// The manifest of <paramref name="group"/>:<paramref name="module"/> and the SHA-256 of its text, or null when there
+    /// is no such module.
+    /// </summary>
+    public async Task<(ModuleManifest Manifest, string Sha256)?> ManifestAsync(string group, string module, CancellationToken cancel)
     {
-        var text = await IndexTextAsync(group, module, cancel).ConfigureAwait(false);
-        return text is null ? null : Parse<ModuleIndex>(text, $"{group}/{module}/index.json");
+        var text = await ManifestTextAsync(group, module, cancel).ConfigureAwait(false);
+        if (text is null)
+        {
+            return null;
+        }
+
+        var sha256 = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text)));
+        return (Parse<ModuleManifest>(text, ManifestPath(group, module)), sha256);
     }
 
-    /// <summary>The text of an index: from vendor/ when it is there, else from the portal; null for no such module.</summary>
-    public async Task<string?> IndexTextAsync(string group, string module, CancellationToken cancel)
+    /// <summary>The text of a manifest: from vendor/ when it is there, else from the portal; null for no such module.</summary>
+    public async Task<string?> ManifestTextAsync(string group, string module, CancellationToken cancel)
     {
         PortalNames.Check(group, module, "Tazel Portal Modules");
-        var path = $"{group}/{module}/index.json";
-        if (_vendor is not null && File.Exists(Path.Combine(_vendor, group, module, "index.json")))
+        var path = ManifestPath(group, module);
+        if (_vendor is not null && File.Exists(Path.Combine(_vendor, path)))
         {
-            return await File.ReadAllTextAsync(Path.Combine(_vendor, group, module, "index.json"), cancel).ConfigureAwait(false);
+            return await File.ReadAllTextAsync(Path.Combine(_vendor, path), cancel).ConfigureAwait(false);
         }
 
         return await GetTextAsync(path, cancel).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The SHA-256 of a version's archive, as its <c>.sha256sums</c> says: beside the archive in vendor/ when it is there,
+    /// else on the portal.
+    /// </summary>
+    public async Task<string> ArchiveSha256Async(string group, string module, string version, CancellationToken cancel)
+    {
+        PortalNames.Check(group, module, "Tazel Portal Modules");
+        PortalNames.CheckVersion(version, $"{group}:{module}");
+        var name = $"{ModuleArchive.BaseName(group, module, version)}{ModuleArchive.Extension}";
+        var path = $"{group}/{module}/{version}/{name}.sha256sums";
+        var vendored = _vendor is null ? null : Path.Combine(_vendor, name + ".sha256sums");
+        var sums = vendored is not null && File.Exists(vendored)
+            ? await File.ReadAllTextAsync(vendored, cancel).ConfigureAwait(false)
+            : await GetTextAsync(path, cancel).ConfigureAwait(false) ?? throw new ProjectException($"{Base}/{path} is not there");
+        return Sha256Sums.SumFor(sums, name, path) ?? throw new ProjectException($"{path} does not name {name}");
     }
 
     /// <summary>
@@ -202,7 +240,7 @@ internal sealed class PortalModulesClient : IDisposable
     }
 
     /// <summary>The highest version of <paramref name="index"/> by SemVer that is not yanked; a release before any pre-release.</summary>
-    public static IndexVersion? Highest(ModuleIndex index)
+    public static ManifestVersion? Highest(ModuleManifest index)
     {
         ArgumentNullException.ThrowIfNull(index);
         var usable = index.Versions.Where(v => !v.Yanked && NuGetVersion.TryParseStrict(v.Version, out _))
@@ -236,6 +274,11 @@ internal sealed class PortalModulesClient : IDisposable
 
     private async Task<string?> GetTextAsync(string path, CancellationToken cancel)
     {
+        if (Offline)
+        {
+            throw new ProjectException($"{Base}/{path} is needed and this command is offline; vendor it, or drop --offline");
+        }
+
         try
         {
             using var response = await _http.GetAsync(new Uri($"{Base}/{path}"), cancel).ConfigureAwait(false);

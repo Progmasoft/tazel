@@ -22,7 +22,7 @@
 | `tazel dump [--cadre-celeste=...] [-o text\|json]` | inspects the running .NET daemon and Cadre Celeste state without starting a daemon |
 | `tazel ide compdb [labels] [-o <file>]` | writes a deterministic `compile_commands.json` for C/C++/ObjC targets (default `//...`) |
 | `tazel fetch` | downloads and checks the modules and plugins the module depends on, without building |
-| `tazel vendor` | copies the modules of Tazel Portal Modules and their indexes into `vendor/` |
+| `tazel vendor` | copies the modules of Tazel Portal Modules and their manifests into `vendor/` |
 | `tazel clean [--expunge] [--dry-run]` | removes the outputs, the test logs, zig's cache and the compiled project files; `--expunge` moves all of `.tazel` to the Trash (see `tazel trash`); `--dry-run` lists what would be removed or moved, and changes nothing |
 | `tazel trash list\|size\|restore <fingerprint>\|empty [--older-than <days>] [--dry-run]` | the caches `clean --expunge` moved to `$TAZEL_HOME/Projects/<key>/Trash/`: lists them (newest first), sums their size, moves one back to its module's `.tazel/` (refused while one exists; a fingerprint is given by at least 8 digits), or removes them, all or those older than `--older-than` days |
 | `tazel cache keygen [--algorithm ed25519\|rsa-4096\|ml-dsa]` | prints a key pair for signing the results of a remote cache ([Remote cache](remote-cache.md)) |
@@ -453,10 +453,16 @@ llvm-profdata and llvm-cov are taken beside clang, else from PATH. Zig tests run
 ## Tazel Portal Modules
 
 A dependency `Module.From(new() { Group, Name, Version, Alias })` comes from Tazel Portal Modules, at
-`https://modules.tazel.net` or the address in `TAZEL_PORTAL_MODULES_URL`. Each module is taken at the highest version
-that anything asks for, from the indexes `$group/$module/index.json`; a yanked version takes part in no resolution.
-Each archive is checked against its `.sha256sums` and unpacked once below `.tazel/external`. `tazel vendor` copies
-the archives and the indexes into `vendor/`, and a build reads `vendor/` first, so a module with it builds offline.
+`https://modules.tazel.net` or the address in `TAZEL_PORTAL_MODULES_URL`. Its `Version` is a NuGet version or range
+([Project files](project-files.md)). The Z3 resolver is the only one: it reads the manifest of every module the
+requests reach, `$group/$module/$group.$module-manifest.json`, and chooses as few modules as possible, then the highest
+version of each in `group:module` order, among the versions every request and every chosen version's dependencies
+allow; a yanked version takes part only when `LOCK.sqlite3` already holds it. A build uses `LOCK.sqlite3` as it is
+while it matches `MODULE.csx`, reading no manifest; otherwise it resolves and writes it, with the SHA-256 of each
+manifest and archive. `--locked` and `--frozen` refuse a lock that does not match instead, `tazel modules resolve`
+writes it the same way, and `tazel update` resolves again to the newest versions the requests allow. Each archive is
+checked against its `.sha256sums` and unpacked once below `.tazel/external`. `tazel vendor` copies the archives and
+the manifests into `vendor/`, and resolution and fetching read `vendor/` first, so a module with it builds offline.
 
 ## tazel_envs.txt
 

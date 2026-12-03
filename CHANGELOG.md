@@ -30,6 +30,12 @@
   floating `1.*` / `1.2.*` keep to their major or minor version. `tazel modules merge` combines both sides' requests of
   one module into the intersection of their ranges (a conflict only when it is empty, or aliases or registries differ)
   instead of failing on the second request.
+- Builds resolve modules of Tazel Portal Modules with Z3 only (USER: no MVS). The resolver reads each module's manifest,
+  `$group/$module/$group.$module-manifest.json` (no longer `index.json`), so `tazel modules resolve` and `tazel update`
+  see the registry's versions instead of only the lock's. A build keeps `LOCK.sqlite3` while it matches `MODULE.csx` and
+  otherwise resolves and writes it, with manifest and archive SHA-256s; `tazel update` moves to the newest allowed
+  versions. Local modules carry their own Portal requests into the resolution. Manifest dependencies have no `test`
+  field. `tazel vendor` stores manifests.
 
 ## 0.5.0 - 2026-12-03
 

@@ -292,11 +292,11 @@ internal sealed partial class Commands
         var vendor = Path.Combine(main.Root, PortalDependencies.VendorDirectory);
         foreach (var module in modules)
         {
-            // The index too, so that a build with vendor/ resolves without the network.
-            var index = await client.IndexTextAsync(module.Group, module.Module, cancel).ConfigureAwait(false);
-            Directory.CreateDirectory(Path.Combine(vendor, module.Group, module.Module));
-            await File.WriteAllTextAsync(Path.Combine(vendor, module.Group, module.Module, "index.json"), index, cancel)
-                .ConfigureAwait(false);
+            // The manifest too, so that a build with vendor/ resolves without the network.
+            var manifest = await client.ManifestTextAsync(module.Group, module.Module, cancel).ConfigureAwait(false);
+            var manifestPath = Path.Combine(vendor, PortalModulesClient.ManifestPath(module.Group, module.Module));
+            Directory.CreateDirectory(Path.GetDirectoryName(manifestPath)!);
+            await File.WriteAllTextAsync(manifestPath, manifest, cancel).ConfigureAwait(false);
             var name = module.BaseName + ModuleArchive.Extension;
             if (File.Exists(Path.Combine(vendor, name)))
             {

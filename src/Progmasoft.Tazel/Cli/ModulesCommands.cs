@@ -50,7 +50,7 @@ internal sealed class ModulesCommands(Reporter reporter, string workingDirectory
             return 1;
         }
 
-        var code = await ResolveAsync(locked: false, frozen: false, offline: command.Offline).ConfigureAwait(false);
+        var code = await ResolveAsync(locked: false, frozen: false, offline: command.Offline, refresh: true).ConfigureAwait(false);
         if (code == 0)
         {
             reporter.Success("project dependencies updated and LOCK.sqlite3 refreshed");
@@ -73,44 +73,28 @@ internal sealed class ModulesCommands(Reporter reporter, string workingDirectory
         }
 
         var doc = Lockfile.Read(lockPath);
-        var requests = ExtractRequests(main);
+        var requests = ModuleResolution.Requests(main);
         return Lockfile.Verify(doc, requests);
     }
 
-    private async Task<int> ResolveAsync(bool locked, bool frozen, bool offline)
+    private async Task<int> ResolveAsync(bool locked, bool frozen, bool offline, bool refresh = false)
     {
         if (locked || frozen)
         {
             return await VerifyAsync().ConfigureAwait(false);
         }
 
-        var main = await Workspace.LoadMainModuleAsync(workingDirectory, tazelVersion).ConfigureAwait(false);
-        var lockPath = Path.Combine(main.Root, Lockfile.FileName);
-        var existing = File.Exists(lockPath) ? Lockfile.Read(lockPath) : null;
-        var requests = ExtractRequests(main);
-        var catalog = BuildCatalog(main, existing, offline);
-        var lockedKeys = existing is null
-            ? new HashSet<string>(StringComparer.Ordinal)
-            : existing.Modules.Select(m => $"{m.Key}@{m.Version}").ToHashSet(StringComparer.Ordinal);
-
+        var root = ModuleFiles.FindRoot(workingDirectory);
+        using var client = new Portal.PortalModulesClient(
+            vendor: Path.Combine(root, PortalDependencies.VendorDirectory), offline: offline);
         try
         {
-            var def = main.Globals.module!.Definition;
-            var resolved = Z3ModuleResolver.Resolve(
-                tazelVersion.ToString(3),
-                def.Group,
-                def.Name,
-                def.Version,
-                requests,
-                catalog,
-                lockedKeys,
-                Z3ModuleResolver.DefaultResourceLimit,
-                Z3ModuleResolver.DefaultTimeoutMilliseconds);
-            Lockfile.Write(lockPath, resolved);
+            var resolved = await Workspace.ResolveLockAsync(workingDirectory, tazelVersion, client, refresh, CancellationToken.None)
+                .ConfigureAwait(false);
             reporter.Success($"wrote {Lockfile.FileName} ({resolved.Modules.Count} module{(resolved.Modules.Count == 1 ? "" : "s")})");
             return 0;
         }
-        catch (ResolutionException error)
+        catch (ProjectException error)
         {
             reporter.Error(ErrorCodes.Project, error.Message);
             return 1;
@@ -128,7 +112,7 @@ internal sealed class ModulesCommands(Reporter reporter, string workingDirectory
         }
 
         var doc = Lockfile.Read(lockPath);
-        var requests = ExtractRequests(main);
+        var requests = ModuleResolution.Requests(main);
         var errors = Lockfile.Verify(doc, requests);
         if (errors.Count == 0)
         {
@@ -356,39 +340,6 @@ internal sealed class ModulesCommands(Reporter reporter, string workingDirectory
         }
     }
 
-    private static List<LockRequest> ExtractRequests(LoadedModule main)
-    {
-        var items = main.Globals.dependencies?.Items ?? [];
-        var list = new List<LockRequest>();
-        foreach (var dep in items)
-        {
-            if (dep.Portal is { } p)
-            {
-                list.Add(new LockRequest(p.Group, p.Name, p.Version, p.Alias, p.Registry));
-            }
-            else if (dep.Local is { } l)
-            {
-                list.Add(new LockRequest("local", l.Name, "0.0.0", l.Name, null));
-            }
-        }
-
-        return list;
-    }
-
-    private static Dictionary<string, IReadOnlyList<CandidateModuleVersion>> BuildCatalog(
-        LoadedModule main, LockDocument? existing, bool offline)
-    {
-        var map = new Dictionary<string, List<CandidateModuleVersion>>(StringComparer.Ordinal);
-        if (existing is not null)
-        {
-            AddExistingLockedCandidates(existing, map);
-        }
-
-        AddLocalModuleCandidates(main, map);
-        _ = offline;
-        return map.ToDictionary(kv => kv.Key, kv => (IReadOnlyList<CandidateModuleVersion>)kv.Value, StringComparer.Ordinal);
-    }
-
     internal static void AddExistingLockedCandidates(LockDocument existing, Dictionary<string, List<CandidateModuleVersion>> map)
     {
         var edgesByFrom = existing.Edges
@@ -406,23 +357,6 @@ internal sealed class ModulesCommands(Reporter reporter, string workingDirectory
             AddCandidate(map, new CandidateModuleVersion(
                 mod.Group, mod.Module, parsed, false, deps, mod.SourceKind, mod.Registry,
                 mod.ArchiveSha256, mod.ManifestSha256, mod.LocalPath));
-        }
-    }
-
-    private static void AddLocalModuleCandidates(LoadedModule main, Dictionary<string, List<CandidateModuleVersion>> map)
-    {
-        var items = main.Globals.dependencies?.Items ?? [];
-        foreach (var dep in items)
-        {
-            if (dep.Local is not { } l)
-            {
-                continue;
-            }
-
-            var archivePath = Path.GetFullPath(l.Include, main.Root);
-            var sha = File.Exists(archivePath) ? ComputeSha256(archivePath) : (l.Sha256 ?? new string('0', 64));
-            AddCandidate(map, new CandidateModuleVersion(
-                "local", l.Name, new NuGetVersion(0, 0, 0), false, [], "local", null, sha, sha, l.Include));
         }
     }
 
