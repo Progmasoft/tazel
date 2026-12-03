@@ -112,6 +112,7 @@ public sealed class ActionCacheTests
     {
         using var module = new TemporaryModule();
         module.Write("in.txt", "one").Write("out.txt", "made");
+        using var store = ActionStore.Open(Path.Combine(module.Root, ".tazel"));
         var action = new BuildAction
         {
             Description = "copy",
@@ -120,16 +121,16 @@ public sealed class ActionCacheTests
             Inputs = ["in.txt"],
             Outputs = ["out.txt"],
         };
-        var cache = new ActionCache(new Digests());
+        var cache = new ActionCache(new Digests(), store);
         Assert.False(cache.IsCurrent(action));
         cache.Record(action);
         Assert.True(cache.IsCurrent(action));
 
         // Touching a file changes nothing; changing what it holds does.
         File.SetLastWriteTimeUtc(Path.Combine(module.Root, "in.txt"), DateTime.UtcNow.AddMinutes(-5));
-        Assert.True(new ActionCache(new Digests()).IsCurrent(action));
+        Assert.True(new ActionCache(new Digests(), store).IsCurrent(action));
         module.Write("in.txt", "two");
-        Assert.False(new ActionCache(new Digests()).IsCurrent(action));
+        Assert.False(new ActionCache(new Digests(), store).IsCurrent(action));
 
         var other = new BuildAction
         {
@@ -176,6 +177,7 @@ public sealed class ActionCacheTests
     {
         using var module = new TemporaryModule();
         module.Write("in.txt", "one");
+        using var store = ActionStore.Open(Path.Combine(module.Root, ".tazel"));
         var action = new BuildAction
         {
             Description = "copy",
@@ -187,7 +189,7 @@ public sealed class ActionCacheTests
         var digests = new Digests();
         module.Write("out.txt", "old");
         var old = digests.Of(Path.Combine(module.Root, "out.txt"));
-        new ActionCache(digests).Forget(action);
+        new ActionCache(digests, store).Forget(action);
         module.Write("out.txt", "new");
         Assert.NotEqual(old, digests.Of(Path.Combine(module.Root, "out.txt")));
     }

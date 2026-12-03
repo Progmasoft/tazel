@@ -22,6 +22,13 @@ public sealed class CachePolicyTests
         CC.Test("math_test", new() { Sources = ["math_test.c"], Depends = ["//:math"] });
         """;
 
+    /// <summary>The action records of <paramref name="module"/>, as text to compare.</summary>
+    private static List<string> Records(TemporaryModule module)
+    {
+        using var store = ActionStore.Open(Path.Combine(module.Root, ".tazel"));
+        return [.. store.All().Select(record => $"{record.Id} {record.Key} {string.Join(' ', record.Files)}")];
+    }
+
     private static TemporaryModule Sample() => new TemporaryModule()
         .Write("MODULE.csx", TemporaryModule.ModuleFile)
         .Write("BUILD.csx", Build)
@@ -73,14 +80,14 @@ public sealed class CachePolicyTests
         Assert.SkipWhen(Host.Which("cc") is null && Host.Which("gcc") is null && Host.Which("clang") is null, "no C compiler");
         using var module = Sample();
         await Ok(module, "build", "//:app");
-        var records = Directory.EnumerateFiles(Path.Combine(module.Root, ".tazel"), "*.action", SearchOption.AllDirectories)
-            .ToDictionary(file => file, File.ReadAllText);
+        var records = Records(module);
+        Assert.NotEmpty(records);
         var forced = await Ok(module, "build", "//:app", "--no-cache");
         Assert.Equal(2, Count(forced, "Compiling"));
         Assert.Equal(1, Count(forced, "Archiving"));
         Assert.Equal(1, Count(forced, "Linking"));
         // Nothing was written to the cache and nothing erased: the records are those of the first build.
-        Assert.All(records, entry => Assert.Equal(entry.Value, File.ReadAllText(entry.Key)));
+        Assert.Equal(records, Records(module));
         var after = await Ok(module, "build", "//:app");
         Assert.Equal(0, Count(after, "Compiling") + Count(after, "Linking") + Count(after, "Archiving"));
     }
@@ -142,7 +149,9 @@ public sealed class CachePolicyTests
     public void ForcesWhatTheTableSays(string policy, string kind, bool forced)
     {
         using var reporter = new Reporter(MessageFormat.Jsonl, new StringWriter(), When.Never, true, When.Never);
-        var executor = new Executor(1, false, new ActionCache(new Digests()), reporter, null, Enum.Parse<CachePolicy>(policy));
+        // Forced only asks the policy and the kind: the store is never opened.
+        using var store = ActionStore.Open(Path.Combine(Path.GetTempPath(), "tazel-never-opened"));
+        var executor = new Executor(1, false, new ActionCache(new Digests(), store), reporter, null, Enum.Parse<CachePolicy>(policy));
         var action = new BuildAction { Kind = Enum.Parse<ActionKind>(kind), Description = "x", Command = ["true"], Directory = ".", Inputs = [], Outputs = ["x"] };
         Assert.Equal(forced, executor.Forced(action));
     }
@@ -153,6 +162,7 @@ public sealed class CachePolicyTests
         Assert.SkipWhen(OperatingSystem.IsWindows(), "the command is sh");
         using var module = new TemporaryModule();
         var scratch = Path.Combine(module.Root, "forced");
+        using var store = ActionStore.Open(Path.Combine(module.Root, ".tazel"));
         string? seen = null;
         var action = new BuildAction
         {
@@ -170,7 +180,7 @@ public sealed class CachePolicyTests
             Outputs = ["out.o"],
         };
         using var reporter = new Reporter(MessageFormat.Jsonl, new StringWriter(), When.Never, true, When.Never);
-        var executor = new Executor(1, false, new ActionCache(new Digests()), reporter, null, CachePolicy.Recompile, scratch);
+        var executor = new Executor(1, false, new ActionCache(new Digests(), store), reporter, null, CachePolicy.Recompile, scratch);
         Assert.True(await executor.RunAsync([action], TestContext.Current.CancellationToken));
         Assert.NotNull(seen);
         Assert.StartsWith(scratch, seen, StringComparison.Ordinal);

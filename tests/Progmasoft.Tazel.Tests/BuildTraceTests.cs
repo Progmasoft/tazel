@@ -37,12 +37,13 @@ public sealed class BuildTraceTests
         Assert.SkipWhen(OperatingSystem.IsWindows(), "the commands are sh");
         using var module = new TemporaryModule();
         // slow and quick run side by side; last waits for both, so the path is slow -> last.
+        using var store = ActionStore.Open(Path.Combine(module.Root, ".tazel"));
         var slow = Sleep(module.Root, "slow", "0.4");
         var quick = Sleep(module.Root, "quick", "0.05");
         var last = Sleep(module.Root, "last", "0.05", slow, quick);
         var timeline = new BuildTimeline();
         using var reporter = new Reporter(MessageFormat.Jsonl, new StringWriter(), When.Never, true, When.Never);
-        var executor = new Executor(2, false, new ActionCache(new Digests()), reporter, null, CachePolicy.Normal, null, null, timeline);
+        var executor = new Executor(2, false, new ActionCache(new Digests(), store), reporter, null, CachePolicy.Normal, null, null, timeline);
         Assert.True(await executor.RunAsync([last], TestContext.Current.CancellationToken));
 
         var spans = timeline.Spans();
@@ -64,10 +65,11 @@ public sealed class BuildTraceTests
         Assert.SkipWhen(OperatingSystem.IsWindows(), "the commands are sh");
         using var module = new TemporaryModule();
         // first -> middle -> last; once built, middle alone is kept current while first and last rerun.
+        using var store = ActionStore.Open(Path.Combine(module.Root, ".tazel"));
         BuildAction First() => Sleep(module.Root, "first", "0");
         var timeline = new BuildTimeline();
         using var reporter = new Reporter(MessageFormat.Jsonl, new StringWriter(), When.Never, true, When.Never);
-        var cache = new ActionCache(new Digests());
+        var cache = new ActionCache(new Digests(), store);
         var first = First();
         var middle = Sleep(module.Root, "middle", "0", first);
         var last = Sleep(module.Root, "last", "0", middle);
@@ -75,7 +77,7 @@ public sealed class BuildTraceTests
 
         File.Delete(Path.Combine(module.Root, "first.out"));
         File.Delete(Path.Combine(module.Root, "last.out"));
-        var executor = new Executor(1, false, new ActionCache(new Digests()), reporter, null, CachePolicy.Normal, null, null, timeline);
+        var executor = new Executor(1, false, new ActionCache(new Digests(), store), reporter, null, CachePolicy.Normal, null, null, timeline);
         Assert.True(await executor.RunAsync([last], TestContext.Current.CancellationToken));
 
         var spans = timeline.Spans();

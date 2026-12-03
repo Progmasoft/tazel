@@ -104,12 +104,17 @@ The platform comes from `--platform`, else from `tazel_options.txt`, else it is 
 
 ## Checking the caches
 
-`tazel cache validate` sorts the action records of `.tazel` into valid, stale and broken. A stale record names an
-input that changed: that is how builds find what to run, not a fault. A broken one cannot be read, or the output it is
-kept beside is gone or changed while every input is as recorded, which means something touched the file behind
-Tazel's back. A test result without its log and a compiled project file whose metadata does not read are broken too;
-each is an `error[E0508]`, and the command exits 1. `tazel cache repair` removes what is broken and the files writes
-left half done, and the next build redoes them; it keeps stale records and outputs. It takes the module's state lock,
+`tazel cache validate` sorts the action records of `.tazel/state.sqlite3` into valid, stale and broken. A stale record
+names an input that changed: that is how builds find what to run, not a fault. A broken one does not name its own
+output, or that output is gone or changed while every input is as recorded, which means something touched the file
+behind Tazel's back. The whole index is broken when it does not open as SQLite or has a schema this Tazel does not
+read. A test result without its log and a compiled project file whose metadata does not read are broken too; each is
+an `error[E0508]`, and the command exits 1. `tazel cache repair` removes what is broken, the files writes left half
+done and the `*.action` files of Tazel 0.5.0 and earlier, and the next build redoes them; it keeps stale records and
+outputs.
+
+A build that finds an index of another schema, or a file that is not a database, replaces it with an empty one and says
+so: every action runs once, and nothing else in `.tazel` is touched. `--no-cache` neither reads nor writes the index. It takes the module's state lock,
 so it waits for a build that is running.
 
 ### The state lock

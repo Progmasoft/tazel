@@ -119,7 +119,8 @@ internal sealed partial class Commands
         }
 
         var digests = new Digests();
-        var local = new ActionCache(digests);
+        using var store = ActionStore.Open(planner.Layout.Full(ModuleFiles.StateDirectory));
+        var local = new ActionCache(digests, store);
         var remote = RemoteActionsOf(cache, settings, digests);
         var stored = 0;
         foreach (var action in actions.Where(local.IsCurrent))
