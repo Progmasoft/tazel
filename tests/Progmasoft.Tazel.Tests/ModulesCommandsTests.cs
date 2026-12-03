@@ -209,6 +209,16 @@ public sealed class ModulesCommandsTests
             var (conflictCode, _) = Run(dir, "modules", "merge", basePath, oursPath, theirsPath);
             Assert.Equal(1, conflictCode);
             Assert.Equal(originalBytes, File.ReadAllBytes(oursPath));
+
+            // The same module under two aliases is a conflict as well.
+            var aliasTheirs = oursDoc with { Requests = [new LockRequest("com.acme", "a", "1.0.0", "other", "portal-modules")] };
+            Lockfile.Write(oursPath, oursDoc);
+            Lockfile.Write(theirsPath, aliasTheirs);
+            originalBytes = File.ReadAllBytes(oursPath);
+            var (aliasCode, aliasOutput) = Run(dir, "modules", "merge", basePath, oursPath, theirsPath);
+            Assert.Equal(1, aliasCode);
+            Assert.Contains("differently", aliasOutput, StringComparison.Ordinal);
+            Assert.Equal(originalBytes, File.ReadAllBytes(oursPath));
         }
         finally
         {
