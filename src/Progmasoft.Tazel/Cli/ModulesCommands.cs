@@ -85,11 +85,10 @@ internal sealed class ModulesCommands(Reporter reporter, string workingDirectory
         }
 
         var root = ModuleFiles.FindRoot(workingDirectory);
-        using var client = new Portal.PortalModulesClient(
-            vendor: Path.Combine(root, PortalDependencies.VendorDirectory), offline: offline);
+        using var registries = Portal.Registries.For(root, Path.Combine(root, PortalDependencies.VendorDirectory), offline);
         try
         {
-            var resolved = await Workspace.ResolveLockAsync(workingDirectory, tazelVersion, client, refresh, CancellationToken.None)
+            var resolved = await Workspace.ResolveLockAsync(workingDirectory, tazelVersion, registries, refresh, CancellationToken.None)
                 .ConfigureAwait(false);
             reporter.Success($"wrote {Lockfile.FileName} ({resolved.Modules.Count} module{(resolved.Modules.Count == 1 ? "" : "s")})");
             return 0;

@@ -52,7 +52,7 @@ internal static class ModuleResolution
 
     /// <summary>
     /// Resolves <paramref name="requests"/> of the root module: the manifests of every module they reach are read
-    /// (from vendor/ first, through <paramref name="client"/>), each version a candidate with its dependencies as
+    /// (from vendor/ first, then from the registries in priority order: <see cref="Registries"/>), each version a candidate with its dependencies as
     /// implications; the versions of <paramref name="existing"/> stay candidates, yanked or not; local modules carry the
     /// requests of their own <c>MODULE.csx</c> (<paramref name="locals"/>). Z3 chooses, and the archive SHA-256 of each
     /// chosen registry version is read from its <c>.sha256sums</c>.
@@ -62,14 +62,14 @@ internal static class ModuleResolution
         IReadOnlyList<LockRequest> requests,
         IReadOnlyDictionary<string, IReadOnlyList<LockRequest>> locals,
         LockDocument? existing,
-        PortalModulesClient client,
+        Registries registries,
         Version tazelVersion,
         CancellationToken cancel)
     {
         ArgumentNullException.ThrowIfNull(root);
         ArgumentNullException.ThrowIfNull(requests);
         ArgumentNullException.ThrowIfNull(locals);
-        ArgumentNullException.ThrowIfNull(client);
+        ArgumentNullException.ThrowIfNull(registries);
         CheckAliases(requests);
         var catalog = new Dictionary<string, Dictionary<NuGetVersion, CandidateModuleVersion>>(StringComparer.Ordinal);
         if (existing is not null)
@@ -86,7 +86,7 @@ internal static class ModuleResolution
         }
 
         AddLocals(root, locals, catalog);
-        await AddManifestsAsync(requests.Concat(locals.Values.SelectMany(list => list)), client, catalog, cancel).ConfigureAwait(false);
+        await AddManifestsAsync(requests.Concat(locals.Values.SelectMany(list => list)), registries, catalog, cancel).ConfigureAwait(false);
 
         var definition = root.Globals.module!.Definition;
         var lockedKeys = existing?.Modules.Select(m => $"{m.Key}@{m.Version}").ToHashSet(StringComparer.Ordinal)
@@ -107,8 +107,9 @@ internal static class ModuleResolution
         var modules = new List<LockModule>(document.Modules.Count);
         foreach (var module in document.Modules)
         {
+            var from = registries.Find(module.Registry) ?? registries.Clients[0];
             modules.Add(module.SourceKind == "registry" && module.ArchiveSha256 == Unread
-                ? module with { ArchiveSha256 = await client.ArchiveSha256Async(module.Group, module.Module, module.Version, cancel).ConfigureAwait(false) }
+                ? module with { ArchiveSha256 = await from.ArchiveSha256Async(module.Group, module.Module, module.Version, cancel).ConfigureAwait(false) }
                 : module);
         }
 
@@ -123,7 +124,7 @@ internal static class ModuleResolution
     {
         ArgumentNullException.ThrowIfNull(document);
         var resolved = document.Modules.Where(m => m.SourceKind == "registry")
-            .Select(m => new ResolvedModule(m.Alias ?? m.Module, m.Group, m.Module, NuGetVersion.Parse(m.Version)))
+            .Select(m => new ResolvedModule(m.Alias ?? m.Module, m.Group, m.Module, NuGetVersion.Parse(m.Version)) { Registry = m.Registry })
             .OrderBy(m => m.Key, StringComparer.Ordinal).ToList();
         var clash = resolved.GroupBy(m => m.Repository, StringComparer.Ordinal).FirstOrDefault(group => group.Count() > 1);
         return clash is null
@@ -140,6 +141,13 @@ internal static class ModuleResolution
             if (names.Count > 1)
             {
                 throw new ProjectException($"{group.Key} is named twice, as @{names[0]} and @{names[1]}");
+            }
+
+            // Only the root pins registries (manifests carry none), so two pins of one module cannot both hold.
+            var pins = group.Select(r => r.Registry).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            if (pins.Count > 1)
+            {
+                throw new ProjectException($"{group.Key} is pinned to two registries, {pins[0]} and {pins[1]}; keep one Registry");
             }
         }
     }
@@ -163,13 +171,19 @@ internal static class ModuleResolution
 
     // Breadth first from the requests: every version of every module reached, with its dependencies.
     private static async Task AddManifestsAsync(
-        IEnumerable<LockRequest> requests, PortalModulesClient client,
+        IEnumerable<LockRequest> requests, Registries registries,
         Dictionary<string, Dictionary<NuGetVersion, CandidateModuleVersion>> catalog, CancellationToken cancel)
     {
         var pending = new Queue<(string Group, string Module, string Why)>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
+        var pinned = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var request in requests.Where(r => r.Group != LocalGroup))
         {
+            if (request.Registry is { } registry)
+            {
+                pinned[request.Key] = registry;
+            }
+
             if (seen.Add(request.Key))
             {
                 pending.Enqueue((request.Group, request.Module, "MODULE.csx"));
@@ -179,8 +193,11 @@ internal static class ModuleResolution
         while (pending.TryDequeue(out var next))
         {
             var key = $"{next.Group}:{next.Module}";
-            var read = await client.ManifestAsync(next.Group, next.Module, cancel).ConfigureAwait(false)
-                ?? throw new ProjectException($"{next.Why}: Tazel Portal Modules has no module {key}");
+            var pin = pinned.GetValueOrDefault(key);
+            var read = await registries.ManifestAsync(next.Group, next.Module, pin, cancel).ConfigureAwait(false)
+                ?? throw new ProjectException(pin is null
+                    ? $"{next.Why}: no registry has the module {key} (asked: {string.Join(", ", registries.Clients.Select(c => c.Name))})"
+                    : $"{next.Why}: the registry {pin} has no module {key}");
             foreach (var entry in read.Manifest.Versions)
             {
                 if (!NuGetVersion.TryParse(entry.Version, out var version))
@@ -204,7 +221,7 @@ internal static class ModuleResolution
                     ? locked.ArchiveSha256
                     : Unread;
                 Add(catalog, new CandidateModuleVersion(next.Group, next.Module, version, entry.Yanked, edges, "registry",
-                    PortalRegistry, archive, read.Sha256, null), replace: true);
+                    read.From.Name, archive, read.Sha256, null), replace: true);
             }
         }
     }

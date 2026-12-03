@@ -287,12 +287,13 @@ internal sealed partial class Commands
     private async Task<int> VendorAsync(CancellationToken cancel)
     {
         RefuseWithoutSandbox();
-        using var client = new PortalModulesClient();
-        var (main, modules) = await Workspace.ResolvePortalAsync(workingDirectory, TazelVersion, client).ConfigureAwait(false);
+        using var registries = Portal.Registries.For(ModuleFiles.FindRoot(workingDirectory), vendor: null, offline: false);
+        var (main, modules) = await Workspace.ResolvePortalAsync(workingDirectory, TazelVersion, registries).ConfigureAwait(false);
         var vendor = Path.Combine(main.Root, PortalDependencies.VendorDirectory);
         foreach (var module in modules)
         {
             // The manifest too, so that a build with vendor/ resolves without the network.
+            var client = registries.Find(module.Registry) ?? registries.Clients[0];
             var manifest = await client.ManifestTextAsync(module.Group, module.Module, cancel).ConfigureAwait(false);
             var manifestPath = Path.Combine(vendor, PortalModulesClient.ManifestPath(module.Group, module.Module));
             Directory.CreateDirectory(Path.GetDirectoryName(manifestPath)!);

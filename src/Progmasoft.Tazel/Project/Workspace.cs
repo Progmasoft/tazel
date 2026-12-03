@@ -259,9 +259,9 @@ internal sealed class Workspace
             return;
         }
 
-        using var client = new Portal.PortalModulesClient(
-            vendor: System.IO.Path.Combine(Main.Root, PortalDependencies.VendorDirectory), offline: offline);
-        var document = await LockedOrResolvedAsync(tazelVersion, client, System.Threading.CancellationToken.None).ConfigureAwait(false);
+        using var registries = Portal.Registries.For(
+            Main.Root, System.IO.Path.Combine(Main.Root, PortalDependencies.VendorDirectory), offline);
+        var document = await LockedOrResolvedAsync(tazelVersion, registries, System.Threading.CancellationToken.None).ConfigureAwait(false);
         foreach (var module in ModuleResolution.Portal(document))
         {
             if (External.ContainsKey(module.Repository))
@@ -269,6 +269,7 @@ internal sealed class Workspace
                 throw new ProjectException($"{module.Key} would be @{module.Repository}, the name of a local module; give it an Alias");
             }
 
+            var client = registries.Find(module.Registry) ?? registries.Clients[0];
             var root = await PortalDependencies.FetchAsync(Main.Root, module, offline ? null : client,
                 System.Threading.CancellationToken.None).ConfigureAwait(false);
             External[module.Repository] = await LoadModuleAsync(root, module.Repository, tazelVersion, Main.Root, _target).ConfigureAwait(false);
@@ -282,7 +283,7 @@ internal sealed class Workspace
     /// <c>--locked</c> and <c>--frozen</c> refuse a stale lock before this runs.
     /// </summary>
     private async Task<Lock.LockDocument> LockedOrResolvedAsync(
-        Version tazelVersion, Portal.PortalModulesClient client, System.Threading.CancellationToken cancel, bool refresh = false)
+        Version tazelVersion, Portal.Registries registries, System.Threading.CancellationToken cancel, bool refresh = false)
     {
         var path = System.IO.Path.Combine(Main.Root, Lock.Lockfile.FileName);
         var existing = System.IO.File.Exists(path) ? Lock.Lockfile.Read(path) : null;
@@ -295,7 +296,7 @@ internal sealed class Workspace
         // The local modules loaded so far, each with the requests of its own MODULE.csx.
         var locals = External.ToDictionary(entry => entry.Key,
             entry => (IReadOnlyList<Lock.LockRequest>)ModuleResolution.Requests(entry.Value), StringComparer.Ordinal);
-        var document = await ModuleResolution.ResolveAsync(Main, requests, locals, existing, client, tazelVersion, cancel)
+        var document = await ModuleResolution.ResolveAsync(Main, requests, locals, existing, registries, tazelVersion, cancel)
             .ConfigureAwait(false);
         Lock.Lockfile.Write(path, document);
         return document;
@@ -307,17 +308,17 @@ internal sealed class Workspace
     /// (<c>tazel update</c>); otherwise resolved again and written.
     /// </summary>
     public static async Task<Lock.LockDocument> ResolveLockAsync(
-        string directory, Version tazelVersion, Portal.PortalModulesClient client, bool refresh, System.Threading.CancellationToken cancel)
+        string directory, Version tazelVersion, Portal.Registries registries, bool refresh, System.Threading.CancellationToken cancel)
     {
         var main = await LoadMainModuleAsync(directory, tazelVersion).ConfigureAwait(false);
         var workspace = new Workspace(main);
         await workspace.LoadDependenciesAsync(main, tazelVersion).ConfigureAwait(false);
-        return await workspace.LockedOrResolvedAsync(tazelVersion, client, cancel, refresh).ConfigureAwait(false);
+        return await workspace.LockedOrResolvedAsync(tazelVersion, registries, cancel, refresh).ConfigureAwait(false);
     }
 
     /// <summary>The modules of Tazel Portal Modules that <paramref name="directory"/>'s module needs, resolved but not fetched.</summary>
     public static async Task<(LoadedModule Main, IReadOnlyList<ResolvedModule> Modules)> ResolvePortalAsync(
-        string directory, Version tazelVersion, Portal.PortalModulesClient client)
+        string directory, Version tazelVersion, Portal.Registries registries)
     {
         var main = await LoadMainModuleAsync(directory, tazelVersion).ConfigureAwait(false);
         var workspace = new Workspace(main);
@@ -327,7 +328,7 @@ internal sealed class Workspace
             return (main, []);
         }
 
-        var document = await workspace.LockedOrResolvedAsync(tazelVersion, client, System.Threading.CancellationToken.None)
+        var document = await workspace.LockedOrResolvedAsync(tazelVersion, registries, System.Threading.CancellationToken.None)
             .ConfigureAwait(false);
         return (main, ModuleResolution.Portal(document));
     }

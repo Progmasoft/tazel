@@ -111,14 +111,22 @@ internal sealed class PortalModulesClient : IDisposable
 
     private readonly string? _vendor;
 
+    private readonly string? _cache;
+
     /// <summary>
-    /// A client of the portal at <paramref name="address"/>; with <paramref name="vendor"/>, an index found there is read
-    /// from there instead.
+    /// A client of the registry at <paramref name="address"/>; with <paramref name="vendor"/>, a manifest or sum found
+    /// there is read from there instead. <paramref name="name"/> is the registry's name in messages and in the lock;
+    /// <paramref name="token"/>, when given, is sent as a bearer token; <paramref name="cache"/> is the directory of its
+    /// manifest cache (Resolution.md §6), revalidated with <c>If-None-Match</c> and read alone when offline.
     /// </summary>
-    public PortalModulesClient(Uri? address = null, HttpMessageHandler? handler = null, string? vendor = null, bool offline = false)
+    public PortalModulesClient(
+        Uri? address = null, HttpMessageHandler? handler = null, string? vendor = null, bool offline = false,
+        string name = Dsl.Registries.TazelRegistriesFile.PortalModulesKeywordConst, string? token = null, string? cache = null)
     {
         _vendor = vendor;
+        _cache = cache;
         Offline = offline;
+        Name = name;
         Address = address ?? new Uri(Environment.GetEnvironmentVariable("TAZEL_PORTAL_MODULES_URL") is { Length: > 0 } set
             ? set.TrimEnd('/')
             : DefaultAddress);
@@ -127,12 +135,32 @@ internal sealed class PortalModulesClient : IDisposable
             throw new ProjectException($"Tazel Portal Modules is reached over https only, not {Address}");
         }
 
-        _http = handler is null ? new HttpClient() : new HttpClient(handler);
+        // Connecting takes at most 10 s (Resolution.md §2); a metadata request 30 s, set per request below. Archives
+        // may be large, so the client itself allows five minutes.
+        _http = handler is null
+            ? new HttpClient(new SocketsHttpHandler { ConnectTimeout = ConnectTimeout })
+            : new HttpClient(handler);
         _http.Timeout = TimeSpan.FromMinutes(5);
         _http.DefaultRequestHeaders.UserAgent.ParseAdd($"tazel/{Cli.Commands.TazelVersion.ToString(3)}");
+        if (token is { Length: > 0 })
+        {
+            _http.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+        }
     }
 
+    /// <summary>How long connecting may take.</summary>
+    public static TimeSpan ConnectTimeout { get; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>How long one metadata request may take.</summary>
+    public static TimeSpan RequestTimeout { get; set; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>The waits before the two retries of a request that timed out or answered 5xx.</summary>
+    public static IReadOnlyList<TimeSpan> Backoff { get; set; } = [TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(4)];
+
     public Uri Address { get; }
+
+    /// <summary>The registry's name, as <c>tazel_registries.txt</c> gives it.</summary>
+    public string Name { get; }
 
     /// <summary>Whether no request may leave the machine (<c>--offline</c>): only vendor/ is read.</summary>
     public bool Offline { get; }
@@ -174,7 +202,46 @@ internal sealed class PortalModulesClient : IDisposable
             return await File.ReadAllTextAsync(Path.Combine(_vendor, path), cancel).ConfigureAwait(false);
         }
 
-        return await GetTextAsync(path, cancel).ConfigureAwait(false);
+        if (_cache is null)
+        {
+            return await GetTextAsync(path, cancel).ConfigureAwait(false);
+        }
+
+        var cached = Path.Combine(_cache, path);
+        var tag = cached + ".etag";
+        if (Offline)
+        {
+            return File.Exists(cached)
+                ? await File.ReadAllTextAsync(cached, cancel).ConfigureAwait(false)
+                : throw new ProjectException(
+                    $"{Base}/{path} is needed, it is in neither vendor/ nor the cache, and this command is offline");
+        }
+
+        var known = File.Exists(cached) && File.Exists(tag) ? (await File.ReadAllTextAsync(tag, cancel).ConfigureAwait(false)).Trim() : null;
+        var (text, etag, unchanged) = await GetAsync(path, known, cancel).ConfigureAwait(false);
+        if (unchanged)
+        {
+            return await File.ReadAllTextAsync(cached, cancel).ConfigureAwait(false);
+        }
+
+        if (text is null)
+        {
+            return null;
+        }
+
+        Directory.CreateDirectory(Path.GetDirectoryName(cached)!);
+        await File.WriteAllTextAsync(cached + ".partial", text, cancel).ConfigureAwait(false);
+        File.Move(cached + ".partial", cached, overwrite: true);
+        if (etag is null)
+        {
+            File.Delete(tag);
+        }
+        else
+        {
+            await File.WriteAllTextAsync(tag, etag, cancel).ConfigureAwait(false);
+        }
+
+        return text;
     }
 
     /// <summary>
@@ -272,31 +339,76 @@ internal sealed class PortalModulesClient : IDisposable
         }
     }
 
-    private async Task<string?> GetTextAsync(string path, CancellationToken cancel)
+    private async Task<string?> GetTextAsync(string path, CancellationToken cancel) =>
+        (await GetAsync(path, null, cancel).ConfigureAwait(false)).Text;
+
+    /// <summary>
+    /// GET <paramref name="path"/>, with <c>If-None-Match</c> when <paramref name="etag"/> is known: the text and its ETag,
+    /// null text for 404, <c>Unchanged</c> for 304. Only 404 means absent (Resolution.md §2): 401 and 403 are a
+    /// credentials error, other answers an error naming the registry. A timeout or a 5xx is retried twice with backoff.
+    /// </summary>
+    private async Task<(string? Text, string? ETag, bool Unchanged)> GetAsync(string path, string? etag, CancellationToken cancel)
     {
         if (Offline)
         {
             throw new ProjectException($"{Base}/{path} is needed and this command is offline; vendor it, or drop --offline");
         }
 
-        try
+        var uri = new Uri($"{Base}/{path}");
+        for (var attempt = 0; ; attempt++)
         {
-            using var response = await _http.GetAsync(new Uri($"{Base}/{path}"), cancel).ConfigureAwait(false);
-            if (response.StatusCode == HttpStatusCode.NotFound)
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancel);
+            limit.CancelAfter(RequestTimeout);
+            string failure;
+            try
             {
-                return null;
+                using var request = new HttpRequestMessage(HttpMethod.Get, uri);
+                if (etag is not null)
+                {
+                    request.Headers.TryAddWithoutValidation("If-None-Match", etag);
+                }
+
+                using var response = await _http.SendAsync(request, limit.Token).ConfigureAwait(false);
+                switch (response.StatusCode)
+                {
+                    case HttpStatusCode.NotModified when etag is not null:
+                        return (null, etag, true);
+                    case HttpStatusCode.NotFound:
+                        return (null, null, false);
+                    case HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden:
+                        throw new ProjectException(
+                            $"the registry {Name} refused {uri} ({(int)response.StatusCode}): check its credentials " +
+                            $"(tazel login --registry {Name})");
+                }
+
+                if (response.IsSuccessStatusCode)
+                {
+                    var text = await response.Content.ReadAsStringAsync(limit.Token).ConfigureAwait(false);
+                    return (text, response.Headers.ETag?.ToString(), false);
+                }
+
+                if ((int)response.StatusCode < 500)
+                {
+                    throw new ProjectException($"the registry {Name}: {uri} answered {(int)response.StatusCode}");
+                }
+
+                failure = $"answered {(int)response.StatusCode}";
+            }
+            catch (OperationCanceledException) when (!cancel.IsCancellationRequested)
+            {
+                failure = $"did not answer within {RequestTimeout.TotalSeconds:0} s";
+            }
+            catch (HttpRequestException error)
+            {
+                throw new ProjectException($"the registry {Name} at {Address} cannot be reached: {error.Message}", error);
             }
 
-            if (!response.IsSuccessStatusCode)
+            if (attempt >= Backoff.Count)
             {
-                throw new ProjectException($"{Base}/{path} answered {(int)response.StatusCode}");
+                throw new ProjectException($"the registry {Name}: {uri} {failure}, {attempt + 1} times");
             }
 
-            return await response.Content.ReadAsStringAsync(cancel).ConfigureAwait(false);
-        }
-        catch (HttpRequestException error)
-        {
-            throw new ProjectException($"Tazel Portal Modules at {Address} cannot be reached: {error.Message}", error);
+            await Task.Delay(Backoff[attempt], cancel).ConfigureAwait(false);
         }
     }
 }

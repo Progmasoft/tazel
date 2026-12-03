@@ -55,8 +55,11 @@ public static class TazelRegistriesFile
     /// <summary>The file name read from the module root or <c>$TAZEL_HOME/User/</c>.</summary>
     public static string FileName { get; } = "tazel_registries.txt";
 
-    /// <summary>The built-in hard keyword for Tazel Portal Modules.</summary>
-    public static string PortalModulesKeyword { get; } = "portal-modules";
+    /// <summary>The built-in keyword for Tazel Portal Modules, as a constant for default parameters.</summary>
+    public const string PortalModulesKeywordConst = "portal-modules";
+
+    /// <summary>The keyword that names the built-in Tazel Portal Modules registry.</summary>
+    public static string PortalModulesKeyword { get; } = PortalModulesKeywordConst;
 
     /// <summary>The default base URI of Tazel Portal Modules.</summary>
     public static Uri PortalModulesUri { get; } = new("https://modules.tazel.net");
