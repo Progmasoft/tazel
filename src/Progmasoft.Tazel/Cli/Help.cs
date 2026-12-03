@@ -41,7 +41,8 @@ internal static class Help
 
             Builds the targets of the labels. //... leaves out targets tagged manual and those that do not build for
             the platform, and says how many it left out. Each action runs again only when its command, an input or an
-            output changed by content; outputs go to .tazel/out/<platform>-<mode>/.
+            output changed by content; outputs go to .tazel/out/<platform>-<mode>/<fingerprint>/, and current beside it
+            points to the last successful build.
 
             {Labels}
 
@@ -72,7 +73,8 @@ internal static class Help
             Builds the tests of the labels and what they use with LLVM source-based coverage (clang:
             -fprofile-instr-generate -fcoverage-mapping), runs them as tazel test does, merges their profiles with
             llvm-profdata, and writes .tazel/coverage/coverage.lcov with llvm-cov, with a summary. The outputs go to
-            .tazel/out/<platform>-<mode>-coverage/, apart from those of tazel build. Zig tests run without coverage.
+            .tazel/out/<platform>-<mode>-coverage/<fingerprint>/, apart from those of tazel build. Zig tests run
+            without coverage.
 
             {Labels}
 

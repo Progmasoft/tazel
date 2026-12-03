@@ -386,8 +386,7 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
     }
 
     private static long DirectorySize(string directory) =>
-        Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories)
-            .Sum(file => new FileInfo(file).Length);
+        FileTree.Files(directory).Sum(file => new FileInfo(file).Length);
 
     private async Task<int> PackageAsync(PackageCommand command)
     {
@@ -615,6 +614,11 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
         var planned = selected.Select(target => (Target: target, Products: planner.Plan(target))).ToList();
         planner.CheckCommandLineFeatures(chooser.UsedCC);
         var goals = planned.Select(entry => entry.Products.Main).OfType<BuildAction>().Distinct().ToList();
+        if (OutputChecks.Problems(goals, planner.Layout) is { Count: > 0 } collisions)
+        {
+            throw new ProjectException("the outputs of the build collide, so nothing ran:\n  " + string.Join("\n  ", collisions));
+        }
+
         reporter.Status($"building {selected.Count} target{(selected.Count == 1 ? "" : "s")}");
         var cacheSettings = workspace.Main.Globals.cache?.Settings;
         var digests = new Digests();
@@ -637,6 +641,11 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
         {
             // What ran is worth explaining whether the build passed, failed or was stopped.
             WriteReasons(planner.Layout.Full(ModuleFiles.StateDirectory), reasons, timeline);
+        }
+
+        if (succeeded && ConfigurationAlias.Point(planner.Layout) is { } notLinked)
+        {
+            reporter.Status($"the outputs are in {planner.Layout.OutRoot}; {planner.Layout.Alias} does not point there: {notLinked}");
         }
 
         return new Built(buildOptions, planner, chooser, executor, succeeded, planned);

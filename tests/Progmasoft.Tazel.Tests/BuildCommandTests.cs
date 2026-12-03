@@ -3,8 +3,10 @@
 
 using System;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using Progmasoft.Tazel.Driver;
+using Progmasoft.Tazel.Dsl.Common;
 using Xunit;
 
 namespace Progmasoft.Tazel.Tests;
@@ -76,6 +78,17 @@ public sealed class BuildCommandTests
         (status, output) = await module.TazelAsync(".", "build", "//...");
         Assert.True(status == 0, output);
         Assert.DoesNotContain("Compiling", output, StringComparison.Ordinal);
+
+        // current points to the configuration just built; another configuration builds beside it and takes current.
+        var configurations = Path.Combine(module.Root, ".tazel", "out", $"{Host.Platform.Name()}-debug");
+        var executable = OperatingSystem.IsWindows() ? "app.exe" : "app";
+        var first = Path.Combine(configurations, "current", executable);
+        Assert.True(File.Exists(first), output);
+        var firstTarget = new DirectoryInfo(Path.Combine(configurations, "current")).LinkTarget;
+        (status, output) = await module.TazelAsync(".", "build", "//:app", "--compiler-options=-DANOTHER");
+        Assert.True(status == 0, output);
+        Assert.NotEqual(firstTarget, new DirectoryInfo(Path.Combine(configurations, "current")).LinkTarget);
+        Assert.Equal(2, Directory.GetDirectories(configurations).Count(directory => new DirectoryInfo(directory).LinkTarget is null));
 
         (status, output) = await module.TazelAsync(".", "run", "//:app");
         Assert.True(status == 0, output);

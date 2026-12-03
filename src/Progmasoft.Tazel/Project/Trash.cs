@@ -239,12 +239,7 @@ public static class Trash
         ArgumentNullException.ThrowIfNull(directory);
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         var root = new DirectoryInfo(directory);
-        foreach (var item in root.EnumerateFileSystemInfos("*", new EnumerationOptions
-        {
-            RecurseSubdirectories = true,
-            AttributesToSkip = 0,
-            IgnoreInaccessible = false,
-        }).OrderBy(item => Relative(root, item), StringComparer.Ordinal))
+        foreach (var item in FileTree.Entries(directory).OrderBy(item => Relative(root, item), StringComparer.Ordinal))
         {
             var relative = Relative(root, item);
             if (item.LinkTarget is { } target)
@@ -268,11 +263,7 @@ public static class Trash
     }
 
     /// <summary>The total size of the files below <paramref name="directory"/>, symbolic links not followed.</summary>
-    public static long Size(string directory) =>
-        new DirectoryInfo(directory)
-            .EnumerateFiles("*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = 0 })
-            .Where(file => file.LinkTarget is null)
-            .Sum(file => file.Length);
+    public static long Size(string directory) => FileTree.Files(directory).Sum(file => new FileInfo(file).Length);
 
     /// <summary>
     /// Moves <paramref name="source"/> to <paramref name="destination"/>: a rename on one file system; across file

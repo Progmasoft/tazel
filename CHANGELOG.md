@@ -5,6 +5,19 @@
 
 ## Unreleased
 
+- Outputs move from `.tazel/out/<platform>-<mode>/` to `.tazel/out/<platform>-<mode>/<fingerprint>/`, where the
+  fingerprint is 16 hexadecimal digits of the SHA-256 of the platform, mode, coverage, features (as sets) and option
+  lists (in order) of the command line; `--jobs`, `--keep-going`, `--recompile` and `--no-cache` do not change it. A
+  build with other features or options no longer writes over the last one. `.tazel/out/<platform>-<mode>/current`
+  points to the configuration of the last successful build: a symbolic link on Unix, renamed into place atomically, and
+  a directory junction on Windows; a directory that is not a link is never replaced. No action may read or write
+  through it. Scripts that used `.tazel/out/<platform>-<mode>/<file>` should use `.../current/<file>`. The first build
+  after upgrading runs every action once, since the outputs have new paths.
+- Before any action runs, a build refuses two actions that write the same file, two outputs that differ only in case
+  (checked on every host), and an output inside another output, naming both actions.
+- `tazel cache validate`, `tazel clean --dry-run`, `tazel log` sizes and the Trash fingerprint no longer follow links
+  when they walk `.tazel/`.
+
 - Action records move from a `<first output>.action` file beside each output into one SQLite index,
   `.tazel/state.sqlite3` (WAL, schema 1 in `user_version`), keyed by an ActionId: the SHA-256 of the target's label, the
   action's kind and the path of its first output, so it separates configurations and survives content changes. Each

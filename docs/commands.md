@@ -205,10 +205,23 @@ The fields of each kind:
 ## Builds, tests and runs
 
 Each action is a command started directly, without a shell, in the root of the module, with a small environment:
-`PATH`, the temporary directory, `HOME`, the SDK variables of macOS and Windows, and `LC_ALL=C`. Outputs go to
-`.tazel/out/<platform>-<mode>/`. An action keeps a record beside its first output; it runs again only when its
-command line, its environment, an input or an output changed by content. The headers a compilation read come from
-its depfile.
+`PATH`, the temporary directory, `HOME`, the SDK variables of macOS and Windows, and `LC_ALL=C`. Each action has a
+record in `.tazel/state.sqlite3`; it runs again only when its command line, its environment, an input or an output
+changed by content. The headers a compilation read come from its depfile.
+
+Outputs go to `.tazel/out/<platform>-<mode>/<fingerprint>/`. The fingerprint is 16 hexadecimal digits of the SHA-256
+of what on the command line changes outputs: the platform, the mode, coverage, the features turned on and off, and the
+option lists (`--compiler-options` and the others). `--jobs`, `--keep-going`, `--recompile` and `--no-cache` leave it
+alone. A build with other features or options therefore writes beside the last one instead of over it, and switching
+back finds the old outputs current. `.tazel/out/<platform>-<mode>/current` points to the configuration of the last
+successful build of that platform and mode: a symbolic link on Unix, replaced atomically, and a directory junction on
+Windows. It is for people and scripts, such as `.tazel/out/linux-amd64-debug/current/app`. An action that reads or
+writes a path through it is an error, and where the file system makes no links the build prints the real directory
+instead. `tazel clean` removes every configuration.
+
+Before any action runs, the build checks its outputs. Two actions that write the same file, two outputs whose paths
+differ only in case (on every host, so a module builds alike everywhere), and an output inside another output are each
+an error that names both actions, and nothing runs.
 
 A test runs in its runfiles directory, `<program>.runfiles`, where its `RuntimeData` is at its path in the module. Its
 environment is `PATH`, its `InheritedEnvironmentVariables`, `TEST_TMPDIR`, `TEST_SRCDIR`, `TEST_TARGET`, the shard
@@ -451,7 +464,7 @@ reads and writes; nothing runs.
 ## Coverage
 
 `tazel coverage` builds the tests and what they use with `-fprofile-instr-generate -fcoverage-mapping` into
-`.tazel/out/<platform>-<mode>-coverage/`, runs them with `LLVM_PROFILE_FILE` in their log directory, merges the
+`.tazel/out/<platform>-<mode>-coverage/<fingerprint>/`, runs them with `LLVM_PROFILE_FILE` in their log directory, merges the
 profiles with llvm-profdata and writes `.tazel/coverage/coverage.lcov` with llvm-cov, with a summary. It needs clang;
 llvm-profdata and llvm-cov are taken beside clang, else from PATH. Zig tests run without coverage.
 

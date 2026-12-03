@@ -124,7 +124,7 @@ internal sealed class LogCommands(Reporter reporter, string workingDirectory, Ve
                 continue;
             }
 
-            var files = Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories).ToList();
+            var files = FileTree.Files(path).ToList();
             var bytes = files.Sum(file => new FileInfo(file).Length);
             totalFiles += files.Count;
             totalBytes += bytes;
