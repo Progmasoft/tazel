@@ -11,7 +11,8 @@
   [--dry-run]` and error code `E0511`.
 - Files copied by Tazel (test data now, cache outputs later) are cloned where the file system allows: `ioctl(FICLONE)`
   on Linux (Btrfs, XFS, bcachefs) and `clonefile` on macOS (APFS), for files of 64 KiB and more; elsewhere they are
-  copied as before. Windows block cloning is not wired yet.
+  copied as before. Windows uses `FSCTL_DUPLICATE_EXTENTS_TO_FILE` (ReFS, Dev Drive). A clone keeps the source's Unix
+  mode or Windows attributes, as an ordinary copy does.
 - Automatic Trash GC after a successful `build`, `run`, `test`, `coverage`, `fetch` or `vendor`, at most once a day under
   a lock: entries older than `trash-max-age` days (default 30), then the oldest above `trash-max-size` MiB (default
   10240). Both options are read only from `$TAZEL_HOME/User/tazel_options.txt`.

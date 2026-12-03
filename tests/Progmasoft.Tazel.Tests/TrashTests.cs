@@ -260,6 +260,35 @@ public sealed class TrashTests : IDisposable
         Assert.Throws<TrashException>(() => Trash.Find("0123456789"));
     }
 
+    [Fact]
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    public void FileCloneKeepsTheSourcesModeWhicheverWayItCopies()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix modes");
+        var source = Path.Combine(_home, "tool");
+        File.WriteAllBytes(source, new byte[FileClone.Threshold * 2]);
+        const UnixFileMode Executable = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute |
+            UnixFileMode.GroupRead | UnixFileMode.GroupExecute | UnixFileMode.OtherRead | UnixFileMode.OtherExecute;
+        File.SetUnixFileMode(source, Executable);
+
+        var destination = Path.Combine(_home, "tool-copy");
+        FileClone.Copy(source, destination);
+        Assert.Equal(Executable, File.GetUnixFileMode(destination));
+    }
+
+    [Fact]
+    public void FileCloneNeverRemovesAFileThatWasAlreadyThere()
+    {
+        var source = Path.Combine(_home, "big.bin");
+        File.WriteAllBytes(source, new byte[FileClone.Threshold * 2]);
+        var destination = Path.Combine(_home, "already-there");
+        File.WriteAllBytes(destination, []);
+
+        Assert.Throws<IOException>(() => FileClone.Copy(source, destination));
+        Assert.True(File.Exists(destination));
+        Assert.Equal(0, new FileInfo(destination).Length);
+    }
+
     [Theory]
     [InlineData(10)]
     [InlineData(200_000)]
