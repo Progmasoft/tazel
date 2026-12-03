@@ -64,6 +64,7 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
             ToolWrapperCommand wrapper => Task.FromResult(CreateWrapper(wrapper)),
             OptionsCommand options => Task.FromResult(new ConfigurationCommands(reporter, workingDirectory).Options(options)),
             ValidateCommand validate => Task.FromResult(new ConfigurationCommands(reporter, workingDirectory).Validate(validate.Kind, validate.Scope)),
+            CleanCommand clean => Task.FromResult(CleanLocked(clean, cancel)),
             _ => Task.FromResult(RunAtOnce(command)),
         };
     }
@@ -98,11 +99,6 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
                 return 0;
             case DotnetWhatIsCommand whatIs:
                 return WhatIs(whatIs.Term);
-            case CleanCommand clean:
-                {
-                    using var held = clean.DryRun ? null : LockState("clean", CancellationToken.None);
-                    return Clean(clean.Expunge, clean.DryRun);
-                }
             case CacheKeygenCommand keygen:
                 {
                     var (publicKey, signingKey) = Cache.CacheKey.Generate(keygen.Algorithm);
@@ -511,6 +507,13 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
     /// </summary>
     private Project.StateLock? LockState(string command, CancellationToken cancel) =>
         ModuleFiles.RootOf(workingDirectory) is { } root ? Project.StateLock.Acquire(root, command, reporter.Status, cancel) : null;
+
+    // clean holds the state lock unless it only lists; Ctrl+C stops the wait for it as for the other commands.
+    private int CleanLocked(CleanCommand clean, CancellationToken cancel)
+    {
+        using var held = clean.DryRun ? null : LockState("clean", cancel);
+        return Clean(clean.Expunge, clean.DryRun);
+    }
 
     private async Task<int> WithStateLockAsync(string command, Func<Task<int>> work, CancellationToken cancel)
     {
