@@ -39,6 +39,7 @@ internal static class CommandMakers
             scanned.Has("offline") || scanned.Has("frozen"))),
         ["vendor"] = (scanned, output) => Bare(scanned, new VendorCommand(output)),
         ["clean"] = (scanned, output) => Bare(scanned, new CleanCommand(output, scanned.Has("expunge"), scanned.Has("dry-run"))),
+        ["trash"] = MakeTrash,
         ["package"] = (scanned, output) => Bare(scanned, new PackageCommand(output, scanned.Has("list"), scanned.Has("allow-dirty"), scanned.Last("output-dir"))),
         ["custom"] = (scanned, output) => scanned.Positional.Count == 0
             ? throw new CommandLineException("tazel custom needs the name of a command of tazel_custom.txt")
@@ -77,6 +78,57 @@ internal static class CommandMakers
         ? new GitAddCommand(output)
         : throw new CommandLineException("tazel git takes add: tazel git add" +
             (scanned.Positional.Count > 0 && Suggestions.Nearest(scanned.Positional[0], ["add"]) is { } near ? $"; did you mean {near}?" : ""));
+
+    private static readonly string[] TrashActions = ["list", "size", "restore", "empty"];
+
+    private static TrashCommand MakeTrash(ScannedCommand scanned, OutputOptions output)
+    {
+        var action = TrashAction(scanned.Positional);
+        TrashArity(action, scanned.Positional.Count);
+        if (action != "empty" && (scanned.Has("older-than") || scanned.Has("dry-run")))
+        {
+            throw new CommandLineException("--older-than and --dry-run belong to tazel trash empty");
+        }
+
+        var fingerprint = action == "restore" ? scanned.Positional[1] : null;
+        return new TrashCommand(output, action, fingerprint, OlderThan(scanned.Last("older-than")), scanned.Has("dry-run"));
+    }
+
+    private static string TrashAction(IReadOnlyList<string> positional)
+    {
+        var action = positional.Count > 0 ? positional[0] : null;
+        if (action is not null && TrashActions.Contains(action, StringComparer.Ordinal))
+        {
+            return action;
+        }
+
+        var near = action is null ? null : Suggestions.Nearest(action, TrashActions);
+        throw new CommandLineException(
+            $"tazel trash takes {string.Join(", ", TrashActions)}{(near is null ? "" : $"; did you mean {near}?")}");
+    }
+
+    private static void TrashArity(string action, int count)
+    {
+        var expected = action == "restore" ? 2 : 1;
+        if (count != expected)
+        {
+            throw new CommandLineException(action == "restore"
+                ? "tazel trash restore takes one fingerprint, as tazel trash list shows it"
+                : $"tazel trash {action} takes no other word");
+        }
+    }
+
+    private static TimeSpan? OlderThan(string? days)
+    {
+        if (days is null)
+        {
+            return null;
+        }
+
+        return int.TryParse(days, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var count)
+            ? TimeSpan.FromDays(count)
+            : throw new CommandLineException($"--older-than takes a whole number of days, not '{days}'");
+    }
 
     private static Command MakeLog(ScannedCommand scanned, OutputOptions output)
     {

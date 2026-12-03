@@ -21,7 +21,8 @@
 | `tazel ide compdb [labels] [-o <file>]` | writes a deterministic `compile_commands.json` for C/C++/ObjC targets (default `//...`) |
 | `tazel fetch` | downloads and checks the modules and plugins the module depends on, without building |
 | `tazel vendor` | copies the modules of Tazel Portal Modules and their indexes into `vendor/` |
-| `tazel clean [--expunge] [--dry-run]` | removes the outputs, the test logs, zig's cache and the compiled project files; `--expunge` removes all of `.tazel`; `--dry-run` lists what would be removed without deleting |
+| `tazel clean [--expunge] [--dry-run]` | removes the outputs, the test logs, zig's cache and the compiled project files; `--expunge` moves all of `.tazel` to the Trash (see `tazel trash`); `--dry-run` lists what would be removed or moved, and changes nothing |
+| `tazel trash list\|size\|restore <fingerprint>\|empty [--older-than <days>] [--dry-run]` | the caches `clean --expunge` moved to `$TAZEL_HOME/Projects/<key>/Trash/`: lists them (newest first), sums their size, moves one back to its module's `.tazel/` (refused while one exists; a fingerprint is given by at least 8 digits), or removes them, all or those older than `--older-than` days |
 | `tazel cache keygen [--algorithm ed25519\|rsa-4096\|ml-dsa]` | prints a key pair for signing the results of a remote cache ([Remote cache](remote-cache.md)) |
 | `tazel cache validate [--remote]` | checks the records of `.tazel`, and with `--remote` the remote cache and its keys; changes nothing |
 | `tazel cache repair [--remote]` | removes broken records; with `--remote`, stores again what the remote cache lacks |

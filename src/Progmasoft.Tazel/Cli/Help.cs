@@ -368,6 +368,20 @@ internal static class Help
             Stages MODULE.csx, reachable BUILD.csx files, target sources/headers/data, configuration files, LOCK.sqlite3,
             .tazelignore and .gitignore using system git add -- <paths>, respecting .gitignore.
             """),
+        ["trash"] = new("tazel trash list|size|restore|empty: caches moved by tazel clean --expunge.", """
+            tazel trash list
+            tazel trash size
+            tazel trash restore <fingerprint>
+            tazel trash empty [--older-than <days>] [--dry-run]
+
+            tazel clean --expunge moves .tazel/ to $TAZEL_HOME/Projects/<key>/Trash/.tazel-<fingerprint>, named by the
+            SHA-256 of its contents, instead of deleting it.
+              list     every entry of every project, newest first: fingerprint, date, size, module
+              size     the total size of the Trash
+              restore  moves an entry back to its module's .tazel/; refused while that .tazel/ exists
+              empty    removes entries, all of them or those older than --older-than days; --dry-run only lists them
+            A fingerprint is given by at least 8 of its digits.
+            """),
         ["log"] = new("tazel log cache|workspace|what-ran|what-failed|what-up|snoop|daemon|registries: inspects workspace and cache state.", """
             tazel log cache|workspace|what-ran|what-failed|what-up|snoop|daemon|registries
 

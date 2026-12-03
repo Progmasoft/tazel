@@ -38,7 +38,7 @@ internal static class Runfiles
         {
             var destination = Path.Combine(directory, file);
             Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-            File.Copy(Path.Combine(target.Module.Root, file), destination);
+            Project.FileClone.Copy(Path.Combine(target.Module.Root, file), destination);
         }
 
         return directory;

@@ -75,6 +75,7 @@ internal static class ShellCompletion
         ("fetch", "Download and verify dependencies"),
         ("vendor", "Copy dependencies into vendor/"),
         ("clean", "Remove build outputs"),
+        ("trash", "List, measure, restore or empty caches moved by clean --expunge"),
         ("package", "Create a module archive"),
         ("custom", "Run a custom command from tazel_custom.txt"),
         ("cache", "Manage remote cache keys and validate or repair caches"),

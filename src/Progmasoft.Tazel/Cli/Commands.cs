@@ -49,6 +49,7 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
             NewCommand create => Task.FromResult(new NewInitCommands(reporter, workingDirectory).New(create.Name, create.Force)),
             InitCommand init => Task.FromResult(new NewInitCommands(reporter, workingDirectory).Init(init.Force)),
             LogCommand log => Task.FromResult(new LogCommands(reporter, workingDirectory, TazelVersion).Run(log.Action)),
+            TrashCommand trash => Task.FromResult(new TrashCommands(reporter).Run(trash)),
             DoctorCommand => new DoctorCommands(reporter, TazelVersion).RunAsync(cancel),
             DumpCommand dump => new DumpCommands(reporter).RunAsync(dump, cancel),
             IdeCompdbCommand compdb => new IdeCommands(reporter, workingDirectory, TazelVersion).CompdbAsync(compdb),
@@ -97,13 +98,13 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
             case CleanCommand clean:
                 return Clean(clean.Expunge, clean.DryRun);
             case CacheKeygenCommand keygen:
-            {
-                var (publicKey, signingKey) = Cache.CacheKey.Generate(keygen.Algorithm);
-                reporter.Plain($"PublicKey:  {publicKey}");
-                reporter.Plain($"SigningKey: {signingKey}");
-                reporter.Status("give the PublicKey to every machine that reads; keep the SigningKey secret, for the machines that write");
-                return 0;
-            }
+                {
+                    var (publicKey, signingKey) = Cache.CacheKey.Generate(keygen.Algorithm);
+                    reporter.Plain($"PublicKey:  {publicKey}");
+                    reporter.Plain($"SigningKey: {signingKey}");
+                    reporter.Status("give the PublicKey to every machine that reads; keep the SigningKey secret, for the machines that write");
+                    return 0;
+                }
 
             default:
                 throw new InvalidOperationException($"no handler for {command.GetType().Name}");
@@ -321,7 +322,18 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
 
             reporter.Status(existing.Count == 0
                 ? "nothing to remove (dry run)"
-                : $"would remove {existing.Count} directories ({total} bytes)");
+                : expunge
+                    ? $"would move {state} to the Trash ({total} bytes)"
+                    : $"would remove {existing.Count} directories ({total} bytes)");
+            return 0;
+        }
+
+        if (expunge && existing.Count > 0)
+        {
+            // USER, 2026-11-29: --expunge moves .tazel/ to the Trash instead of deleting it; tazel trash brings it back.
+            var entry = Project.Trash.MoveIn(root, state);
+            reporter.Success($"moved {state} to the Trash as {entry.Fingerprint[..12]} ({entry.Bytes} bytes); " +
+                $"tazel trash restore {entry.Fingerprint[..12]} brings it back");
             return 0;
         }
 
@@ -330,7 +342,7 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
             Directory.Delete(directory, recursive: true);
         }
 
-        reporter.Success(expunge ? $"removed {state}" : "removed the outputs");
+        reporter.Success(expunge ? $"{state} does not exist; nothing to move" : "removed the outputs");
         return 0;
     }
 
