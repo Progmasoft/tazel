@@ -19,6 +19,9 @@
 - `tazel log why <label>`: every build records why each action ran (its first cause: changed, removed or new input with
   old and new digests, changed command, changed output, no record, or forced) in `.tazel/logs/why.json`, and the
   command prints the chain from the first changed source through each rebuild to the target's actions.
+- `tazel trace [--output <file>]`: every build keeps the times of the actions that ran in `.tazel/logs/trace.json`
+  (Chrome Trace Event format, lanes for parallel actions, the actions each waited for); the command prints the critical
+  path with each action's time and its share of the wall time, and `--output` exports the timeline for Perfetto.
 
 ## 0.5.0 - 2026-12-03
 

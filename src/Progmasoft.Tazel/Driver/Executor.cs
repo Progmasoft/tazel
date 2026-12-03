@@ -18,7 +18,7 @@ namespace Progmasoft.Tazel.Driver;
 /// </summary>
 internal sealed class Executor(
     int jobs, bool keepGoing, ActionCache cache, Reporter reporter, Cache.RemoteActions? remote = null,
-    CachePolicy policy = CachePolicy.Normal, string? scratch = null, RebuildReasonLog? reasons = null)
+    CachePolicy policy = CachePolicy.Normal, string? scratch = null, RebuildReasonLog? reasons = null, BuildTimeline? timeline = null)
 {
     private readonly System.Collections.Concurrent.ConcurrentDictionary<BuildAction, bool> _made = new();
     private int _done;
@@ -108,6 +108,22 @@ internal sealed class Executor(
         }
 
         reasons?.Add(why);
+        var started = timeline?.Now ?? 0;
+        var ok = false;
+        try
+        {
+            ok = await RunStaleAsync(action, total, stop, forced).ConfigureAwait(false);
+            return ok;
+        }
+        finally
+        {
+            timeline?.Add(action, started, ok);
+        }
+    }
+
+    /// <summary>Runs <paramref name="action"/>, found not current, or takes its outputs from the remote cache.</summary>
+    private async Task<bool> RunStaleAsync(BuildAction action, int total, CancellationTokenSource stop, bool forced)
+    {
         foreach (var output in action.Outputs)
         {
             var full = action.Full(output);

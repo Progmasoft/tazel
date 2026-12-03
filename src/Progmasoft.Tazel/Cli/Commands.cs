@@ -50,6 +50,7 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
             InitCommand init => Task.FromResult(new NewInitCommands(reporter, workingDirectory).Init(init.Force)),
             LogCommand log => Task.FromResult(new LogCommands(reporter, workingDirectory, TazelVersion).Run(log.Action, log.Argument)),
             TrashCommand trash => Task.FromResult(new TrashCommands(reporter).Run(trash)),
+            TraceCommand trace => Task.FromResult(new TraceCommands(reporter, workingDirectory).Run(trace)),
             DoctorCommand => new DoctorCommands(reporter, TazelVersion).RunAsync(cancel),
             DumpCommand dump => new DumpCommands(reporter).RunAsync(dump, cancel),
             IdeCompdbCommand compdb => new IdeCommands(reporter, workingDirectory, TazelVersion).CompdbAsync(compdb),
@@ -578,9 +579,10 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
             : null;
         var remoteActions = remoteCache is null ? null : RemoteActionsOf(remoteCache, cacheSettings!.Remote!.Settings, digests);
         var reasons = new RebuildReasonLog();
+        var timeline = new BuildTimeline();
         var executor = new Executor(buildOptions.Jobs, buildOptions.KeepGoing || kind is BuildKind.Test or BuildKind.Coverage,
             new ActionCache(digests, enabled: cacheSettings?.Local ?? true), reporter, remoteActions, buildOptions.CachePolicy,
-            planner.Layout.Full($"{ModuleFiles.StateDirectory}/forced"), reasons);
+            planner.Layout.Full($"{ModuleFiles.StateDirectory}/forced"), reasons, timeline);
         bool succeeded;
         try
         {
@@ -589,21 +591,22 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
         finally
         {
             // What ran is worth explaining whether the build passed, failed or was stopped.
-            WriteReasons(planner.Layout.Full(ModuleFiles.StateDirectory), reasons);
+            WriteReasons(planner.Layout.Full(ModuleFiles.StateDirectory), reasons, timeline);
         }
 
         return new Built(buildOptions, planner, chooser, executor, succeeded, planned);
     }
 
-    private void WriteReasons(string state, RebuildReasonLog reasons)
+    private void WriteReasons(string state, RebuildReasonLog reasons, BuildTimeline timeline)
     {
         try
         {
             RebuildReasons.Write(state, reasons.All);
+            BuildTrace.Write(state, timeline.Spans());
         }
         catch (Exception problem) when (problem is IOException or UnauthorizedAccessException)
         {
-            reporter.Warning($"tazel log why will not know this build: {problem.Message}");
+            reporter.Warning($"tazel log why and tazel trace will not know this build: {problem.Message}");
         }
     }
 

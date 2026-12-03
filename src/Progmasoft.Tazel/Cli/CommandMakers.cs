@@ -40,6 +40,7 @@ internal static class CommandMakers
         ["vendor"] = (scanned, output) => Bare(scanned, new VendorCommand(output)),
         ["clean"] = (scanned, output) => Bare(scanned, new CleanCommand(output, scanned.Has("expunge"), scanned.Has("dry-run"))),
         ["trash"] = MakeTrash,
+        ["trace"] = (scanned, output) => Bare(scanned, new TraceCommand(output, scanned.Last("output"))),
         ["package"] = (scanned, output) => Bare(scanned, new PackageCommand(output, scanned.Has("list"), scanned.Has("allow-dirty"), scanned.Last("output-dir"))),
         ["custom"] = (scanned, output) => scanned.Positional.Count == 0
             ? throw new CommandLineException("tazel custom needs the name of a command of tazel_custom.txt")
