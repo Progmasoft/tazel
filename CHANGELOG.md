@@ -22,6 +22,9 @@
 - `tazel trace [--output <file>]`: every build keeps the times of the actions that ran in `.tazel/logs/trace.json`
   (Chrome Trace Event format, lanes for parallel actions, the actions each waited for); the command prints the critical
   path with each action's time and its share of the wall time, and `--output` exports the timeline for Perfetto.
+- Commands that write `.tazel/` (`build`, `test`, `coverage`, `run` until the program starts, `clean`, `fetch`, `vendor`,
+  `package`, `cache repair`) hold an OS lock on the module, `$TAZEL_HOME/Locks/state-<key>.lock`; a second one says
+  which process holds it and waits, and Ctrl+C stops the wait. The system releases the lock when a process ends.
 
 ## 0.5.0 - 2026-12-03
 

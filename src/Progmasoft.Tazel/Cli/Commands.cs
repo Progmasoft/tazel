@@ -40,11 +40,11 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
             CoverageCommand coverage => ThenCollectTrash(BuildAsync(coverage.Labels, coverage.Flags, BuildKind.Coverage, null, cancel)),
             RunCommand run => ThenCollectTrash(BuildAsync(run.Label is null ? [] : [run.Label], run.Flags, BuildKind.Run, run.Arguments, cancel)),
             QueryCommand query => QueryAsync(query),
-            FetchCommand fetch => ThenCollectTrash(FetchAsync(fetch)),
+            FetchCommand fetch => ThenCollectTrash(WithStateLockAsync("fetch", () => FetchAsync(fetch), cancel)),
             ModulesCommand modules => new ModulesCommands(reporter, workingDirectory, TazelVersion).RunAsync(modules, cancel),
             UpdateCommand update => new ModulesCommands(reporter, workingDirectory, TazelVersion).UpdateAsync(update, cancel),
-            VendorCommand => ThenCollectTrash(VendorAsync(cancel)),
-            PackageCommand package => PackageAsync(package),
+            VendorCommand => ThenCollectTrash(WithStateLockAsync("vendor", () => VendorAsync(cancel), cancel)),
+            PackageCommand package => WithStateLockAsync("package", () => PackageAsync(package), cancel),
             GitAddCommand => new GitCommands(reporter, workingDirectory).AddAsync(TazelVersion),
             NewCommand create => Task.FromResult(new NewInitCommands(reporter, workingDirectory).New(create.Name, create.Force)),
             InitCommand init => Task.FromResult(new NewInitCommands(reporter, workingDirectory).Init(init.Force)),
@@ -56,7 +56,9 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
             IdeCompdbCommand compdb => new IdeCommands(reporter, workingDirectory, TazelVersion).CompdbAsync(compdb),
             DaemonCommand daemon => DaemonAsync(daemon, cancel),
             CustomCommandLine custom => CustomAsync(custom, cancel),
-            CacheCheckCommand check => CacheCheckAsync(check, cancel),
+            CacheCheckCommand check => check.Repair
+                ? WithStateLockAsync("cache repair", () => CacheCheckAsync(check, cancel), cancel)
+                : CacheCheckAsync(check, cancel),
             ToolLaunchCommand tool => Task.FromResult(LaunchTool(tool)),
             IgnoreCommand ignore => Task.FromResult(new IgnoreCommands(reporter, workingDirectory).Run(ignore)),
             ToolWrapperCommand wrapper => Task.FromResult(CreateWrapper(wrapper)),
@@ -97,7 +99,10 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
             case DotnetWhatIsCommand whatIs:
                 return WhatIs(whatIs.Term);
             case CleanCommand clean:
-                return Clean(clean.Expunge, clean.DryRun);
+                {
+                    using var held = clean.DryRun ? null : LockState("clean", CancellationToken.None);
+                    return Clean(clean.Expunge, clean.DryRun);
+                }
             case CacheKeygenCommand keygen:
                 {
                     var (publicKey, signingKey) = Cache.CacheKey.Generate(keygen.Algorithm);
@@ -488,6 +493,35 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
         CancellationToken cancel)
     {
         RefuseWithoutSandbox();
+        var held = LockState(kind.ToString().ToLowerInvariant(), cancel);
+        try
+        {
+            return await LockedBuildAsync(labels, flags, kind, programArguments, () => { held?.Dispose(); held = null; }, cancel)
+                .ConfigureAwait(false);
+        }
+        finally
+        {
+            held?.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// The module's state lock, held while a command writes <c>.tazel/</c>; null outside a module, where the command
+    /// fails on its own.
+    /// </summary>
+    private Project.StateLock? LockState(string command, CancellationToken cancel) =>
+        ModuleFiles.RootOf(workingDirectory) is { } root ? Project.StateLock.Acquire(root, command, reporter.Status, cancel) : null;
+
+    private async Task<int> WithStateLockAsync(string command, Func<Task<int>> work, CancellationToken cancel)
+    {
+        using var held = LockState(command, cancel);
+        return await work().ConfigureAwait(false);
+    }
+
+    private async Task<int> LockedBuildAsync(
+        IReadOnlyList<string> labels, BuildFlags flags, BuildKind kind, IReadOnlyList<string>? programArguments,
+        Action release, CancellationToken cancel)
+    {
         if (flags.Locked || flags.Frozen)
         {
             var lockErrors = await ModulesCommands.CheckLockedAsync(workingDirectory, TazelVersion).ConfigureAwait(false);
@@ -515,7 +549,8 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
         return kind switch
         {
             BuildKind.Test or BuildKind.Coverage => await FinishTestsAsync(built, kind, cancel).ConfigureAwait(false),
-            BuildKind.Run => built.Succeeded ? RunProgram(built, programArguments) : 1,
+            // The program is the user's, not a writer of .tazel/: another command may build while it runs.
+            BuildKind.Run => built.Succeeded ? RunAfter(release, built, programArguments) : 1,
             _ => FinishBuild(built, selected.Count),
         };
     }
@@ -647,6 +682,12 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
         var reported = kind != BuildKind.Coverage ||
             await CoverageReport.WriteAsync(built.Planner, built.Chooser, tests, reporter, cancel).ConfigureAwait(false);
         return passed && reported ? 0 : 1;
+    }
+
+    private static int RunAfter(Action release, Built built, IReadOnlyList<string>? programArguments)
+    {
+        release();
+        return RunProgram(built, programArguments);
     }
 
     private static int RunProgram(Built built, IReadOnlyList<string>? programArguments)
