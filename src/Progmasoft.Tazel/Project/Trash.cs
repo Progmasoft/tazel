@@ -167,6 +167,72 @@ public static class Trash
         return chosen;
     }
 
+    /// <summary>The file in <c>$TAZEL_HOME</c> whose time records the last automatic GC; it is also its lock.</summary>
+    public static string CollectStamp { get; } = "trash-gc.stamp";
+
+    /// <summary>
+    /// The automatic GC: unless it ran less than <paramref name="interval"/> ago, or another Tazel holds its lock,
+    /// removes the entries older than <paramref name="maxAge"/>, then the oldest while the Trash holds more than
+    /// <paramref name="maxBytes"/>. Returns what it removed.
+    /// </summary>
+    public static IReadOnlyList<Entry> Collect(TimeSpan maxAge, long maxBytes, TimeSpan interval)
+    {
+        var home = TazelHome.Directory();
+        if (!Directory.Exists(Path.Combine(home, "Projects")))
+        {
+            return [];
+        }
+
+        var stamp = Path.Combine(home, CollectStamp);
+        if (File.Exists(stamp) && DateTime.UtcNow - File.GetLastWriteTimeUtc(stamp) < interval)
+        {
+            return [];
+        }
+
+        FileStream gate;
+        try
+        {
+            gate = new FileStream(stamp, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        }
+        catch (IOException)
+        {
+            return [];
+        }
+
+        using (gate)
+        {
+            var now = DateTimeOffset.UtcNow;
+            var entries = List();
+            var removed = entries.Where(entry => now - entry.MovedAt > maxAge).ToList();
+            var left = entries.Except(removed).OrderBy(entry => entry.MovedAt).ToList();
+            var total = left.Sum(entry => entry.Bytes);
+            foreach (var entry in left)
+            {
+                if (total <= maxBytes)
+                {
+                    break;
+                }
+
+                removed.Add(entry);
+                total -= entry.Bytes;
+            }
+
+            foreach (var entry in removed)
+            {
+                Directory.Delete(entry.Location, recursive: true);
+                File.Delete(InfoPath(entry.Location));
+            }
+
+            // Written through the locked handle itself, which also moves the file's time to now: no second handle,
+            // which Windows would refuse while this one holds the file.
+            var when = Encoding.UTF8.GetBytes(DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture) + "\n");
+            gate.SetLength(0);
+            gate.Write(when);
+            gate.Flush(flushToDisk: true);
+            return removed;
+        }
+    }
+
     /// <summary>The fingerprint of a directory's contents: 64 lowercase hexadecimal digits.</summary>
     public static string FingerprintOf(string directory)
     {

@@ -3,6 +3,7 @@
 
 using System;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using Progmasoft.Tazel.Cli;
 using Progmasoft.Tazel.Dsl.Configuration;
@@ -164,6 +165,83 @@ public sealed class TrashTests : IDisposable
         Assert.True(File.Exists(Path.Combine(State, "out", "lib", "a.o")));
         Assert.False(Directory.Exists(destination));
         Assert.False(Directory.Exists(destination + ".partial"));
+    }
+
+    private Trash.Entry Expunge(string text)
+    {
+        FillState(text);
+        return Trash.MoveIn(_module.Root, State);
+    }
+
+    private void Age(Trash.Entry entry, TimeSpan by)
+    {
+        var info = entry.Location + Trash.InfoSuffix;
+        var record = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(info))!;
+        record["MovedAt"] = entry.MovedAt - by;
+        File.WriteAllText(info, record.ToJsonString());
+    }
+
+    [Fact]
+    public void TheAutomaticGcRemovesByAgeThenOldestBySize()
+    {
+        var old = Expunge("old");
+        Age(old, TimeSpan.FromDays(40));
+        var middle = Expunge("middle entry");
+        Age(middle, TimeSpan.FromDays(2));
+        var young = Expunge("young");
+
+        var removed = Trash.Collect(TimeSpan.FromDays(30), young.Bytes + 4, TimeSpan.Zero);
+        Assert.Equal([old.Fingerprint, middle.Fingerprint], removed.Select(entry => entry.Fingerprint).Order());
+        Assert.Equal(young.Fingerprint, Assert.Single(Trash.List()).Fingerprint);
+    }
+
+    [Fact]
+    public void TheAutomaticGcRunsAtMostOncePerInterval()
+    {
+        var entry = Expunge("aged");
+        Age(entry, TimeSpan.FromDays(40));
+        File.WriteAllText(Path.Combine(_home, Trash.CollectStamp), "recent");
+
+        Assert.Empty(Trash.Collect(TimeSpan.FromDays(30), long.MaxValue, TimeSpan.FromDays(1)));
+        Assert.Single(Trash.List());
+        File.SetLastWriteTimeUtc(Path.Combine(_home, Trash.CollectStamp), DateTime.UtcNow.AddDays(-2));
+        Assert.Single(Trash.Collect(TimeSpan.FromDays(30), long.MaxValue, TimeSpan.FromDays(1)));
+    }
+
+    [Fact]
+    public void TheAutomaticGcSkipsWhileAnotherTazelHoldsItsLock()
+    {
+        var entry = Expunge("aged");
+        Age(entry, TimeSpan.FromDays(40));
+        using var held = new FileStream(Path.Combine(_home, Trash.CollectStamp), FileMode.Create, FileAccess.ReadWrite, FileShare.None);
+        Assert.Empty(Trash.Collect(TimeSpan.FromDays(30), long.MaxValue, TimeSpan.Zero));
+        Assert.Single(Trash.List());
+    }
+
+    [Fact]
+    public void TrashLimitsComeFromTheUsersOptionsOnly()
+    {
+        Directory.CreateDirectory(Path.Combine(_home, "User"));
+        File.WriteAllText(Path.Combine(_home, "User", "tazel_options.txt"), "trash-max-age: 7;\ntrash-max-size: 512;\n");
+        var options = Dsl.Options.TazelOptionsFile.Effective(_module.Root).Options;
+        Assert.Equal(7, options.TrashMaxAgeDays);
+        Assert.Equal(512, options.TrashMaxSizeMiB);
+
+        _module.Write("tazel_options.txt", "trash-max-age: 1;\n");
+        var error = Assert.Throws<Dsl.Options.TazelOptionsException>(() => Dsl.Options.TazelOptionsFile.Effective(_module.Root));
+        Assert.Contains("only the user's own", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TrashLimitsKeepTheirDefaultsAndRefuseBadValues()
+    {
+        var defaults = new Dsl.Options.TazelOptions();
+        Assert.Equal(30, defaults.TrashMaxAgeDays);
+        Assert.Equal(10240, defaults.TrashMaxSizeMiB);
+
+        Directory.CreateDirectory(Path.Combine(_home, "User"));
+        File.WriteAllText(Path.Combine(_home, "User", "tazel_options.txt"), "trash-max-age: soon;\n");
+        Assert.Throws<Dsl.Options.TazelOptionsException>(() => Dsl.Options.TazelOptionsFile.Effective(_module.Root));
     }
 
     [Theory]
