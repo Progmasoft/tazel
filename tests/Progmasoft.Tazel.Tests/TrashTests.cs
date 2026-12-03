@@ -53,23 +53,23 @@ public sealed class TrashTests : IDisposable
     public void TheFingerprintFollowsContentsAndNamesNotTimes()
     {
         FillState();
-        var first = Trash.Fingerprint(State);
+        var first = Trash.FingerprintOf(State);
         Assert.Matches("^[0-9a-f]{64}$", first);
         File.SetLastWriteTimeUtc(Path.Combine(State, "notes.txt"), DateTime.UtcNow.AddDays(-3));
-        Assert.Equal(first, Trash.Fingerprint(State));
+        Assert.Equal(first, Trash.FingerprintOf(State));
 
         File.WriteAllText(Path.Combine(State, "notes.txt"), "changed");
-        Assert.NotEqual(first, Trash.Fingerprint(State));
+        Assert.NotEqual(first, Trash.FingerprintOf(State));
         File.WriteAllText(Path.Combine(State, "notes.txt"), "kept");
         File.Move(Path.Combine(State, "notes.txt"), Path.Combine(State, "renamed.txt"));
-        Assert.NotEqual(first, Trash.Fingerprint(State));
+        Assert.NotEqual(first, Trash.FingerprintOf(State));
     }
 
     [Fact]
     public async Task ExpungeMovesTheCacheToTheTrashAndRestoreBringsItBack()
     {
         FillState();
-        var fingerprint = Trash.Fingerprint(State);
+        var fingerprint = Trash.FingerprintOf(State);
 
         var (status, output) = await RunAsync(_module.Root, "clean", "--expunge");
         Assert.Equal(0, status);
@@ -145,12 +145,12 @@ public sealed class TrashTests : IDisposable
     public void AMoveAcrossFileSystemsCopiesChecksAndOnlyThenDeletes()
     {
         FillState();
-        var fingerprint = Trash.Fingerprint(State);
+        var fingerprint = Trash.FingerprintOf(State);
         var destination = Path.Combine(_home, "moved");
 
         Trash.Move(State, destination, fingerprint, forceCopy: true);
         Assert.False(Directory.Exists(State));
-        Assert.Equal(fingerprint, Trash.Fingerprint(destination));
+        Assert.Equal(fingerprint, Trash.FingerprintOf(destination));
         Assert.False(Directory.Exists(destination + ".partial"));
     }
 
