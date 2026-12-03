@@ -124,6 +124,62 @@ public sealed class RegistryResolutionTests : IDisposable
     }
 
     [Fact]
+    public void RegistriesComeFromTheFileInPriorityOrderAndTazelHttpsIsHttps()
+    {
+        using var module = new TemporaryModule().Write("MODULE.csx", TemporaryModule.ModuleFile).Write("tazel_registries.txt", """
+            1. mirror
+              "tazel+https://mirror.example.com:8443/modules"
+            2. portal-modules
+            """);
+        using var registries = Registries.For(module.Root, vendor: null, offline: false);
+        Assert.Equal(["mirror", "portal-modules"], registries.Clients.Select(client => client.Name));
+        Assert.Equal("https://mirror.example.com:8443/modules", registries.Clients[0].Address.AbsoluteUri);
+        Assert.Same(registries.Clients[1], registries.Find("PORTAL-MODULES"));
+        Assert.Null(registries.Find(null));
+    }
+
+    [Theory]
+    [InlineData("tazel+ssh://reg.example.com/modules")]
+    [InlineData("tazel://reg.example.com/modules")]
+    public void RegistriesThisTazelCannotReachAreNamed(string address)
+    {
+        using var module = new TemporaryModule().Write("MODULE.csx", TemporaryModule.ModuleFile)
+            .Write("tazel_registries.txt", $"1. later\n  \"{address}\"\n");
+        var error = Assert.Throws<Project.ProjectException>(() => Registries.For(module.Root, vendor: null, offline: false));
+        Assert.Contains("come with the Tazel protocol", error.Message, StringComparison.Ordinal);
+        Assert.Contains("later", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ATimeoutIsRetriedLikeA5xx()
+    {
+        var was = PortalModulesClient.RequestTimeout;
+        PortalModulesClient.RequestTimeout = TimeSpan.FromMilliseconds(50);
+        try
+        {
+            using var client = new PortalModulesClient(new Uri("https://slow.example"), new SlowHandler(), name: "slow");
+            var error = await Assert.ThrowsAsync<Project.ProjectException>(
+                () => client.ManifestAsync("com.example", "base", TestContext.Current.CancellationToken));
+            Assert.Contains("did not answer within", error.Message, StringComparison.Ordinal);
+            Assert.Contains("3 times", error.Message, StringComparison.Ordinal);
+        }
+        finally
+        {
+            PortalModulesClient.RequestTimeout = was;
+        }
+    }
+
+    /// <summary>Never answers before the request is canceled.</summary>
+    private sealed class SlowHandler : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            return new HttpResponseMessage(HttpStatusCode.OK);
+        }
+    }
+
+    [Fact]
     public async Task ATimeoutOrA5xxIsRetriedTwice()
     {
         var stub = new Stub().Answer(ManifestPath,

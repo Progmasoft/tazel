@@ -121,12 +121,12 @@ internal sealed class PortalModulesClient : IDisposable
     /// </summary>
     public PortalModulesClient(
         Uri? address = null, HttpMessageHandler? handler = null, string? vendor = null, bool offline = false,
-        string name = Dsl.Registries.TazelRegistriesFile.PortalModulesKeywordConst, string? token = null, string? cache = null)
+        string? name = null, string? token = null, string? cache = null)
     {
         _vendor = vendor;
         _cache = cache;
         Offline = offline;
-        Name = name;
+        Name = name ?? Dsl.Registries.TazelRegistriesFile.PortalModulesKeyword;
         Address = address ?? new Uri(Environment.GetEnvironmentVariable("TAZEL_PORTAL_MODULES_URL") is { Length: > 0 } set
             ? set.TrimEnd('/')
             : DefaultAddress);
@@ -355,60 +355,67 @@ internal sealed class PortalModulesClient : IDisposable
         }
 
         var uri = new Uri($"{Base}/{path}");
-        for (var attempt = 0; ; attempt++)
+        var failure = "";
+        for (var attempt = 0; attempt <= Backoff.Count; attempt++)
         {
-            using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancel);
-            limit.CancelAfter(RequestTimeout);
-            string failure;
-            try
+            if (attempt > 0)
             {
-                using var request = new HttpRequestMessage(HttpMethod.Get, uri);
-                if (etag is not null)
-                {
-                    request.Headers.TryAddWithoutValidation("If-None-Match", etag);
-                }
-
-                using var response = await _http.SendAsync(request, limit.Token).ConfigureAwait(false);
-                switch (response.StatusCode)
-                {
-                    case HttpStatusCode.NotModified when etag is not null:
-                        return (null, etag, true);
-                    case HttpStatusCode.NotFound:
-                        return (null, null, false);
-                    case HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden:
-                        throw new ProjectException(
-                            $"the registry {Name} refused {uri} ({(int)response.StatusCode}): check its credentials " +
-                            $"(tazel login --registry {Name})");
-                }
-
-                if (response.IsSuccessStatusCode)
-                {
-                    var text = await response.Content.ReadAsStringAsync(limit.Token).ConfigureAwait(false);
-                    return (text, response.Headers.ETag?.ToString(), false);
-                }
-
-                if ((int)response.StatusCode < 500)
-                {
-                    throw new ProjectException($"the registry {Name}: {uri} answered {(int)response.StatusCode}");
-                }
-
-                failure = $"answered {(int)response.StatusCode}";
-            }
-            catch (OperationCanceledException) when (!cancel.IsCancellationRequested)
-            {
-                failure = $"did not answer within {RequestTimeout.TotalSeconds:0} s";
-            }
-            catch (HttpRequestException error)
-            {
-                throw new ProjectException($"the registry {Name} at {Address} cannot be reached: {error.Message}", error);
+                await Task.Delay(Backoff[attempt - 1], cancel).ConfigureAwait(false);
             }
 
-            if (attempt >= Backoff.Count)
+            var outcome = await GetOnceAsync(uri, etag, cancel).ConfigureAwait(false);
+            if (outcome.Failure is null)
             {
-                throw new ProjectException($"the registry {Name}: {uri} {failure}, {attempt + 1} times");
+                return outcome.Answer;
             }
 
-            await Task.Delay(Backoff[attempt], cancel).ConfigureAwait(false);
+            failure = outcome.Failure;
         }
+
+        throw new ProjectException($"the registry {Name}: {uri} {failure}, {Backoff.Count + 1} times");
+    }
+
+    /// <summary>One GET: its answer, or why it may be retried (a timeout or a 5xx).</summary>
+    private async Task<((string? Text, string? ETag, bool Unchanged) Answer, string? Failure)> GetOnceAsync(
+        Uri uri, string? etag, CancellationToken cancel)
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancel);
+        limit.CancelAfter(RequestTimeout);
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, uri);
+            if (etag is not null)
+            {
+                request.Headers.TryAddWithoutValidation("If-None-Match", etag);
+            }
+
+            using var response = await _http.SendAsync(request, limit.Token).ConfigureAwait(false);
+            return await AnswerAsync(uri, etag, response, limit.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!cancel.IsCancellationRequested)
+        {
+            return (default, $"did not answer within {RequestTimeout.TotalSeconds:0} s");
+        }
+        catch (HttpRequestException error)
+        {
+            throw new ProjectException($"the registry {Name} at {Address} cannot be reached: {error.Message}", error);
+        }
+    }
+
+    private async Task<((string? Text, string? ETag, bool Unchanged) Answer, string? Failure)> AnswerAsync(
+        Uri uri, string? etag, HttpResponseMessage response, CancellationToken cancel)
+    {
+        var code = (int)response.StatusCode;
+        return response.StatusCode switch
+        {
+            HttpStatusCode.NotModified when etag is not null => ((null, etag, true), null),
+            HttpStatusCode.NotFound => ((null, null, false), null),
+            HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => throw new ProjectException(
+                $"the registry {Name} refused {uri} ({code}): check its credentials (tazel login --registry {Name})"),
+            _ when response.IsSuccessStatusCode =>
+                ((await response.Content.ReadAsStringAsync(cancel).ConfigureAwait(false), response.Headers.ETag?.ToString(), false), null),
+            _ when code >= 500 => (default, $"answered {code}"),
+            _ => throw new ProjectException($"the registry {Name}: {uri} answered {code}"),
+        };
     }
 }
