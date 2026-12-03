@@ -316,6 +316,7 @@ public sealed class PortalTests
         var written = Lock.Lockfile.Read(lockPath);
         var json = written.Modules.Single(m => m.Key == "com.example:json");
         Assert.Equal("registry", json.SourceKind);
+        Assert.Equal("portal-modules", json.Registry);
         Assert.Matches("^[0-9a-f]{64}$", json.ManifestSha256);
         var archive = Path.Combine(served.Root, "com.example", "json", "2.0.0", "com.example.json-2.0.0.tazel.tar.xz");
         Assert.Equal(Archive.Sha256Sums.Sha256(archive), json.ArchiveSha256);

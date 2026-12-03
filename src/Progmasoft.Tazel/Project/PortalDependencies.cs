@@ -20,6 +20,9 @@ namespace Progmasoft.Tazel.Project;
 /// <param name="Version">The version chosen.</param>
 internal sealed record ResolvedModule(string Repository, string Group, string Module, NuGetVersion Version)
 {
+    /// <summary>The registry it was resolved from, as the lock records it; null for the first one.</summary>
+    public string? Registry { get; init; }
+
     public string Key => $"{Group}:{Module}";
 
     public string BaseName => ModuleArchive.BaseName(Group, Module, Version.ToNormalizedString());

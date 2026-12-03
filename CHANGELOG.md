@@ -36,6 +36,11 @@
   otherwise resolves and writes it, with manifest and archive SHA-256s; `tazel update` moves to the newest allowed
   versions. Local modules carry their own Portal requests into the resolution. Manifest dependencies have no `test`
   field. `tazel vendor` stores manifests.
+- Resolution asks the registries of `tazel_registries.txt` in priority order: only a 404 for a module's manifest moves
+  to the next registry, any other failure is an error naming the registry (401/403 with a `tazel login` hint, 5xx and
+  timeouts after two retries). `Registry =` pins one registry; the lock records each module's registry; tokens come
+  from `TAZEL_REGISTRY_<NAME>_TOKEN`. Manifests are cached in `$TAZEL_HOME/Cache/registries/<key>/` with ETags and
+  revalidated with `If-None-Match`; `--offline` reads the cache.
 
 ## 0.5.0 - 2026-12-03
 
