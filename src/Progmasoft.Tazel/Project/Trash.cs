@@ -54,7 +54,7 @@ public static class Trash
         ArgumentNullException.ThrowIfNull(state);
         var trash = Path.Combine(ProjectKey.Directory(moduleRoot, create: true), "Trash");
         Directory.CreateDirectory(trash);
-        var fingerprint = Fingerprint(state);
+        var fingerprint = FingerprintOf(state);
         var destination = Path.Combine(trash, EntryPrefix + fingerprint);
         if (Directory.Exists(destination) || File.Exists(destination))
         {
@@ -234,7 +234,7 @@ public static class Trash
     }
 
     /// <summary>The fingerprint of a directory's contents: 64 lowercase hexadecimal digits.</summary>
-    public static string Fingerprint(string directory)
+    public static string FingerprintOf(string directory)
     {
         ArgumentNullException.ThrowIfNull(directory);
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
@@ -301,7 +301,7 @@ public static class Trash
         }
 
         CopyTree(source, partial);
-        var copied = Fingerprint(partial);
+        var copied = FingerprintOf(partial);
         if (copied != fingerprint)
         {
             Directory.Delete(partial, recursive: true);
