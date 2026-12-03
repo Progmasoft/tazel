@@ -85,26 +85,42 @@ public static class AbiFingerprint
             pendingSpace = false;
         }
 
-        if (ch == '"' && IsRawStringStart(source, i))
+        if (TryCopyVerbatim(source, ref i, sb))
         {
-            CopyRawStringLiteral(source, ref i, sb);
-            return i;
-        }
-
-        if (ch == '<' && IsIncludeLine(sb))
-        {
-            CopyHeaderName(source, ref i, sb);
-            return i;
-        }
-
-        if (ch == '"' || (ch == '\'' && !IsDigitSeparator(source, i)))
-        {
-            CopyQuotedLiteral(source, ref i, ch, sb);
             return i;
         }
 
         sb.Append(ch);
         return i + 1;
+    }
+
+    /// <summary>
+    /// Copies, unchanged, a token whose text is never a comment and whose spacing matters: a raw string, a header name
+    /// of an include line, or a string or character literal. Returns false when the character at
+    /// <paramref name="i"/> starts none of them.
+    /// </summary>
+    private static bool TryCopyVerbatim(string source, ref int i, StringBuilder sb)
+    {
+        var ch = source[i];
+        if (ch == '"' && IsRawStringStart(source, i))
+        {
+            CopyRawStringLiteral(source, ref i, sb);
+            return true;
+        }
+
+        if (ch == '<' && IsIncludeLine(sb))
+        {
+            CopyHeaderName(source, ref i, sb);
+            return true;
+        }
+
+        if (ch == '"' || (ch == '\'' && !IsDigitSeparator(source, i)))
+        {
+            CopyQuotedLiteral(source, ref i, ch, sb);
+            return true;
+        }
+
+        return false;
     }
 
     /// <summary>
