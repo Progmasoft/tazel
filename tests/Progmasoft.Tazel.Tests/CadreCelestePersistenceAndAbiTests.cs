@@ -122,6 +122,29 @@ public sealed class CadreCelestePersistenceAndAbiTests
         Assert.Equal(3, downstreamBuilds);
     }
 
+    [Theory]
+    [InlineData("auto s = R\"(say \"hi  there\")\";", "auto s = R\"(say \"hi there\")\";")]
+    [InlineData("auto s = R\"(a // not a comment)\";", "auto s = R\"(a // still not a comment)\";")]
+    [InlineData("auto s = u8R\"x(a \"b\" )\" c)x\";", "auto s = u8R\"x(a \"b\" )\"  c)x\";")]
+    [InlineData("int n = 1'000; auto s = \"a  b\";", "int n = 1'000; auto s = \"a b\";")]
+    [InlineData("int n = 0x1'F; char c = 'x'; auto s = \"p  q\";", "int n = 0x1'F; char c = 'x'; auto s = \"p q\";")]
+    [InlineData("#include <dir//a.h>", "#include <dir//b.h>")]
+    [InlineData("#import <dir/x y.h>", "#import <dir/x  y.h>")]
+    public void AbiHeaderTokenHashSeesChangesInsideLiteralsAndHeaderNames(string before, string after)
+    {
+        Assert.NotEqual(AbiFingerprint.HashHeaderTokens(before), AbiFingerprint.HashHeaderTokens(after));
+    }
+
+    [Theory]
+    [InlineData("int n = 1'000;  // note", "int n = 1'000; /* other note */")]
+    [InlineData("char c = 'a';   int x;", "char c = 'a'; int x; // trailing")]
+    [InlineData("#include <a/b.h>   // why", "#include <a/b.h>")]
+    [InlineData("auto s = R\"(x)\";   // c", "auto s = R\"(x)\";")]
+    public void AbiHeaderTokenHashIgnoresCommentsAndSpacingAroundLiterals(string before, string after)
+    {
+        Assert.Equal(AbiFingerprint.HashHeaderTokens(before), AbiFingerprint.HashHeaderTokens(after));
+    }
+
     [Fact]
     public void ExportedSymbolFingerprintIsOrderIndependentAndSensitiveToSignatureChanges()
     {
