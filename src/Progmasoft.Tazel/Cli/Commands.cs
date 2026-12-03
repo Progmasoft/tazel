@@ -375,6 +375,12 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
             Directory.Delete(directory, recursive: true);
         }
 
+        // The action records describe the outputs just removed; none may stay as a valid result (Next.md §15).
+        if (!expunge)
+        {
+            ActionStore.Remove(Path.Combine(state, ActionStore.FileName));
+        }
+
         reporter.Success(expunge ? $"{state} does not exist; nothing to move" : "removed the outputs");
         return 0;
     }
@@ -618,8 +624,9 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
         var remoteActions = remoteCache is null ? null : RemoteActionsOf(remoteCache, cacheSettings!.Remote!.Settings, digests);
         var reasons = new RebuildReasonLog();
         var timeline = new BuildTimeline();
+        using var store = ActionStore.Open(planner.Layout.Full(ModuleFiles.StateDirectory), reporter.Status);
         var executor = new Executor(buildOptions.Jobs, buildOptions.KeepGoing || kind is BuildKind.Test or BuildKind.Coverage,
-            new ActionCache(digests, enabled: cacheSettings?.Local ?? true), reporter, remoteActions, buildOptions.CachePolicy,
+            new ActionCache(digests, store, enabled: cacheSettings?.Local ?? true), reporter, remoteActions, buildOptions.CachePolicy,
             planner.Layout.Full($"{ModuleFiles.StateDirectory}/forced"), reasons, timeline);
         bool succeeded;
         try

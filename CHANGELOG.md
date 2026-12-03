@@ -5,6 +5,13 @@
 
 ## Unreleased
 
+- Action records move from a `<first output>.action` file beside each output into one SQLite index,
+  `.tazel/state.sqlite3` (WAL, schema 1 in `user_version`), keyed by an ActionId: the SHA-256 of the target's label, the
+  action's kind and the path of its first output, so it separates configurations and survives content changes. Each
+  file of a record carries its role (input, discovered from the depfile, or output). An index of another schema, or one
+  that is not a database, is replaced by an empty one with a status line, and every action runs once. The first build
+  after upgrading runs every action once; `tazel cache validate` lists the old `*.action` files as leftovers and
+  `tazel cache repair` removes them.
 - `tazel clean --expunge` moves `.tazel/` to `$TAZEL_HOME/Projects/<key>/Trash/.tazel-<fingerprint>`, named by the
   SHA-256 of its contents, instead of deleting it; an entry is never overwritten, and a move across file systems is
   copied, checked and only then deleted. New `tazel trash list|size|restore <fingerprint>|empty [--older-than <days>]

@@ -41,8 +41,9 @@ public sealed class RebuildReasonsTests
         var (first, second) = Pipeline(root, firstCommand);
         second.Prerequisites.Add(first);
         var reasons = new RebuildReasonLog();
+        using var store = ActionStore.Open(Path.Combine(root, ".tazel"));
         using var reporter = new Reporter(MessageFormat.Jsonl, new StringWriter(), When.Never, true, When.Never);
-        var executor = new Executor(1, false, new ActionCache(new Digests()), reporter, null, CachePolicy.Normal, null, reasons);
+        var executor = new Executor(1, false, new ActionCache(new Digests(), store), reporter, null, CachePolicy.Normal, null, reasons);
         Assert.True(await executor.RunAsync([second], TestContext.Current.CancellationToken));
         return reasons;
     }

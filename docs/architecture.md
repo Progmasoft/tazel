@@ -47,7 +47,9 @@
 5. `ToolchainChooser` picks the toolchain of each family; `Planner` turns each target into actions: one compilation
    per file, then the archive or the link, or one zig command.
 6. `Executor` runs the actions as soon as what they read is made, at most `--jobs` at once, skipping each one the
-   `ActionCache` finds current.
+   `ActionCache` finds current. The records it compares against are rows of `.tazel/state.sqlite3`, the module's
+   `ActionStore`: one per action, keyed by its ActionId (the SHA-256 of its target's label, its kind and the path of its
+   first output), with the digest of every input, discovered header and output.
 7. `TestRunner` runs the tests that were built, in their runfiles directories, and the reporter prints the summary.
 
 ## The archive of a module

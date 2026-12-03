@@ -41,6 +41,18 @@ public sealed class CacheCheckTests
         Assert.Equal(0, (await Tazel(module, "test", "//:t")).Status);
     }
 
+    private static ActionRecord? RecordOf(TemporaryModule module, string output)
+    {
+        using var store = ActionStore.Open(Path.Combine(module.Root, ".tazel"));
+        return store.All().SingleOrDefault(record => record.Output == output);
+    }
+
+    private static string Text(ActionRecord? record) =>
+        record is null ? "" : $"{record.Id} {record.Key} {string.Join(' ', record.Files)}";
+
+    private static ActionRecord Record(string id, string output, params (string Path, string Digest, RecordedRole Role)[] files) =>
+        new(id, output, new string('a', 64), ActionKind.Compile, "//:x", [.. files.Select(file => new RecordedFile(file.Path, file.Digest, file.Role))]);
+
     private static string Object(TemporaryModule module, string name) =>
         Directory.EnumerateFiles(Path.Combine(module.Root, ".tazel"), name, SearchOption.AllDirectories).Single();
 
@@ -87,16 +99,31 @@ public sealed class CacheCheckTests
         Assert.Equal(1, status);
         Assert.Contains("error[E0508]", output, StringComparison.Ordinal);
         Assert.Contains("two.c.o changed while its inputs are as recorded", output, StringComparison.Ordinal);
-        Assert.True(File.Exists(two + ".action"));
-        var stale = Object(module, "main.c.o.action");
-        var staleText = File.ReadAllText(stale);
+        Assert.NotNull(RecordOf(module, two));
+        var stale = RecordOf(module, Object(module, "main.c.o"));
         (status, output) = await Tazel(module, "cache", "repair");
         Assert.True(status == 0, output);
-        Assert.False(File.Exists(two + ".action"));
-        Assert.Equal(staleText, File.ReadAllText(stale));
+        Assert.Null(RecordOf(module, two));
+        // The stale record is left to the next build, as it was.
+        Assert.Equal(Text(stale), Text(RecordOf(module, Object(module, "main.c.o"))));
         Assert.Equal(0, (await Tazel(module, "cache", "validate")).Status);
         (_, output) = await Tazel(module, "build", "//:app");
         Assert.Contains("Compiling //:app two.c", output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task CleanRemovesTheRecordsWithTheOutputs()
+    {
+        SkipWithoutCompiler();
+        using var module = Sample();
+        await Built(module);
+        var index = Path.Combine(module.Root, ".tazel", ActionStore.FileName);
+        Assert.True(File.Exists(index));
+        Assert.Equal(0, (await Tazel(module, "clean")).Status);
+        Assert.False(File.Exists(index));
+        var (status, output) = await Tazel(module, "cache", "validate");
+        Assert.True(status == 0, output);
+        Assert.Contains("action records: 0 valid, 0 stale, 0 broken", output, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -105,11 +132,9 @@ public sealed class CacheCheckTests
         using var module = Sample();
         var state = Path.Combine(module.Root, ".tazel");
         var digest = new string('a', 64);
+        string Out(string name) => Path.Combine(state, "out", "x", name);
         module.Write(".tazel/out/x/good.o", "object")
-            .Write(".tazel/out/x/good.o.action", $"key {digest}\nfile {Digests.Sha256("object"u8.ToArray())} {Path.Combine(state, "out", "x", "good.o")}\n")
-            .Write(".tazel/out/x/bad.o.action", "not a record\n")
-            .Write(".tazel/out/x/lost.o.action", $"key {digest}\nfile {digest} {Path.Combine(state, "out", "x", "lost.o")}\n")
-            .Write(".tazel/out/x/other.o.action", $"key {digest}\nfile {digest} {Path.Combine(state, "out", "x", "elsewhere.o")}\n")
+            .Write(".tazel/out/x/old.o.action", "a record of Tazel before the index\n")
             .Write(".tazel/out/x/half.o.1234.partial", "")
             .Write(".tazel/testlogs/.passed/_kept", digest)
             .Write(".tazel/testlogs/kept/test.log", "ok")
@@ -119,14 +144,22 @@ public sealed class CacheCheckTests
             .Write($".tazel/scripts/{new string('b', 64)}.dll", "not an assembly")
             .Write(".tazel/scripts/name.dll", "");
         File.Copy(typeof(CacheChecks).Assembly.Location, Path.Combine(state, "scripts", new string('c', 64) + ".dll"));
+        using (var store = ActionStore.Open(state))
+        {
+            store.Write(Record("good", Out("good.o"), (Out("good.o"), Digests.Sha256("object"u8.ToArray()), RecordedRole.Output)));
+            store.Write(Record("lost", Out("lost.o"), (Out("lost.o"), digest, RecordedRole.Output)));
+            store.Write(Record("other", Out("other.o"), (Out("elsewhere.o"), digest, RecordedRole.Output)));
+        }
+
         var checks = new CacheChecks(module.Root);
         var actions = checks.Actions();
         Assert.Equal(1, actions.Valid);
-        Assert.Equal(["bad.o.action", "lost.o.action", "other.o.action"], actions.Broken.Select(entry => Path.GetFileName(entry.File)));
-        Assert.Contains("does not start with the key", actions.Broken[0].Reason, StringComparison.Ordinal);
-        Assert.Contains("is gone while its inputs are as recorded", actions.Broken[1].Reason, StringComparison.Ordinal);
-        Assert.Contains("does not name the output", actions.Broken[2].Reason, StringComparison.Ordinal);
-        Assert.Single(actions.Leftovers);
+        Assert.Equal(["lost.o", "other.o"], actions.Broken.Select(entry => Path.GetFileName(entry.File)));
+        Assert.Contains("is gone while its inputs are as recorded", actions.Broken[0].Reason, StringComparison.Ordinal);
+        Assert.Contains("does not name the output", actions.Broken[1].Reason, StringComparison.Ordinal);
+        Assert.Equal(["half.o.1234.partial", "old.o.action"], actions.Leftovers.Select(Path.GetFileName));
+        actions.Broken[0].Remove!();
+        Assert.Single(checks.Actions().Broken);
         var tests = checks.Tests();
         Assert.Equal(1, tests.Valid);
         Assert.Equal(["_alone", "pkg_t"], tests.Broken.Select(entry => Path.GetFileName(entry.File)).Order(StringComparer.Ordinal));

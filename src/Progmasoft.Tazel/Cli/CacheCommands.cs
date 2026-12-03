@@ -16,26 +16,47 @@ namespace Progmasoft.Tazel.Cli;
 /// <summary><c>tazel cache validate [--remote]</c> and <c>tazel cache repair [--remote]</c>.</summary>
 internal sealed record CacheCheckCommand(OutputOptions Output, bool Repair, bool Remote) : Command(Output);
 
+/// <summary>
+/// A broken entry of a cache: the file it is, or for an action record the output it is named after, why it is broken,
+/// and how <c>tazel cache repair</c> removes it; null deletes <paramref name="File"/>.
+/// </summary>
+internal sealed record BrokenEntry(string File, string Reason, Action? Remove = null);
+
 /// <summary>What the local caches hold, by kind.</summary>
-internal sealed record CacheCensus(int Valid, int Stale, IReadOnlyList<(string File, string Reason)> Broken, IReadOnlyList<string> Leftovers);
+internal sealed record CacheCensus(int Valid, int Stale, IReadOnlyList<BrokenEntry> Broken, IReadOnlyList<string> Leftovers);
 
 /// <summary>
-/// Checks the caches of a module. An action record is valid when every file it names has the digest it recorded;
-/// stale when an input changed, which only means the next build runs it; broken when it cannot be read, or the
-/// output it is named after is missing or changed while everything else is as recorded. A test result is broken
+/// Checks the caches of a module. An action record of <c>.tazel/state.sqlite3</c> is valid when every file it names has
+/// the digest it recorded; stale when an input changed, which only means the next build runs it; broken when it does
+/// not name its own output, or that output is missing or changed while everything else is as recorded. The index is
+/// broken as a whole when it does not open or has another schema. Files a write left half done, and the
+/// <c>*.action</c> files of Tazel before the index, are leftovers. A test result is broken
 /// without its log or with a key that is not a digest. A compiled project file is broken when its metadata does not
-/// read; an empty one is the image of a file of usings only. Files a write left half done are leftovers.
+/// read; an empty one is the image of a file of usings only.
 /// </summary>
 internal sealed class CacheChecks(string root)
 {
     private readonly string _state = Path.Combine(root, ModuleFiles.StateDirectory);
 
-    /// <summary>The action records below <c>.tazel</c>.</summary>
+    /// <summary>The action records of <c>.tazel/state.sqlite3</c>, read without changing the database.</summary>
     public CacheCensus Actions()
     {
+        var leftovers = Files("*.partial").Concat(Files("*.action")).Order(StringComparer.Ordinal).ToList();
+        var path = Path.Combine(_state, ActionStore.FileName);
+        if (!File.Exists(path))
+        {
+            return new CacheCensus(0, 0, [], leftovers);
+        }
+
+        if (ActionStore.Problem(path) is { } problem)
+        {
+            return new CacheCensus(0, 0, [new BrokenEntry(path, problem, () => ActionStore.Remove(path))], leftovers);
+        }
+
         var (valid, stale) = (0, 0);
-        var broken = new List<(string, string)>();
-        foreach (var record in Files("*.action"))
+        var broken = new List<BrokenEntry>();
+        using var store = ActionStore.Open(_state);
+        foreach (var record in store.All())
         {
             switch (Classify(record, out var reason))
             {
@@ -46,12 +67,17 @@ internal sealed class CacheChecks(string root)
                     stale++;
                     break;
                 default:
-                    broken.Add((record, reason!));
+                    var id = record.Id;
+                    broken.Add(new BrokenEntry(record.Output, reason!, () =>
+                    {
+                        using var writable = ActionStore.Open(_state);
+                        writable.Delete(id);
+                    }));
                     break;
             }
         }
 
-        return new CacheCensus(valid, stale, broken, Files("*.partial").ToList());
+        return new CacheCensus(valid, stale, broken, leftovers);
     }
 
     /// <summary>The recorded passes of tests.</summary>
@@ -70,17 +96,17 @@ internal sealed class CacheChecks(string root)
             .Select(file => Path.GetRelativePath(logs, Path.GetDirectoryName(file)!).Replace('\\', '/'))
             .SelectMany(directory => new[] { directory.Replace('/', '_'), "_" + directory.Replace('/', '_') })
             .ToHashSet(StringComparer.Ordinal);
-        var (valid, broken) = (0, new List<(string, string)>());
+        var (valid, broken) = (0, new List<BrokenEntry>());
         foreach (var file in Directory.EnumerateFiles(passed).Order(StringComparer.Ordinal))
         {
             var key = File.ReadAllText(file);
             if (!IsDigest(key))
             {
-                broken.Add((file, "its key is not a SHA-256 digest"));
+                broken.Add(new BrokenEntry(file, "its key is not a SHA-256 digest"));
             }
             else if (!logged.Contains(Path.GetFileName(file)))
             {
-                broken.Add((file, "the log of the run it records is not there"));
+                broken.Add(new BrokenEntry(file, "the log of the run it records is not there"));
             }
             else
             {
@@ -100,16 +126,16 @@ internal sealed class CacheChecks(string root)
             return new CacheCensus(0, 0, [], []);
         }
 
-        var (valid, broken) = (0, new List<(string, string)>());
+        var (valid, broken) = (0, new List<BrokenEntry>());
         foreach (var file in Directory.EnumerateFiles(directory, "*.dll").Order(StringComparer.Ordinal))
         {
             if (!IsDigest(Path.GetFileNameWithoutExtension(file)))
             {
-                broken.Add((file, "its name is not the SHA-256 digest of a project file"));
+                broken.Add(new BrokenEntry(file, "its name is not the SHA-256 digest of a project file"));
             }
             else if (!ReadsAsAssembly(file))
             {
-                broken.Add((file, "it is not an assembly whose metadata reads"));
+                broken.Add(new BrokenEntry(file, "it is not an assembly whose metadata reads"));
             }
             else
             {
@@ -133,17 +159,19 @@ internal sealed class CacheChecks(string root)
         Broken,
     }
 
-    private static RecordState Classify(string record, out string? reason)
+    private static RecordState Classify(ActionRecord record, out string? reason)
     {
-        if (ReadRecord(record, out reason) is not { } files)
+        reason = null;
+        var files = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var file in record.Files)
         {
-            return RecordState.Broken;
+            files[file.Path] = file.Digest;
         }
 
-        var output = record[..^".action".Length];
+        var output = record.Output;
         if (!files.TryGetValue(output, out var recorded))
         {
-            reason = "it does not name the output it is kept beside";
+            reason = "its record does not name the output it is kept for";
             return RecordState.Broken;
         }
 
@@ -162,43 +190,6 @@ internal sealed class CacheChecks(string root)
         }
 
         return RecordState.Stale;
-    }
-
-    /// <summary>The files and digests a record lists, or null with the reason it is broken.</summary>
-    private static Dictionary<string, string>? ReadRecord(string record, out string? reason)
-    {
-        reason = null;
-        string[] lines;
-        try
-        {
-            lines = File.ReadAllLines(record);
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-        {
-            reason = $"it cannot be read: {error.Message}";
-            return null;
-        }
-
-        var files = new Dictionary<string, string>(StringComparer.Ordinal);
-        if (lines.Length == 0 || !lines[0].StartsWith("key ", StringComparison.Ordinal) || !IsDigest(lines[0][4..]))
-        {
-            reason = "it does not start with the key of its action";
-            return null;
-        }
-
-        foreach (var line in lines.Skip(1))
-        {
-            var parts = line.Split(' ', 3);
-            if (parts.Length != 3 || parts[0] != "file" || !IsDigest(parts[1]) || parts[2].Length == 0)
-            {
-                reason = $"'{line}' is not a line of a record";
-                return null;
-            }
-
-            files[parts[2]] = parts[1];
-        }
-
-        return files;
     }
 
     private static string? DigestOf(string file)
@@ -249,11 +240,11 @@ internal sealed class CacheCommands(Reporter reporter, string workingDirectory)
         {
             reporter.Plain($"{name}: {census.Valid} valid, {census.Stale} stale, {census.Broken.Count} broken" +
                 (census.Leftovers.Count > 0 ? $", {census.Leftovers.Count} left half written" : ""));
-            foreach (var (file, reason) in census.Broken)
+            foreach (var (file, reason, remove) in census.Broken)
             {
                 if (repair)
                 {
-                    File.Delete(file);
+                    (remove ?? (() => File.Delete(file)))();
                     reporter.Plain($"removed {Shown(file)}: {reason}");
                 }
                 else

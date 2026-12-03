@@ -151,12 +151,12 @@ internal sealed class Digests
 }
 
 /// <summary>
-/// Action-level incremental builds. Each action keeps a record beside its first output: its key, and the digest of
-/// every input it read and every output it wrote. An action is current while its key is the same, every input has the
-/// digest it had, and every output is still what it wrote. Inputs are compared by content, so touching a file reruns
-/// nothing, and an output rebuilt to the same bytes reruns none of the actions that read it.
+/// Action-level incremental builds. Each action has a record in the module's <see cref="ActionStore"/>: its key, and
+/// the digest of every input it read and every output it wrote. An action is current while its key is the same, every
+/// input has the digest it had, and every output is still what it wrote. Inputs are compared by content, so touching a
+/// file reruns nothing, and an output rebuilt to the same bytes reruns none of the actions that read it.
 /// </summary>
-internal sealed class ActionCache(Digests digests, bool enabled = true)
+internal sealed class ActionCache(Digests digests, ActionStore store, bool enabled = true)
 {
     /// <summary>Whether <paramref name="action"/> would write what it wrote last time; never, when the cache is off.</summary>
     public bool IsCurrent(BuildAction action) => Why(action) is null;
@@ -172,18 +172,23 @@ internal sealed class ActionCache(Digests digests, bool enabled = true)
             return Reason(action, RebuildCause.Forced, null, null, null);
         }
 
-        var record = Read(RecordOf(action));
+        var record = store.Read(ActionStore.IdOf(action));
         if (record is null)
         {
             return Reason(action, RebuildCause.NoRecord, null, null, null);
         }
 
-        if (record.Value.Key != action.Key)
+        if (record.Key != action.Key)
         {
             return Reason(action, RebuildCause.CommandChanged, null, null, null);
         }
 
-        var files = record.Value.Files;
+        var files = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var file in record.Files)
+        {
+            files[file.Path] = file.Digest;
+        }
+
         var outputs = action.Outputs.Select(action.Full).ToHashSet(StringComparer.Ordinal);
         foreach (var (file, was) in files.OrderBy(entry => outputs.Contains(entry.Key)).ThenBy(entry => entry.Key, StringComparer.Ordinal))
         {
@@ -214,7 +219,6 @@ internal sealed class ActionCache(Digests digests, bool enabled = true)
     /// <summary>Records <paramref name="action"/> after it succeeded.</summary>
     public void Record(BuildAction action)
     {
-        var files = new SortedDictionary<string, string>(StringComparer.Ordinal);
         foreach (var output in action.Outputs)
         {
             digests.Forget(action.Full(output));
@@ -223,18 +227,23 @@ internal sealed class ActionCache(Digests digests, bool enabled = true)
         var discovered = action.Depfile is { } depfile && File.Exists(action.Full(depfile))
             ? Depfiles.Inputs(File.ReadAllText(action.Full(depfile)))
             : [];
-        foreach (var file in action.Inputs.Concat(discovered).Concat(action.Outputs).Select(action.Full))
+        // An output wins over an input of the same path, and a declared input over a discovered one.
+        var files = new SortedDictionary<string, RecordedRole>(StringComparer.Ordinal);
+        foreach (var (paths, role) in new[]
         {
-            files[file] = digests.Of(file) ?? throw new IOException($"{file} was not written or cannot be read");
+            (discovered, RecordedRole.Discovered), (action.Inputs, RecordedRole.Input), (action.Outputs, RecordedRole.Output),
+        })
+        {
+            foreach (var path in paths)
+            {
+                files[action.Full(path)] = role;
+            }
         }
 
-        var text = new StringBuilder().Append("key ").Append(action.Key).Append('\n');
-        foreach (var (file, digest) in files)
-        {
-            text.Append("file ").Append(digest).Append(' ').Append(file).Append('\n');
-        }
-
-        File.WriteAllText(RecordOf(action), text.ToString());
+        var recorded = files.Select(entry => new RecordedFile(
+            entry.Key, digests.Of(entry.Key) ?? throw new IOException($"{entry.Key} was not written or cannot be read"), entry.Value));
+        store.Write(new ActionRecord(
+            ActionStore.IdOf(action), action.Full(action.Outputs[0]), action.Key, action.Kind, action.Target, [.. recorded]));
     }
 
     /// <summary>
@@ -252,48 +261,8 @@ internal sealed class ActionCache(Digests digests, bool enabled = true)
     /// <summary>Forgets <paramref name="action"/>, so that a failed or stopped run is redone.</summary>
     public void Forget(BuildAction action)
     {
-        File.Delete(RecordOf(action));
-        foreach (var output in action.Outputs)
-        {
-            digests.Forget(action.Full(output));
-        }
-    }
-
-    private static string RecordOf(BuildAction action) => action.Full(action.Outputs[0]) + ".action";
-
-    private static (string Key, Dictionary<string, string> Files)? Read(string file)
-    {
-        string[] lines;
-        try
-        {
-            lines = File.ReadAllLines(file);
-        }
-        catch (IOException)
-        {
-            return null;
-        }
-        catch (UnauthorizedAccessException)
-        {
-            return null;
-        }
-
-        if (lines.Length == 0 || !lines[0].StartsWith("key ", StringComparison.Ordinal))
-        {
-            return null;
-        }
-
-        var files = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var line in lines.Skip(1))
-        {
-            if (!line.StartsWith("file ", StringComparison.Ordinal) || line.Length < 5 + 64 + 2)
-            {
-                return null;
-            }
-
-            files[line[(5 + 64 + 1)..]] = line[5..(5 + 64)];
-        }
-
-        return (lines[0][4..], files);
+        store.Delete(ActionStore.IdOf(action));
+        ForgetOutputs(action);
     }
 }
 
