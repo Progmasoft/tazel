@@ -226,8 +226,8 @@ internal static class Help
             read. With --remote it reads MODULE.csx, asks the remote cache for a key no action has, and checks that the
             SigningKey signs what the PublicKey verifies. repair removes what is broken and what writes left half done,
             never a stale record or an output; with --remote, and a cache that takes writes, it stores again the results
-            of this machine's valid records, for its platform in debug, that the cache lacks or holds unsigned. Run
-            repair when no build runs.
+            of this machine's valid records, for its platform in debug, that the cache lacks or holds unsigned. repair
+            takes the module's state lock, so it waits for a build that is running.
 
 
             Prints a PublicKey and a SigningKey for Remote.From in MODULE.csx, each written as its algorithm and the key

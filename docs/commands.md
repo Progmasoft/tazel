@@ -109,7 +109,18 @@ input that changed: that is how builds find what to run, not a fault. A broken o
 kept beside is gone or changed while every input is as recorded, which means something touched the file behind
 Tazel's back. A test result without its log and a compiled project file whose metadata does not read are broken too;
 each is an `error[E0508]`, and the command exits 1. `tazel cache repair` removes what is broken and the files writes
-left half done, and the next build redoes them; it keeps stale records and outputs. Run it when no build runs.
+left half done, and the next build redoes them; it keeps stale records and outputs. It takes the module's state lock,
+so it waits for a build that is running.
+
+### The state lock
+
+Commands that write a module's `.tazel/` hold an OS lock on it: `build`, `test`, `coverage`, `run` (until the program
+starts), `clean` (not `--dry-run`), `fetch`, `vendor`, `package` and `cache repair`. A second one on the same module
+says which process holds the lock (`another tazel (pid 4242, tazel build, since ...) is writing .../.tazel; waiting for
+it to finish`) and waits; Ctrl+C stops the wait. The lock is `$TAZEL_HOME/Locks/state-<key>.lock`, where `<key>` is the
+first 16 hexadecimal digits of the SHA-256 of the module root's canonical path. It is an OS lock (`flock` on Unix, a
+share mode on Windows), released by the system when the process ends, so a crashed Tazel never leaves it held. Reading
+commands (`query`, `log`, `trace`, `cache validate`, `trash list`) take no lock.
 
 With `--remote` both read `MODULE.csx`. `validate` asks the remote cache for a key no action has: a 404 means it is
 reached and lets this machine in, an error or no answer exits 1. A `SigningKey` with a `PublicKey` must sign what the
