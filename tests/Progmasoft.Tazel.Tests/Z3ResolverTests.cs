@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using NuGet.Versioning;
 using Progmasoft.Tazel.Lock;
 using Xunit;
@@ -114,5 +115,43 @@ public sealed class Z3ResolverTests
             Z3ModuleResolver.Resolve("0.5.0", "com.root", "app", "0.1.0", requests, catalog));
         Assert.NotEmpty(ex.Conflicts);
         Assert.DoesNotContain(ex.Conflicts, c => c.Contains("com.ok:ok", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("1.2.0", "1.2.0", true)]
+    [InlineData("1.2.0", "1.9.0", true)]
+    [InlineData("1.2.0", "3.0.0", true)]
+    [InlineData("1.2.0", "1.1.9", false)]
+    [InlineData("1.2", "1.2.0", true)]
+    [InlineData("[1.2.0]", "1.2.0", true)]
+    [InlineData("[1.2.0]", "1.2.1", false)]
+    [InlineData("[1.0.0, 2.0.0)", "1.9.9", true)]
+    [InlineData("[1.0.0, 2.0.0)", "2.0.0", false)]
+    [InlineData("1.*", "1.0.0", true)]
+    [InlineData("1.*", "1.7.3", true)]
+    [InlineData("1.*", "2.0.0", false)]
+    [InlineData("1.*", "0.9.0", false)]
+    [InlineData("1.2.*", "1.2.5", true)]
+    [InlineData("1.2.*", "1.3.0", false)]
+    [InlineData("*", "7.0.0", true)]
+    public void VersionsAndRangesReadAsNuGetDoes(string range, string version, bool accepted) =>
+        Assert.Equal(accepted, Z3ModuleResolver.Accepts(Z3ModuleResolver.ParseRange(range), NuGetVersion.Parse(version)));
+
+    [Fact]
+    public void ABareVersionIsAMinimumAndTheHighestMatchIsChosen()
+    {
+        var catalog = new Dictionary<string, IReadOnlyList<CandidateModuleVersion>>
+        {
+            ["com.a:a"] = [Cand("com.a", "a", "1.0.0", [new LockEdge("com.a", "a", "com.c", "c", "1.2.0")])],
+            ["com.c:c"] = [Cand("com.c", "c", "1.1.0"), Cand("com.c", "c", "1.2.0"), Cand("com.c", "c", "1.4.0"), Cand("com.c", "c", "2.0.0")],
+        };
+        var doc = Z3ModuleResolver.Resolve("0.6.0", "com.root", "app", "0.1.0",
+            [new LockRequest("com.a", "a", "1.0.0", null, "portal-modules")], catalog);
+        Assert.Equal("2.0.0", doc.Modules.Single(m => m.Key == "com.c:c").Version);
+
+        var floating = Z3ModuleResolver.Resolve("0.6.0", "com.root", "app", "0.1.0",
+            [new LockRequest("com.a", "a", "1.0.0", null, "portal-modules"), new LockRequest("com.c", "c", "1.*", null, "portal-modules")],
+            catalog);
+        Assert.Equal("1.4.0", floating.Modules.Single(m => m.Key == "com.c:c").Version);
     }
 }

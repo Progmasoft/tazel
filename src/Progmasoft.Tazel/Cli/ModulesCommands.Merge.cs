@@ -34,7 +34,6 @@ internal static class ModulesMergeTidy
         var baseDoc = Lockfile.Read(basePath);
         var oursDoc = Lockfile.Read(oursPath);
         var theirsDoc = Lockfile.Read(theirsPath);
-        var mergedRequests = MergeRequests(baseDoc.Requests, oursDoc.Requests, theirsDoc.Requests);
         var catalog = BuildMergeCatalog(baseDoc, oursDoc, theirsDoc);
         var lockedKeys = oursDoc.Modules.Concat(theirsDoc.Modules)
             .Select(m => $"{m.Key}@{m.Version}")
@@ -42,6 +41,7 @@ internal static class ModulesMergeTidy
 
         try
         {
+            var mergedRequests = MergeRequests(baseDoc.Requests, oursDoc.Requests, theirsDoc.Requests);
             var merged = Z3ModuleResolver.Resolve(
                 tazelVersion.ToString(3),
                 oursDoc.RootGroup,
@@ -91,11 +91,7 @@ internal static class ModulesMergeTidy
     {
         if (o is not null && t is not null)
         {
-            result.Add(o);
-            if (!o.VersionRange.Equals(t.VersionRange, StringComparison.Ordinal))
-            {
-                result.Add(t);
-            }
+            result.Add(Both(o, t));
         }
         else if (o is not null && (b is null || !o.Equals(b)))
         {
@@ -105,6 +101,35 @@ internal static class ModulesMergeTidy
         {
             result.Add(t);
         }
+    }
+
+    /// <summary>
+    /// One request that holds both sides' constraints on a module: the intersection of their NuGet ranges, since a lock
+    /// keeps one request per module. Sides that cannot both hold (disjoint ranges, other aliases or registries) are a
+    /// merge conflict.
+    /// </summary>
+    private static LockRequest Both(LockRequest ours, LockRequest theirs)
+    {
+        if (ours.VersionRange.Equals(theirs.VersionRange, StringComparison.Ordinal) && ours == theirs)
+        {
+            return ours;
+        }
+
+        if (ours.Alias != theirs.Alias || ours.Registry != theirs.Registry)
+        {
+            throw new ResolutionException(
+                $"ours and theirs request {ours.Key} differently (alias {ours.Alias ?? "none"} or {theirs.Alias ?? "none"}, " +
+                $"registry {ours.Registry ?? "none"} or {theirs.Registry ?? "none"})");
+        }
+
+        var both = VersionRange.CommonSubSet([Z3ModuleResolver.ParseRange(ours.VersionRange), Z3ModuleResolver.ParseRange(theirs.VersionRange)]);
+        if (both == VersionRange.None)
+        {
+            throw new ResolutionException(
+                $"ours requests {ours.Key} {ours.VersionRange} and theirs {theirs.VersionRange}; no version is in both");
+        }
+
+        return ours with { VersionRange = both.ToNormalizedString() };
     }
 
     private static Dictionary<string, IReadOnlyList<CandidateModuleVersion>> BuildMergeCatalog(
