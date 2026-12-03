@@ -134,6 +134,15 @@ public sealed class Z3ResolverTests
     [InlineData("1.2.*", "1.2.5", true)]
     [InlineData("1.2.*", "1.3.0", false)]
     [InlineData("*", "7.0.0", true)]
+    [InlineData("1.2.3.*", "1.2.3.9", true)]
+    [InlineData("1.2.3.*", "1.2.4", false)]
+    [InlineData("1.2.0-*", "1.2.0-beta", true)]
+    [InlineData("1.2.0-*", "1.3.0", false)]
+    [InlineData("1.2.*-*", "1.2.5-rc.1", true)]
+    [InlineData("1.2.*-*", "1.3.0-rc.1", false)]
+    [InlineData("1.*-*", "1.9.0-rc.1", true)]
+    [InlineData("1.*-*", "2.0.0-rc.1", false)]
+    [InlineData("*-*", "9.0.0-rc.1", true)]
     public void VersionsAndRangesReadAsNuGetDoes(string range, string version, bool accepted) =>
         Assert.Equal(accepted, Z3ModuleResolver.Accepts(Z3ModuleResolver.ParseRange(range), NuGetVersion.Parse(version)));
 
@@ -154,4 +163,8 @@ public sealed class Z3ResolverTests
             catalog);
         Assert.Equal("1.4.0", floating.Modules.Single(m => m.Key == "com.c:c").Version);
     }
+
+    [Fact]
+    public void AVersionOrRangeNuGetCannotReadIsAResolutionError() =>
+        Assert.Throws<ResolutionException>(() => Z3ModuleResolver.ParseRange("not a version"));
 }
