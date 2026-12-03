@@ -60,6 +60,11 @@ internal sealed class ConfigurationCommands(Reporter reporter, string workingDir
         new("platform", "a platform name, as --platform takes it", "this machine's",
             "The platform commands build for unless --platform names one. It is chosen before what depends on target_system " +
             "is read, so it may not be set inside a condition on target_system."),
+        new("trash-max-age", "a whole number of days from 0 to 36500", "30",
+            "The automatic Trash GC removes entries older than this. Only the user's own tazel_options.txt may set it."),
+        new("trash-max-size", "a whole number of MiB from 0 to 16777216", "10240",
+            "The automatic Trash GC removes the oldest entries while the Trash holds more. Only the user's own " +
+            "tazel_options.txt may set it."),
         new("dotnet-settings", "a list of strings, Name=Value each: [ \"GCHeapHardLimit=512M\" ]", "none",
             "Settings of the .NET runtime of the Tazel process, merged name by name across the layers, before those of " +
             "--dotnet-settings. tazel help dotnet --long lists the thirteen."),

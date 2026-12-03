@@ -48,6 +48,18 @@ public sealed record TazelOptions
     /// those of <c>--dotnet-settings</c>; none by default.
     /// </summary>
     public IReadOnlyList<Runtime.DotnetSetting> DotnetSettings { get; init; } = [];
+
+    /// <summary>
+    /// <c>trash-max-age</c>: the automatic Trash GC removes entries older than this many days; default 30. Read only
+    /// from the user's own <c>tazel_options.txt</c>.
+    /// </summary>
+    public int TrashMaxAgeDays { get; init; } = 30;
+
+    /// <summary>
+    /// <c>trash-max-size</c>: the automatic Trash GC removes the oldest entries while the Trash holds more than this
+    /// many MiB; default 10240 (10 GiB). Read only from the user's own <c>tazel_options.txt</c>.
+    /// </summary>
+    public int TrashMaxSizeMiB { get; init; } = 10240;
 }
 
 /// <summary>The options that hold in a directory, with the layer each came from and the layers read.</summary>
@@ -98,7 +110,14 @@ public static class TazelOptionsFile
     private const int MaxCpus = 256;
 
     private static readonly string[] Keys =
-        ["sandboxing-with-microvm", "microvm-network", "microvm-memory", "microvm-cpus", "platform", "dotnet-settings"];
+        ["sandboxing-with-microvm", "microvm-network", "microvm-memory", "microvm-cpus", "platform", "dotnet-settings",
+            "trash-max-age", "trash-max-size"];
+
+    /// <summary>The options only the user's own <c>tazel_options.txt</c> may set: a project cannot change them.</summary>
+    public static IReadOnlyList<string> UserOnly { get; } = ["trash-max-age", "trash-max-size"];
+
+    private const int MaxTrashAgeDays = 36_500;
+    private const int MaxTrashSizeMiB = 1_048_576 * 16;
 
     /// <summary>
     /// Reads the text of a <c>tazel_options.txt</c>, with the comments and strings of <c>tazel_custom.txt</c>.
@@ -237,6 +256,13 @@ public static class TazelOptionsFile
             var (options, keys) = Read(text, layer.File, layer.File, context);
             foreach (var key in keys)
             {
+                if (layer.Kind != Configuration.LayerKind.User && UserOnly.Contains(key, StringComparer.Ordinal))
+                {
+                    throw new TazelOptionsException(
+                        $"{layer.File} sets {key}, which only the user's own {TazelOptions.FileName} in " +
+                        $"$TAZEL_HOME/User/ may set: a project does not decide how a user's Trash is collected");
+                }
+
                 origins[key] = layer;
                 merged = key switch
                 {
@@ -245,6 +271,8 @@ public static class TazelOptionsFile
                     "microvm-memory" => merged with { MicroVMMemory = options.MicroVMMemory },
                     "microvm-cpus" => merged with { MicroVMCpus = options.MicroVMCpus },
                     "platform" => merged with { Platform = options.Platform },
+                    "trash-max-age" => merged with { TrashMaxAgeDays = options.TrashMaxAgeDays },
+                    "trash-max-size" => merged with { TrashMaxSizeMiB = options.TrashMaxSizeMiB },
                     _ => merged,
                 };
             }
@@ -328,6 +356,8 @@ public static class TazelOptionsFile
                     "microvm-network" => options with { MicroVMNetwork = Boolean(value) },
                     "microvm-memory" => options with { MicroVMMemory = Amount(value, MinMemory, MaxMemory, "MiB") },
                     "microvm-cpus" => options with { MicroVMCpus = Amount(value, 1, MaxCpus, "processors") },
+                    "trash-max-age" => options with { TrashMaxAgeDays = Whole(value, 0, MaxTrashAgeDays, "days") },
+                    "trash-max-size" => options with { TrashMaxSizeMiB = Whole(value, 0, MaxTrashSizeMiB, "MiB") },
                     _ => options with { Platform = PlatformOf(value) },
                 };
 
@@ -420,6 +450,18 @@ public static class TazelOptionsFile
                 "It is a yes-or-no question. Tazel accepts no 'maybe'.");
 
         // "auto" is a string, in any of the three quotes; a number stands bare.
+        private int Whole(Token value, int min, int max, string unit)
+        {
+            if (int.TryParse(value.Text, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture,
+                    out var number) && number >= min && number <= max)
+            {
+                return number;
+            }
+
+            throw Fail(Output.ErrorCodes.OptionsOutOfRange, value, $"'{value.Text}' is not a whole number of {unit} from {min} to {max}",
+                "this value", $"write a whole number of {unit}, such as {min + 1}", "Tazel counts in whole numbers here.");
+        }
+
         private Allocation Amount(Token value, int min, int max, string unit)
         {
             if (value.Kind == TokenKind.String)

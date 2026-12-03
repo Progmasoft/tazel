@@ -35,15 +35,15 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
         ArgumentNullException.ThrowIfNull(command);
         return command switch
         {
-            BuildCommand build => BuildAsync(build.Labels, build.Flags, BuildKind.Build, null, cancel),
-            TestCommand test => BuildAsync(test.Labels, test.Flags, BuildKind.Test, null, cancel),
-            CoverageCommand coverage => BuildAsync(coverage.Labels, coverage.Flags, BuildKind.Coverage, null, cancel),
-            RunCommand run => BuildAsync(run.Label is null ? [] : [run.Label], run.Flags, BuildKind.Run, run.Arguments, cancel),
+            BuildCommand build => ThenCollectTrash(BuildAsync(build.Labels, build.Flags, BuildKind.Build, null, cancel)),
+            TestCommand test => ThenCollectTrash(BuildAsync(test.Labels, test.Flags, BuildKind.Test, null, cancel)),
+            CoverageCommand coverage => ThenCollectTrash(BuildAsync(coverage.Labels, coverage.Flags, BuildKind.Coverage, null, cancel)),
+            RunCommand run => ThenCollectTrash(BuildAsync(run.Label is null ? [] : [run.Label], run.Flags, BuildKind.Run, run.Arguments, cancel)),
             QueryCommand query => QueryAsync(query),
-            FetchCommand fetch => FetchAsync(fetch),
+            FetchCommand fetch => ThenCollectTrash(FetchAsync(fetch)),
             ModulesCommand modules => new ModulesCommands(reporter, workingDirectory, TazelVersion).RunAsync(modules, cancel),
             UpdateCommand update => new ModulesCommands(reporter, workingDirectory, TazelVersion).UpdateAsync(update, cancel),
-            VendorCommand => VendorAsync(cancel),
+            VendorCommand => ThenCollectTrash(VendorAsync(cancel)),
             PackageCommand package => PackageAsync(package),
             GitAddCommand => new GitCommands(reporter, workingDirectory).AddAsync(TazelVersion),
             NewCommand create => Task.FromResult(new NewInitCommands(reporter, workingDirectory).New(create.Name, create.Force)),
@@ -300,6 +300,37 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
         reporter.Plain($"platform:     {platform}");
         reporter.Plain($"release-kind: {releaseKind}");
         return 0;
+    }
+
+    /// <summary>
+    /// After a successful build, run, test, coverage, fetch or vendor: the automatic Trash GC, at most once a day, by the
+    /// user's <c>trash-max-age</c> and <c>trash-max-size</c>. It never changes the command's result.
+    /// </summary>
+    private async Task<int> ThenCollectTrash(Task<int> command)
+    {
+        var status = await command.ConfigureAwait(false);
+        if (status != 0)
+        {
+            return status;
+        }
+
+        try
+        {
+            var options = Dsl.Options.TazelOptionsFile.Effective(workingDirectory).Options;
+            var removed = Project.Trash.Collect(
+                TimeSpan.FromDays(options.TrashMaxAgeDays), (long)options.TrashMaxSizeMiB * 1024 * 1024, TimeSpan.FromDays(1));
+            if (removed.Count > 0)
+            {
+                reporter.Status($"removed {removed.Count} old entries from the Trash ({removed.Sum(entry => entry.Bytes)} bytes)");
+            }
+        }
+        catch (Exception problem) when (problem is IOException or UnauthorizedAccessException or Project.TrashException or
+            Dsl.Options.TazelOptionsException or Dsl.Configuration.ConfigurationHomeException)
+        {
+            reporter.Warning($"the automatic Trash GC did not run: {problem.Message}");
+        }
+
+        return status;
     }
 
     private int Clean(bool expunge, bool dryRun)

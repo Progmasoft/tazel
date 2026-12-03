@@ -216,7 +216,14 @@ microvm-memory: 2048;     # MiB, or "auto"
 microvm-cpus: "auto";
 platform: linux-amd64;
 dotnet-settings: [ "GCHeapHardLimit=512M" 'GCSettings.LatencyMode=Interactive' ];
+trash-max-age: 30;        # days; only in $TAZEL_HOME/User/tazel_options.txt
+trash-max-size: 10240;    # MiB; only in $TAZEL_HOME/User/tazel_options.txt
 ```
+
+`trash-max-age` and `trash-max-size` steer the automatic Trash GC. After a successful `build`, `run`, `test`,
+`coverage`, `fetch` or `vendor`, at most once a day and only when no other Tazel is collecting, Tazel removes Trash
+entries older than `trash-max-age` days, then the oldest while the Trash holds more than `trash-max-size` MiB. The GC
+never changes the command's result. Only the user's own file may set these two; a project that sets them is refused.
 
 Configuration comes in layers, lowest first: the user's (`$TAZEL_HOME/User/`), every directory above the current one,
 the farthest first, this machine's settings of the project (`$TAZEL_HOME/Projects/<key>/`, outside the module), and the
