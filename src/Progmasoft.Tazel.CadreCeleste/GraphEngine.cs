@@ -222,6 +222,46 @@ public sealed class GraphEngine
         }
     }
 
+    /// <summary>
+    /// Restores persisted node metadata (revisions, content hashes, and ordered dependency edges) from a
+    /// <see cref="GraphSnapshot"/> on cold daemon startup. Values remain evicted until re-evaluated or re-supplied.
+    /// </summary>
+    public void RestoreMetadata(GraphSnapshot snapshot)
+    {
+        ArgumentNullException.ThrowIfNull(snapshot);
+        lock (_stateGate)
+        {
+            if (snapshot.Revision > _revision)
+            {
+                _revision = snapshot.Revision;
+            }
+
+            foreach (var node in snapshot.Nodes)
+            {
+                var id = _interner.Intern(node.Key);
+                var depIds = new int[node.Dependencies.Count];
+                for (var i = 0; i < node.Dependencies.Count; i++)
+                {
+                    depIds[i] = _interner.Intern(node.Dependencies[i]);
+                }
+
+                _nodes[id] = new NodeRecord
+                {
+                    Id = id,
+                    IsInput = node.IsInput,
+                    Unknown = false,
+                    Value = null,
+                    ValuePresent = false,
+                    Error = node.ErrorMessage is null ? null : new InvalidOperationException(node.ErrorMessage),
+                    Hash = node.Hash,
+                    ChangedAt = node.ChangedAt,
+                    VerifiedAt = node.VerifiedAt,
+                    Dependencies = depIds,
+                };
+            }
+        }
+    }
+
     private async Task<NodeRecord> EvaluateInternalAsync(
         NodeKey key, long targetRevision, ImmutableList<int> stack, CancellationToken cancel)
     {
