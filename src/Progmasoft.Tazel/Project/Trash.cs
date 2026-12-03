@@ -37,11 +37,11 @@ public static class Trash
 
     /// <summary>One entry of a Trash.</summary>
     /// <param name="Fingerprint">The 64 hexadecimal digits of the contents' SHA-256.</param>
-    /// <param name="Directory">The entry's directory.</param>
+    /// <param name="Location">The entry's directory.</param>
     /// <param name="ModuleRoot">The canonical root of the module it came from.</param>
     /// <param name="MovedAt">When it was moved in, in UTC.</param>
     /// <param name="Bytes">The total size of its files.</param>
-    public sealed record Entry(string Fingerprint, string Directory, string ModuleRoot, DateTimeOffset MovedAt, long Bytes);
+    public sealed record Entry(string Fingerprint, string Location, string ModuleRoot, DateTimeOffset MovedAt, long Bytes);
 
     /// <summary>
     /// Moves <paramref name="state"/>, the <c>.tazel/</c> of the module rooted at <paramref name="moduleRoot"/>, into the
@@ -142,8 +142,8 @@ public static class Trash
                 $"{state} exists; nothing was restored. Move it to Trash first with tazel clean --expunge");
         }
 
-        Move(entry.Directory, state, entry.Fingerprint);
-        File.Delete(InfoPath(entry.Directory));
+        Move(entry.Location, state, entry.Fingerprint);
+        File.Delete(InfoPath(entry.Location));
         return state;
     }
 
@@ -159,8 +159,8 @@ public static class Trash
         {
             foreach (var entry in chosen)
             {
-                Directory.Delete(entry.Directory, recursive: true);
-                File.Delete(InfoPath(entry.Directory));
+                Directory.Delete(entry.Location, recursive: true);
+                File.Delete(InfoPath(entry.Location));
             }
         }
 
