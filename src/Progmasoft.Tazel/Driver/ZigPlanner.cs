@@ -200,6 +200,7 @@ internal sealed partial class Planner
                 return forced;
             },
             Description = $"{(target.Kind == TargetKind.Test ? "Building test" : "Compiling")} {target.Label}",
+            Target = target.Label.ToString(),
             Command = command,
             Directory = Layout.MainRoot,
             Inputs = inputs.Concat(libraryInputs).Distinct(StringComparer.Ordinal).ToList(),

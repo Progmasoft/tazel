@@ -16,6 +16,9 @@
   a lock: entries older than `trash-max-age` days (default 30), then the oldest above `trash-max-size` MiB (default
   10240). Both options are read only from `$TAZEL_HOME/User/tazel_options.txt`.
 - Added SQLite graph metadata persistence (`CadreCelesteStore` + `GraphEngine.RestoreMetadata`) and conservative C/C++/Objective-C ABI-aware early-cutoff fingerprinting (`AbiFingerprint.HashHeaderTokens`, `AbiFingerprint.HashExportedSymbols`) in `Progmasoft.Tazel.CadreCeleste`.
+- `tazel log why <label>`: every build records why each action ran (its first cause: changed, removed or new input with
+  old and new digests, changed command, changed output, no record, or forced) in `.tazel/logs/why.json`, and the
+  command prints the chain from the first changed source through each rebuild to the target's actions.
 
 ## 0.5.0 - 2026-12-03
 

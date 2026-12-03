@@ -49,6 +49,7 @@ internal sealed partial class Planner
         var action = new BuildAction
         {
             Description = $"Running {target.Label}",
+            Target = target.Label.ToString(),
             Command = command,
             Directory = Layout.MainRoot,
             Inputs = inputs.Concat(dependencies.Values.Select(full => FileSets.ToRoot(full, Layout.MainRoot))).ToList(),

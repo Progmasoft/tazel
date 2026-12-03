@@ -48,7 +48,7 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
             GitAddCommand => new GitCommands(reporter, workingDirectory).AddAsync(TazelVersion),
             NewCommand create => Task.FromResult(new NewInitCommands(reporter, workingDirectory).New(create.Name, create.Force)),
             InitCommand init => Task.FromResult(new NewInitCommands(reporter, workingDirectory).Init(init.Force)),
-            LogCommand log => Task.FromResult(new LogCommands(reporter, workingDirectory, TazelVersion).Run(log.Action)),
+            LogCommand log => Task.FromResult(new LogCommands(reporter, workingDirectory, TazelVersion).Run(log.Action, log.Argument)),
             TrashCommand trash => Task.FromResult(new TrashCommands(reporter).Run(trash)),
             DoctorCommand => new DoctorCommands(reporter, TazelVersion).RunAsync(cancel),
             DumpCommand dump => new DumpCommands(reporter).RunAsync(dump, cancel),
@@ -577,11 +577,34 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
             ? new Cache.RemoteCache(remote.Url, remote.Settings.Token)
             : null;
         var remoteActions = remoteCache is null ? null : RemoteActionsOf(remoteCache, cacheSettings!.Remote!.Settings, digests);
+        var reasons = new RebuildReasonLog();
         var executor = new Executor(buildOptions.Jobs, buildOptions.KeepGoing || kind is BuildKind.Test or BuildKind.Coverage,
             new ActionCache(digests, enabled: cacheSettings?.Local ?? true), reporter, remoteActions, buildOptions.CachePolicy,
-            planner.Layout.Full($"{ModuleFiles.StateDirectory}/forced"));
-        var succeeded = await executor.RunAsync(goals, cancel).ConfigureAwait(false);
+            planner.Layout.Full($"{ModuleFiles.StateDirectory}/forced"), reasons);
+        bool succeeded;
+        try
+        {
+            succeeded = await executor.RunAsync(goals, cancel).ConfigureAwait(false);
+        }
+        finally
+        {
+            // What ran is worth explaining whether the build passed, failed or was stopped.
+            WriteReasons(planner.Layout.Full(ModuleFiles.StateDirectory), reasons);
+        }
+
         return new Built(buildOptions, planner, chooser, executor, succeeded, planned);
+    }
+
+    private void WriteReasons(string state, RebuildReasonLog reasons)
+    {
+        try
+        {
+            RebuildReasons.Write(state, reasons.All);
+        }
+        catch (Exception problem) when (problem is IOException or UnauthorizedAccessException)
+        {
+            reporter.Warning($"tazel log why will not know this build: {problem.Message}");
+        }
     }
 
     /// <summary>The remote cache as MODULE.csx sets it up, with its keys read.</summary>

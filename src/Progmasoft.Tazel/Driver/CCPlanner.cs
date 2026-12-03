@@ -174,6 +174,7 @@ internal sealed partial class Planner
         {
             Kind = ActionKind.Compile,
             Description = $"Compiling {target.Label} {relative}",
+            Target = target.Label.ToString(),
             Command = command,
             Directory = Layout.MainRoot,
             Inputs = context.HeaderInputs.Prepend(source).Distinct(StringComparer.Ordinal).ToList(),
@@ -267,6 +268,7 @@ internal sealed partial class Planner
         {
             Kind = ActionKind.Archive,
             Description = $"Archiving {target.Label}",
+            Target = target.Label.ToString(),
             Command = command,
             Directory = Layout.MainRoot,
             Inputs = objects,
@@ -361,6 +363,7 @@ internal sealed partial class Planner
         {
             Kind = ActionKind.Link,
             Description = $"Linking {target.Label}",
+            Target = target.Label.ToString(),
             Command = command,
             Directory = Layout.MainRoot,
             Inputs = objects.Concat(inputs).Concat(extraFiles).Distinct(StringComparer.Ordinal).ToList(),
