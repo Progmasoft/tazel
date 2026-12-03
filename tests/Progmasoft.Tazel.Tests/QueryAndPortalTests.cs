@@ -332,6 +332,40 @@ public sealed class PortalTests
     }
 
     [Fact]
+    public async Task AnOfflineClientReadsVendorOnlyAndRefusesTheNetwork()
+    {
+        using var vendored = new TemporaryModule();
+        var name = Archive.ModuleArchive.BaseName("com.example", "base", "1.0.0") + Archive.ModuleArchive.Extension;
+        File.WriteAllText(Path.Combine(vendored.Root, name + ".sha256sums"), $"{new string('a', 64)}  {name}\n");
+        using var client = new Portal.PortalModulesClient(new Uri("http://127.0.0.1:9"), vendor: vendored.Root, offline: true);
+        Assert.True(client.Offline);
+
+        Assert.Equal(new string('a', 64),
+            await client.ArchiveSha256Async("com.example", "base", "1.0.0", TestContext.Current.CancellationToken));
+        var error = await Assert.ThrowsAsync<Project.ProjectException>(
+            () => client.ManifestAsync("com.example", "base", TestContext.Current.CancellationToken));
+        Assert.Contains("offline", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task OneModuleUnderTwoNamesIsRefused()
+    {
+        using var served = new TemporaryModule();
+        using var portal = new FakePortal(served.Root);
+        portal.Push("com.example", "base", "1.0.0", Library);
+        using var module = new TemporaryModule();
+        module.Write("MODULE.csx", TemporaryModule.ModuleFile + """
+
+            dependencies = Dependencies.Define(
+                Module.From(new() { Group = "com.example", Name = "base", Version = "1.0.0", Alias = "one" }),
+                Module.From(new() { Group = "com.example", Name = "base", Version = "1.0.0", Alias = "two" }));
+            """);
+        using var address = new EnvironmentVariable("TAZEL_PORTAL_MODULES_URL", portal.Address);
+        var error = await Assert.ThrowsAsync<Project.ProjectException>(() => module.LoadAsync());
+        Assert.Contains("is named twice", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task ARequestNoVersionMeetsIsAnErrorThatSaysSo()
     {
         using var served = new TemporaryModule();
