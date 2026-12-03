@@ -119,6 +119,15 @@ jobs:
         run: >-
           dotnet test --project tests/Progmasoft.Tazel.Tests -c Release --no-build --output Detailed
           --filter-class Progmasoft.Tazel.Tests.ActionCacheTests
+          --coverlet --coverlet-output-format cobertura --results-directory artifacts/coverage
+
+      - name: Test AgentTests (macOS)
+        if: runner.os == 'macOS'
+        timeout-minutes: 10
+        run: >-
+          dotnet test --project tests/Progmasoft.Tazel.Tests -c Release --no-build --output Detailed
+          --filter-class Progmasoft.Tazel.Tests.AgentTests
+          --coverlet --coverlet-output-format cobertura --results-directory artifacts/coverage
 
       - name: Test ArchiveTests (macOS)
         if: runner.os == 'macOS'
@@ -126,6 +135,7 @@ jobs:
         run: >-
           dotnet test --project tests/Progmasoft.Tazel.Tests -c Release --no-build --output Detailed
           --filter-class Progmasoft.Tazel.Tests.ArchiveTests
+          --coverlet --coverlet-output-format cobertura --results-directory artifacts/coverage
 
       - name: Test BuildCommandTests (macOS)
         if: runner.os == 'macOS'
@@ -133,6 +143,7 @@ jobs:
         run: >-
           dotnet test --project tests/Progmasoft.Tazel.Tests -c Release --no-build --output Detailed
           --filter-class Progmasoft.Tazel.Tests.BuildCommandTests
+          --coverlet --coverlet-output-format cobertura --results-directory artifacts/coverage
 
       - name: Test CacheSigningTests (macOS)
         if: runner.os == 'macOS'
@@ -140,6 +151,15 @@ jobs:
         run: >-
           dotnet test --project tests/Progmasoft.Tazel.Tests -c Release --no-build --output Detailed
           --filter-class Progmasoft.Tazel.Tests.CacheSigningTests
+          --coverlet --coverlet-output-format cobertura --results-directory artifacts/coverage
+
+      - name: Test CommandTests (macOS)
+        if: runner.os == 'macOS'
+        timeout-minutes: 10
+        run: >-
+          dotnet test --project tests/Progmasoft.Tazel.Tests -c Release --no-build --output Detailed
+          --filter-class Progmasoft.Tazel.Tests.CommandTests
+          --coverlet --coverlet-output-format cobertura --results-directory artifacts/coverage
 
       - name: Test CommandLineTests (macOS)
         if: runner.os == 'macOS'
@@ -147,6 +167,7 @@ jobs:
         run: >-
           dotnet test --project tests/Progmasoft.Tazel.Tests -c Release --no-build --output Detailed
           --filter-class Progmasoft.Tazel.Tests.CommandLineTests
+          --coverlet --coverlet-output-format cobertura --results-directory artifacts/coverage
 
       - name: Test CoverageTests (macOS)
         if: runner.os == 'macOS'
@@ -154,6 +175,15 @@ jobs:
         run: >-
           dotnet test --project tests/Progmasoft.Tazel.Tests -c Release --no-build --output Detailed
           --filter-class Progmasoft.Tazel.Tests.CoverageTests
+          --coverlet --coverlet-output-format cobertura --results-directory artifacts/coverage
+
+      - name: Test CrossPlannerTests (macOS)
+        if: runner.os == 'macOS'
+        timeout-minutes: 10
+        run: >-
+          dotnet test --project tests/Progmasoft.Tazel.Tests -c Release --no-build --output Detailed
+          --filter-class Progmasoft.Tazel.Tests.CrossPlannerTests
+          --coverlet --coverlet-output-format cobertura --results-directory artifacts/coverage
 
       - name: Test CustomCommandTests (macOS)
         if: runner.os == 'macOS'
@@ -161,6 +191,7 @@ jobs:
         run: >-
           dotnet test --project tests/Progmasoft.Tazel.Tests -c Release --no-build --output Detailed
           --filter-class Progmasoft.Tazel.Tests.CustomCommandTests
+          --coverlet --coverlet-output-format cobertura --results-directory artifacts/coverage
 
       - name: Test DepfileTests (macOS)
         if: runner.os == 'macOS'
@@ -168,6 +199,7 @@ jobs:
         run: >-
           dotnet test --project tests/Progmasoft.Tazel.Tests -c Release --no-build --output Detailed
           --filter-class Progmasoft.Tazel.Tests.DepfileTests
+          --coverlet --coverlet-output-format cobertura --results-directory artifacts/coverage
 
       - name: Test DiagnosticTests (macOS)
         if: runner.os == 'macOS'
@@ -175,6 +207,7 @@ jobs:
         run: >-
           dotnet test --project tests/Progmasoft.Tazel.Tests -c Release --no-build --output Detailed
           --filter-class Progmasoft.Tazel.Tests.DiagnosticTests
+          --coverlet --coverlet-output-format cobertura --results-directory artifacts/coverage
 
       - name: Test EnvsTests (macOS)
         if: runner.os == 'macOS'
@@ -182,6 +215,15 @@ jobs:
         run: >-
           dotnet test --project tests/Progmasoft.Tazel.Tests -c Release --no-build --output Detailed
           --filter-class Progmasoft.Tazel.Tests.EnvsTests
+          --coverlet --coverlet-output-format cobertura --results-directory artifacts/coverage
+
+      - name: Test ExceptionTests (macOS)
+        if: runner.os == 'macOS'
+        timeout-minutes: 10
+        run: >-
+          dotnet test --project tests/Progmasoft.Tazel.Tests -c Release --no-build --output Detailed
+          --filter-class Progmasoft.Tazel.Tests.ExceptionTests
+          --coverlet --coverlet-output-format cobertura --results-directory artifacts/coverage
 
       - name: Test GlobTests (macOS)
         if: runner.os == 'macOS'
@@ -189,6 +231,7 @@ jobs:
         run: >-
           dotnet test --project tests/Progmasoft.Tazel.Tests -c Release --no-build --output Detailed
           --filter-class Progmasoft.Tazel.Tests.GlobTests
+          --coverlet --coverlet-output-format cobertura --results-directory artifacts/coverage
 
       - name: Test HelpTests (macOS)
         if: runner.os == 'macOS'
@@ -196,6 +239,7 @@ jobs:
         run: >-
           dotnet test --project tests/Progmasoft.Tazel.Tests -c Release --no-build --output Detailed
           --filter-class Progmasoft.Tazel.Tests.HelpTests
+          --coverlet --coverlet-output-format cobertura --results-directory artifacts/coverage
 
       - name: Test LabelTests (macOS)
         if: runner.os == 'macOS'
@@ -203,6 +247,7 @@ jobs:
         run: >-
           dotnet test --project tests/Progmasoft.Tazel.Tests -c Release --no-build --output Detailed
           --filter-class Progmasoft.Tazel.Tests.LabelTests
+          --coverlet --coverlet-output-format cobertura --results-directory artifacts/coverage
 
       - name: Test MarkerTests (macOS)
         if: runner.os == 'macOS'
@@ -210,6 +255,7 @@ jobs:
         run: >-
           dotnet test --project tests/Progmasoft.Tazel.Tests -c Release --no-build --output Detailed
           --filter-class Progmasoft.Tazel.Tests.MarkerTests
+          --coverlet --coverlet-output-format cobertura --results-directory artifacts/coverage
 
       - name: Test MicroVMBootTests (macOS)
         if: runner.os == 'macOS'
@@ -217,6 +263,15 @@ jobs:
         run: >-
           dotnet test --project tests/Progmasoft.Tazel.Tests -c Release --no-build --output Detailed
           --filter-class Progmasoft.Tazel.Tests.MicroVMBootTests
+          --coverlet --coverlet-output-format cobertura --results-directory artifacts/coverage
+
+      - name: Test MicroVMDownloadTests (macOS)
+        if: runner.os == 'macOS'
+        timeout-minutes: 10
+        run: >-
+          dotnet test --project tests/Progmasoft.Tazel.Tests -c Release --no-build --output Detailed
+          --filter-class Progmasoft.Tazel.Tests.MicroVMDownloadTests
+          --coverlet --coverlet-output-format cobertura --results-directory artifacts/coverage
 
       - name: Test MicroVMFilesTests (macOS)
         if: runner.os == 'macOS'
@@ -224,6 +279,7 @@ jobs:
         run: >-
           dotnet test --project tests/Progmasoft.Tazel.Tests -c Release --no-build --output Detailed
           --filter-class Progmasoft.Tazel.Tests.MicroVMFilesTests
+          --coverlet --coverlet-output-format cobertura --results-directory artifacts/coverage
 
       - name: Test MicroVMProtocolTests (macOS)
         if: runner.os == 'macOS'
@@ -231,6 +287,7 @@ jobs:
         run: >-
           dotnet test --project tests/Progmasoft.Tazel.Tests -c Release --no-build --output Detailed
           --filter-class Progmasoft.Tazel.Tests.MicroVMProtocolTests
+          --coverlet --coverlet-output-format cobertura --results-directory artifacts/coverage
 
       - name: Test PlannerTests (macOS)
         if: runner.os == 'macOS'
@@ -238,6 +295,15 @@ jobs:
         run: >-
           dotnet test --project tests/Progmasoft.Tazel.Tests -c Release --no-build --output Detailed
           --filter-class Progmasoft.Tazel.Tests.PlannerTests
+          --coverlet --coverlet-output-format cobertura --results-directory artifacts/coverage
+
+      - name: Test PluginErrorTests (macOS)
+        if: runner.os == 'macOS'
+        timeout-minutes: 10
+        run: >-
+          dotnet test --project tests/Progmasoft.Tazel.Tests -c Release --no-build --output Detailed
+          --filter-class Progmasoft.Tazel.Tests.PluginErrorTests
+          --coverlet --coverlet-output-format cobertura --results-directory artifacts/coverage
 
       - name: Test PluginLoadingTests (macOS)
         if: runner.os == 'macOS'
@@ -245,6 +311,7 @@ jobs:
         run: >-
           dotnet test --project tests/Progmasoft.Tazel.Tests -c Release --no-build --output Detailed
           --filter-class Progmasoft.Tazel.Tests.PluginLoadingTests
+          --coverlet --coverlet-output-format cobertura --results-directory artifacts/coverage
 
       - name: Test PluginSdkTests (macOS)
         if: runner.os == 'macOS'
@@ -252,6 +319,7 @@ jobs:
         run: >-
           dotnet test --project tests/Progmasoft.Tazel.Tests -c Release --no-build --output Detailed
           --filter-class Progmasoft.Tazel.Tests.PluginSdkTests
+          --coverlet --coverlet-output-format cobertura --results-directory artifacts/coverage
 
       - name: Test PortalCommandLineTests (macOS)
         if: runner.os == 'macOS'
@@ -259,6 +327,7 @@ jobs:
         run: >-
           dotnet test --project tests/Progmasoft.Tazel.Tests -c Release --no-build --output Detailed
           --filter-class Progmasoft.Tazel.Tests.PortalCommandLineTests
+          --coverlet --coverlet-output-format cobertura --results-directory artifacts/coverage
 
       - name: Test PortalTests (macOS)
         if: runner.os == 'macOS'
@@ -266,6 +335,7 @@ jobs:
         run: >-
           dotnet test --project tests/Progmasoft.Tazel.Tests -c Release --no-build --output Detailed
           --filter-class Progmasoft.Tazel.Tests.PortalTests
+          --coverlet --coverlet-output-format cobertura --results-directory artifacts/coverage
 
       - name: Test ProcessTreeTests (macOS)
         if: runner.os == 'macOS'
@@ -273,6 +343,7 @@ jobs:
         run: >-
           dotnet test --project tests/Progmasoft.Tazel.Tests -c Release --no-build --output Detailed
           --filter-class Progmasoft.Tazel.Tests.ProcessTreeTests
+          --coverlet --coverlet-output-format cobertura --results-directory artifacts/coverage
 
       - name: Test QueryTests (macOS)
         if: runner.os == 'macOS'
@@ -280,6 +351,7 @@ jobs:
         run: >-
           dotnet test --project tests/Progmasoft.Tazel.Tests -c Release --no-build --output Detailed
           --filter-class Progmasoft.Tazel.Tests.QueryTests
+          --coverlet --coverlet-output-format cobertura --results-directory artifacts/coverage
 
       - name: Test RemoteCacheTests (macOS)
         if: runner.os == 'macOS'
@@ -287,6 +359,7 @@ jobs:
         run: >-
           dotnet test --project tests/Progmasoft.Tazel.Tests -c Release --no-build --output Detailed
           --filter-class Progmasoft.Tazel.Tests.RemoteCacheTests
+          --coverlet --coverlet-output-format cobertura --results-directory artifacts/coverage
 
       - name: Test SnapshotTests (macOS)
         if: runner.os == 'macOS'
@@ -294,6 +367,7 @@ jobs:
         run: >-
           dotnet test --project tests/Progmasoft.Tazel.Tests -c Release --no-build --output Detailed
           --filter-class Progmasoft.Tazel.Tests.SnapshotTests
+          --coverlet --coverlet-output-format cobertura --results-directory artifacts/coverage
 
       - name: Test StepTests (macOS)
         if: runner.os == 'macOS'
@@ -301,6 +375,7 @@ jobs:
         run: >-
           dotnet test --project tests/Progmasoft.Tazel.Tests -c Release --no-build --output Detailed
           --filter-class Progmasoft.Tazel.Tests.StepTests
+          --coverlet --coverlet-output-format cobertura --results-directory artifacts/coverage
 
       - name: Test TazelOptionsTests (macOS)
         if: runner.os == 'macOS'
@@ -308,6 +383,7 @@ jobs:
         run: >-
           dotnet test --project tests/Progmasoft.Tazel.Tests -c Release --no-build --output Detailed
           --filter-class Progmasoft.Tazel.Tests.TazelOptionsTests
+          --coverlet --coverlet-output-format cobertura --results-directory artifacts/coverage
 
       - name: Test TestCacheTests (macOS)
         if: runner.os == 'macOS'
@@ -315,6 +391,15 @@ jobs:
         run: >-
           dotnet test --project tests/Progmasoft.Tazel.Tests -c Release --no-build --output Detailed
           --filter-class Progmasoft.Tazel.Tests.TestCacheTests
+          --coverlet --coverlet-output-format cobertura --results-directory artifacts/coverage
+
+      - name: Test TextFileErrorTests (macOS)
+        if: runner.os == 'macOS'
+        timeout-minutes: 10
+        run: >-
+          dotnet test --project tests/Progmasoft.Tazel.Tests -c Release --no-build --output Detailed
+          --filter-class Progmasoft.Tazel.Tests.TextFileErrorTests
+          --coverlet --coverlet-output-format cobertura --results-directory artifacts/coverage
 
       - name: Test WorkspaceTests (macOS)
         if: runner.os == 'macOS'
@@ -322,6 +407,7 @@ jobs:
         run: >-
           dotnet test --project tests/Progmasoft.Tazel.Tests -c Release --no-build --output Detailed
           --filter-class Progmasoft.Tazel.Tests.WorkspaceTests
+          --coverlet --coverlet-output-format cobertura --results-directory artifacts/coverage
 
       - name: Test Z3ResolverTests (macOS)
         if: runner.os == 'macOS'
@@ -368,12 +454,15 @@ jobs:
       - name: Run the built Tazel
         run: dotnet src/Progmasoft.Tazel/bin/Release/net10.0/tazel.dll version
 
+      # Every system uploads what its tests ran, under its own flag; Codecov merges them, so a branch for one system is
+      # covered by that system's run.
       - name: Upload coverage
-        if: runner.os == 'Linux'
+        if: always()
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           use_oidc: true
           directory: artifacts/coverage
+          flags: ${{ runner.os }}
           fail_ci_if_error: false
 
   reference:
@@ -409,6 +498,7 @@ jobs:
     timeout-minutes: 45
     permissions:
       contents: read # the checkout
+      id-token: write # Codecov takes the coverage with an OIDC token instead of a secret
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -437,18 +527,17 @@ jobs:
           path: ${{ runner.temp }}/microvm-work/linux-*
           key: microvm-kernel-${{ hashFiles('microvm/kernel.config', 'microvm/build.cs') }}
 
-      - name: Build the MicroVM image
+      # The image is built from an agent Coverlet instruments, the MicroVM tests boot it, and the agent's lines are
+      # measured inside the guest beside the host's (microvm/guest-coverage.sh).
+      - name: Build the MicroVM image, boot it and run commands inside
         shell: bash
-        run: dotnet run microvm/build.cs -- "$RUNNER_TEMP/microvm-work" "$RUNNER_TEMP/microvm-image"
+        run: microvm/guest-coverage.sh "$RUNNER_TEMP/microvm-work" "$RUNNER_TEMP/microvm-image" artifacts/coverage/guest.cobertura.xml
 
-      - name: Boot it and run commands inside
-        shell: bash
-        env:
-          TAZEL_MICROVM_IMAGE: ${{ runner.temp }}/microvm-image
-          TAZEL_REQUIRE_MICROVM: "1"
-        run: >-
-          dotnet test --solution Tazel.slnx -c Release
-          --filter-class 'Progmasoft.Tazel.Tests.MicroVMBootTests'
-          --filter-class 'Progmasoft.Tazel.Tests.MicroVMProtocolTests'
-          --filter-class 'Progmasoft.Tazel.Tests.MicroVMFilesTests'
-          --no-progress
+      - name: Upload coverage
+        if: always()
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          use_oidc: true
+          directory: artifacts/coverage
+          flags: MicroVM
+          fail_ci_if_error: false
