@@ -12,6 +12,7 @@
 - Files copied by Tazel (test data now, cache outputs later) are cloned where the file system allows: `ioctl(FICLONE)`
   on Linux (Btrfs, XFS, bcachefs) and `clonefile` on macOS (APFS), for files of 64 KiB and more; elsewhere they are
   copied as before. Windows block cloning is not wired yet.
+- Added SQLite graph metadata persistence (`CadreCelesteStore` + `GraphEngine.RestoreMetadata`) and conservative C/C++/Objective-C ABI-aware early-cutoff fingerprinting (`AbiFingerprint.HashHeaderTokens`, `AbiFingerprint.HashExportedSymbols`) in `Progmasoft.Tazel.CadreCeleste`.
 
 ## 0.5.0 - 2026-12-03
 
