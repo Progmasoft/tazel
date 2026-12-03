@@ -16,6 +16,7 @@
 | `tazel init [--force]` | interactively initializes a module in the current directory |
 | `tazel git add` | stages the module's files with system `git`, respecting `.gitignore` |
 | `tazel log cache\|workspace\|what-ran\|what-failed\|what-up\|snoop\|daemon\|registries` | read-only inspection of cache, module root, recent runs, daemon status, and effective registries |
+| `tazel log why <label>` | why the target's actions ran in the last build: for each, the first cause (a changed, removed or newly read input with its old and new SHA-256 prefix, a changed command, an output changed behind the build's back, no earlier record, or `--no-cache`/`--recompile`) and the chain of rebuilds from that cause to the action; it reads `.tazel/logs/why.json`, which every build rewrites, and loads no `BUILD.csx` |
 | `tazel doctor` | checks local compilers, runtime, git, Linux KVM/MicroVM, and daemon status without requiring a workspace |
 | `tazel dump [--cadre-celeste=...] [-o text\|json]` | inspects the running .NET daemon and Cadre Celeste state without starting a daemon |
 | `tazel ide compdb [labels] [-o <file>]` | writes a deterministic `compile_commands.json` for C/C++/ObjC targets (default `//...`) |

@@ -96,7 +96,7 @@ internal static class FishPowerShellCompletions
         sb.AppendLine("complete -c tazel -n '__fish_seen_subcommand_from clean' -l dry-run -d 'Preview removals without deleting'");
         sb.AppendLine("complete -c tazel -n '__fish_seen_subcommand_from new init' -l force -d 'Overwrite existing MODULE.csx'");
         sb.AppendLine("complete -c tazel -n '__tazel_needs_subcmd git' -a 'add'");
-        sb.AppendLine("complete -c tazel -n '__tazel_needs_subcmd log' -a 'cache workspace what-ran what-failed what-up snoop daemon registries'");
+        sb.AppendLine("complete -c tazel -n '__tazel_needs_subcmd log' -a 'cache workspace what-ran what-failed what-up snoop daemon registries why'");
         sb.AppendLine("complete -c tazel -n '__tazel_needs_subcmd modules' -a 'graph deps explain tidy resolve diff merge export verify'");
         sb.AppendLine("complete -c tazel -n '__fish_seen_subcommand_from modules update fetch' -l locked -d 'Require LOCK.sqlite3 to match MODULE.csx'");
         sb.AppendLine("complete -c tazel -n '__fish_seen_subcommand_from modules update fetch' -l frozen -d 'Require --locked and --offline'");

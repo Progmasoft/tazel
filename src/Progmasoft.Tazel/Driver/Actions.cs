@@ -60,6 +60,9 @@ internal sealed class BuildAction
 
     public required string Description { get; init; }
 
+    /// <summary>The label of the target the action belongs to, for <c>tazel log why</c>; null for none.</summary>
+    public string? Target { get; init; }
+
     public required IReadOnlyList<string> Command { get; init; }
 
     public required string Directory { get; init; }
@@ -156,24 +159,57 @@ internal sealed class Digests
 internal sealed class ActionCache(Digests digests, bool enabled = true)
 {
     /// <summary>Whether <paramref name="action"/> would write what it wrote last time; never, when the cache is off.</summary>
-    public bool IsCurrent(BuildAction action)
+    public bool IsCurrent(BuildAction action) => Why(action) is null;
+
+    /// <summary>
+    /// Why <paramref name="action"/> is not current, the first reason found; null when it is. Inputs are looked at before
+    /// outputs, in the record's order, so the same files give the same reason.
+    /// </summary>
+    public RebuildReason? Why(BuildAction action)
     {
         if (!enabled)
         {
-            return false;
+            return Reason(action, RebuildCause.Forced, null, null, null);
         }
 
         var record = Read(RecordOf(action));
-        if (record is null || record.Value.Key != action.Key)
+        if (record is null)
         {
-            return false;
+            return Reason(action, RebuildCause.NoRecord, null, null, null);
+        }
+
+        if (record.Value.Key != action.Key)
+        {
+            return Reason(action, RebuildCause.CommandChanged, null, null, null);
         }
 
         var files = record.Value.Files;
-        return files.All(entry => digests.Of(entry.Key) == entry.Value) &&
-            action.Outputs.All(output => files.ContainsKey(action.Full(output))) &&
-            action.Inputs.All(input => files.ContainsKey(action.Full(input)));
+        var outputs = action.Outputs.Select(action.Full).ToHashSet(StringComparer.Ordinal);
+        foreach (var (file, was) in files.OrderBy(entry => outputs.Contains(entry.Key)).ThenBy(entry => entry.Key, StringComparer.Ordinal))
+        {
+            var now = digests.Of(file);
+            if (now != was)
+            {
+                var cause = outputs.Contains(file) ? RebuildCause.OutputChanged : RebuildCause.InputChanged;
+                return Reason(action, cause, file, was, now);
+            }
+        }
+
+        foreach (var file in action.Inputs.Concat(action.Outputs).Select(action.Full))
+        {
+            if (!files.ContainsKey(file))
+            {
+                var cause = outputs.Contains(file) ? RebuildCause.OutputChanged : RebuildCause.InputAdded;
+                return Reason(action, cause, file, null, digests.Of(file));
+            }
+        }
+
+        return null;
     }
+
+    /// <summary>A reason for <paramref name="action"/>.</summary>
+    public static RebuildReason Reason(BuildAction action, RebuildCause cause, string? file, string? was, string? now) =>
+        new(action.Target, action.Description, cause, file, was, now, [.. action.Outputs.Select(action.Full)]);
 
     /// <summary>Records <paramref name="action"/> after it succeeded.</summary>
     public void Record(BuildAction action)

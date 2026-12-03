@@ -17,8 +17,9 @@ internal sealed class LogCommands(Reporter reporter, string workingDirectory, Ve
         ["out", "testlogs", "coverage", "zig-cache", "package", "downloads", Project.ScriptCache.Directory];
 
     /// <summary>Dispatches one <c>tazel log &lt;action&gt;</c> subcommand.</summary>
-    public int Run(string action) => action switch
+    public int Run(string action, string? argument = null) => action switch
     {
+        "why" => Why(argument ?? throw new CommandLineException("tazel log why takes one target label")),
         "workspace" => Workspace(),
         "cache" => Cache(),
         "daemon" => Daemon(),
@@ -29,6 +30,72 @@ internal sealed class LogCommands(Reporter reporter, string workingDirectory, Ve
         "snoop" => Snoop(),
         _ => throw new CommandLineException($"tazel log has no '{action}'"),
     };
+
+    /// <summary>
+    /// tazel log why: for each action of the target that ran in the last build, the chain from the first cause, a changed
+    /// source or command, through the actions that rebuilt what it reads. Reads one file; loads no BUILD.csx.
+    /// </summary>
+    private int Why(string text)
+    {
+        var root = ModuleFiles.FindRoot(workingDirectory);
+        var label = Label.Labels.Target(text, CurrentPackage(root)).ToString();
+        var reasons = Driver.RebuildReasons.Read(Path.Combine(root, ModuleFiles.StateDirectory));
+        if (reasons is null)
+        {
+            reporter.Status("no build has been recorded here yet; build first, then ask why");
+            return 0;
+        }
+
+        var own = reasons.Where(reason => reason.Target == label).ToList();
+        if (own.Count == 0)
+        {
+            reporter.Status($"{label} was not rebuilt in the last build: all it needed was current");
+            return 0;
+        }
+
+        foreach (var reason in own)
+        {
+            var chain = Driver.RebuildReasons.Chain(reason, reasons);
+            reporter.Plain($"{reason.Description}:");
+            reporter.Plain($"  {Cause(chain[0], root)}");
+            foreach (var step in chain)
+            {
+                reporter.Plain($"  -> {step.Description}");
+            }
+        }
+
+        return 0;
+    }
+
+    private static string Cause(Driver.RebuildReason reason, string root)
+    {
+        var file = reason.File is null ? null : FileSets.ToRoot(reason.File, root);
+        return reason.Cause switch
+        {
+            Driver.RebuildCause.NoRecord => "no earlier run was recorded (first build, or after tazel clean)",
+            Driver.RebuildCause.CommandChanged => "its command, directory or environment changed",
+            Driver.RebuildCause.InputChanged when reason.Now is null => $"{file} was removed",
+            Driver.RebuildCause.InputChanged => $"{file} changed ({Short(reason.Was)} -> {Short(reason.Now)})",
+            Driver.RebuildCause.InputAdded => $"{file} is read for the first time",
+            Driver.RebuildCause.OutputChanged => $"{file}, which it writes, was changed or removed since",
+            _ => "--no-cache, --recompile or a disabled local cache ran it regardless",
+        };
+    }
+
+    private static string Short(string? digest) => digest is null ? "none" : digest[..12];
+
+    // The package of the working directory: the nearest directory up to the module root with a BUILD.csx.
+    private Label.PackageId CurrentPackage(string root)
+    {
+        var directory = Path.GetFullPath(workingDirectory);
+        while (directory.Length > root.Length && !File.Exists(Path.Combine(directory, ModuleFiles.BuildFile)))
+        {
+            directory = Path.GetDirectoryName(directory)!;
+        }
+
+        var relative = FileSets.ToRoot(directory, root);
+        return new Label.PackageId(null, relative == "." ? "" : relative);
+    }
 
     private int Workspace()
     {

@@ -132,7 +132,17 @@ internal static class CommandMakers
 
     private static Command MakeLog(ScannedCommand scanned, OutputOptions output)
     {
-        var actions = new[] { "cache", "workspace", "what-ran", "what-failed", "what-up", "snoop", "daemon", "registries" };
+        var actions = new[] { "cache", "workspace", "what-ran", "what-failed", "what-up", "snoop", "daemon", "registries", "why" };
+        if (scanned.Positional is ["why", var label])
+        {
+            return new LogCommand(output, "why", label);
+        }
+
+        if (scanned.Positional is ["why", ..])
+        {
+            throw new CommandLineException("tazel log why takes one target label: tazel log why //app:greeter");
+        }
+
         if (scanned.Positional.Count == 1 && actions.Contains(scanned.Positional[0], StringComparer.Ordinal))
         {
             return new LogCommand(output, scanned.Positional[0]);

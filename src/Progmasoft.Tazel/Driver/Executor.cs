@@ -18,7 +18,7 @@ namespace Progmasoft.Tazel.Driver;
 /// </summary>
 internal sealed class Executor(
     int jobs, bool keepGoing, ActionCache cache, Reporter reporter, Cache.RemoteActions? remote = null,
-    CachePolicy policy = CachePolicy.Normal, string? scratch = null)
+    CachePolicy policy = CachePolicy.Normal, string? scratch = null, RebuildReasonLog? reasons = null)
 {
     private readonly System.Collections.Concurrent.ConcurrentDictionary<BuildAction, bool> _made = new();
     private int _done;
@@ -98,7 +98,8 @@ internal sealed class Executor(
     private async Task<bool> MakeAsync(BuildAction action, int total, CancellationTokenSource stop)
     {
         var forced = Forced(action);
-        if (!forced && cache.IsCurrent(action))
+        var why = forced ? ActionCache.Reason(action, RebuildCause.Forced, null, null, null) : cache.Why(action);
+        if (why is null)
         {
             action.After?.Invoke();
             Interlocked.Increment(ref _done);
@@ -106,6 +107,7 @@ internal sealed class Executor(
             return true;
         }
 
+        reasons?.Add(why);
         foreach (var output in action.Outputs)
         {
             var full = action.Full(output);

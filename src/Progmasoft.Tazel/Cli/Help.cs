@@ -382,13 +382,14 @@ internal static class Help
               empty    removes entries, all of them or those older than --older-than days; --dry-run only lists them
             A fingerprint is given by at least 8 of its digits.
             """),
-        ["log"] = new("tazel log cache|workspace|what-ran|what-failed|what-up|snoop|daemon|registries: inspects workspace and cache state.", """
-            tazel log cache|workspace|what-ran|what-failed|what-up|snoop|daemon|registries
+        ["log"] = new("tazel log cache|workspace|what-ran|what-failed|what-up|snoop|daemon|registries|why <label>: inspects workspace and cache state.", """
+            tazel log cache|workspace|what-ran|what-failed|what-up|snoop|daemon|registries|why <label>
 
             Read-only inspection commands:
               cache        state and size of local .tazel caches
               workspace    root directory of the current module
               what-ran     recent recorded runs, newest first
+              why <label>  why the target's actions ran in the last build: the first changed input, then each rebuild it caused
               what-failed  recent failed runs, newest first
               what-up      operations currently in progress on the daemon
               snoop        watch operations in progress on the daemon

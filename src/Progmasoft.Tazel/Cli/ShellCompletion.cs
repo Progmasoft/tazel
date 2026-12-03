@@ -255,7 +255,7 @@ internal static class ShellCompletion
                         if [[ -z "$subcmd" ]]; then words="$words add"; fi
                         ;;
                     log)
-                        if [[ -z "$subcmd" ]]; then words="$words cache workspace what-ran what-failed what-up snoop daemon registries"; fi
+                        if [[ -z "$subcmd" ]]; then words="$words cache workspace what-ran what-failed what-up snoop daemon registries why"; fi
                         ;;
                     modules)
                         words="$words --locked --frozen --offline --all-features --duplicates -d --invert -i --depth --path --format"

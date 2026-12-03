@@ -210,7 +210,7 @@ internal sealed record TrashCommand(OutputOptions Output, string Action, string?
     : Command(Output);
 
 /// <summary><c>tazel log &lt;action&gt;</c>: read-only inspection of workspace, cache, runs, daemon, and registries.</summary>
-internal sealed record LogCommand(OutputOptions Output, string Action) : Command(Output);
+internal sealed record LogCommand(OutputOptions Output, string Action, string? Argument = null) : Command(Output);
 
 /// <summary><c>tazel doctor</c>: read-only environment diagnostics with actionable hints.</summary>
 internal sealed record DoctorCommand(OutputOptions Output) : Command(Output);
