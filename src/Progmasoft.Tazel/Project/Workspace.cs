@@ -259,10 +259,10 @@ internal sealed class Workspace
             return;
         }
 
-        using var client = new Portal.PortalModulesClient(vendor: System.IO.Path.Combine(Main.Root, PortalDependencies.VendorDirectory));
-        var resolved = await PortalDependencies.ResolveAsync(PortalRequests, client, System.Threading.CancellationToken.None)
-            .ConfigureAwait(false);
-        foreach (var module in resolved)
+        using var client = new Portal.PortalModulesClient(
+            vendor: System.IO.Path.Combine(Main.Root, PortalDependencies.VendorDirectory), offline: offline);
+        var document = await LockedOrResolvedAsync(tazelVersion, client, System.Threading.CancellationToken.None).ConfigureAwait(false);
+        foreach (var module in ModuleResolution.Portal(document))
         {
             if (External.ContainsKey(module.Repository))
             {
@@ -274,6 +274,45 @@ internal sealed class Workspace
             External[module.Repository] = await LoadModuleAsync(root, module.Repository, tazelVersion, Main.Root, _target).ConfigureAwait(false);
             PortalModules.Add(module);
         }
+    }
+
+    /// <summary>
+    /// The resolution a build uses: <c>LOCK.sqlite3</c> as it is while it matches <c>MODULE.csx</c>, which reads no
+    /// manifest; otherwise Z3 over the registry's manifests, written to <c>LOCK.sqlite3</c> (as Cargo writes its lock).
+    /// <c>--locked</c> and <c>--frozen</c> refuse a stale lock before this runs.
+    /// </summary>
+    private async Task<Lock.LockDocument> LockedOrResolvedAsync(
+        Version tazelVersion, Portal.PortalModulesClient client, System.Threading.CancellationToken cancel, bool refresh = false)
+    {
+        var path = System.IO.Path.Combine(Main.Root, Lock.Lockfile.FileName);
+        var existing = System.IO.File.Exists(path) ? Lock.Lockfile.Read(path) : null;
+        var requests = ModuleResolution.Requests(Main);
+        if (!refresh && existing is not null && Lock.Lockfile.Verify(existing, requests).Count == 0)
+        {
+            return existing;
+        }
+
+        // The local modules loaded so far, each with the requests of its own MODULE.csx.
+        var locals = External.ToDictionary(entry => entry.Key,
+            entry => (IReadOnlyList<Lock.LockRequest>)ModuleResolution.Requests(entry.Value), StringComparer.Ordinal);
+        var document = await ModuleResolution.ResolveAsync(Main, requests, locals, existing, client, tazelVersion, cancel)
+            .ConfigureAwait(false);
+        Lock.Lockfile.Write(path, document);
+        return document;
+    }
+
+    /// <summary>
+    /// <c>LOCK.sqlite3</c> of <paramref name="directory"/>'s module after resolution: kept while it matches
+    /// <c>MODULE.csx</c>, unless <paramref name="refresh"/> asks for the newest versions the requests allow
+    /// (<c>tazel update</c>); otherwise resolved again and written.
+    /// </summary>
+    public static async Task<Lock.LockDocument> ResolveLockAsync(
+        string directory, Version tazelVersion, Portal.PortalModulesClient client, bool refresh, System.Threading.CancellationToken cancel)
+    {
+        var main = await LoadMainModuleAsync(directory, tazelVersion).ConfigureAwait(false);
+        var workspace = new Workspace(main);
+        await workspace.LoadDependenciesAsync(main, tazelVersion).ConfigureAwait(false);
+        return await workspace.LockedOrResolvedAsync(tazelVersion, client, cancel, refresh).ConfigureAwait(false);
     }
 
     /// <summary>The modules of Tazel Portal Modules that <paramref name="directory"/>'s module needs, resolved but not fetched.</summary>
@@ -288,8 +327,9 @@ internal sealed class Workspace
             return (main, []);
         }
 
-        return (main, await PortalDependencies.ResolveAsync(workspace.PortalRequests, client, System.Threading.CancellationToken.None)
-            .ConfigureAwait(false));
+        var document = await workspace.LockedOrResolvedAsync(tazelVersion, client, System.Threading.CancellationToken.None)
+            .ConfigureAwait(false);
+        return (main, ModuleResolution.Portal(document));
     }
 
     /// <summary>The plugins each module loaded, by its repository (null for the main module).</summary>

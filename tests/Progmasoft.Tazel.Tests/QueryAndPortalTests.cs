@@ -181,10 +181,12 @@ internal sealed class FakePortal : IDisposable
             ["yanked"] = false,
             ["dependencies"] = dependencies.Select(d => new Dictionary<string, object>
             {
-                ["group"] = d.Group, ["module"] = d.Module, ["version"] = d.Version, ["test"] = false,
+                ["group"] = d.Group,
+                ["module"] = d.Module,
+                ["version"] = d.Version,
             }).ToList(),
         });
-        File.WriteAllText(Path.Combine(Directory, group, module, "index.json"), System.Text.Json.JsonSerializer.Serialize(
+        File.WriteAllText(Path.Combine(Directory, group, module, $"{group}.{module}-manifest.json"), System.Text.Json.JsonSerializer.Serialize(
             new Dictionary<string, object> { ["group"] = group, ["module"] = module, ["versions"] = versions }));
     }
 
@@ -292,6 +294,94 @@ public sealed class PortalTests
         Assert.Contains("fetched 2 modules (2 of Tazel Portal Modules)", output, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task BuildsResolveWithZ3KeepTheLockAndUpdateMovesIt()
+    {
+        using var served = new TemporaryModule();
+        using var portal = new FakePortal(served.Root);
+        portal.Push("com.example", "base", "1.0.0", Library);
+        portal.Push("com.example", "base", "1.2.0", Library);
+        portal.Push("com.example", "json", "2.0.0", Library, ("com.example", "base", "1.2.0"));
+        using var module = new TemporaryModule();
+        module.Write("MODULE.csx", TemporaryModule.ModuleFile + """
+
+                dependencies = Dependencies.Define(Module.From(new() { Group = "com.example", Name = "json", Version = "2.0.0" }));
+                """)
+            .Write("BUILD.csx", "using Progmasoft.Tazel.Dsl.Build.Prelude;\nCC.StaticLibrary(\"app\", new() { Depends = [\"@json//:lib\"] });");
+        using var address = new EnvironmentVariable("TAZEL_PORTAL_MODULES_URL", portal.Address);
+
+        var workspace = await module.LoadAsync();
+        Assert.Equal(["com.example:base 1.2.0", "com.example:json 2.0.0"], workspace.PortalModules.Select(m => $"{m.Key} {m.Version}"));
+        var lockPath = Path.Combine(module.Root, Lock.Lockfile.FileName);
+        var written = Lock.Lockfile.Read(lockPath);
+        var json = written.Modules.Single(m => m.Key == "com.example:json");
+        Assert.Equal("registry", json.SourceKind);
+        Assert.Matches("^[0-9a-f]{64}$", json.ManifestSha256);
+        var archive = Path.Combine(served.Root, "com.example", "json", "2.0.0", "com.example.json-2.0.0.tazel.tar.xz");
+        Assert.Equal(Archive.Sha256Sums.Sha256(archive), json.ArchiveSha256);
+
+        // A newer base on the portal: builds keep what the lock says ...
+        portal.Push("com.example", "base", "1.5.0", Library);
+        workspace = await module.LoadAsync();
+        Assert.Contains("com.example:base 1.2.0", workspace.PortalModules.Select(m => $"{m.Key} {m.Version}"));
+
+        // ... and tazel update takes the newest version the requests allow (json asks for base 1.2.0 or later).
+        var (status, output) = await module.TazelAsync(".", "update");
+        Assert.True(status == 0, output);
+        Assert.Equal("1.5.0", Lock.Lockfile.Read(lockPath).Modules.Single(m => m.Key == "com.example:base").Version);
+    }
+
+    [Fact]
+    public async Task AnOfflineClientReadsVendorOnlyAndRefusesTheNetwork()
+    {
+        using var vendored = new TemporaryModule();
+        var name = Archive.ModuleArchive.BaseName("com.example", "base", "1.0.0") + Archive.ModuleArchive.Extension;
+        File.WriteAllText(Path.Combine(vendored.Root, name + ".sha256sums"), $"{new string('a', 64)}  {name}\n");
+        using var client = new Portal.PortalModulesClient(new Uri("http://127.0.0.1:9"), vendor: vendored.Root, offline: true);
+        Assert.True(client.Offline);
+
+        Assert.Equal(new string('a', 64),
+            await client.ArchiveSha256Async("com.example", "base", "1.0.0", TestContext.Current.CancellationToken));
+        var error = await Assert.ThrowsAsync<Project.ProjectException>(
+            () => client.ManifestAsync("com.example", "base", TestContext.Current.CancellationToken));
+        Assert.Contains("offline", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task OneModuleUnderTwoNamesIsRefused()
+    {
+        using var served = new TemporaryModule();
+        using var portal = new FakePortal(served.Root);
+        portal.Push("com.example", "base", "1.0.0", Library);
+        using var module = new TemporaryModule();
+        module.Write("MODULE.csx", TemporaryModule.ModuleFile + """
+
+            dependencies = Dependencies.Define(
+                Module.From(new() { Group = "com.example", Name = "base", Version = "1.0.0", Alias = "one" }),
+                Module.From(new() { Group = "com.example", Name = "base", Version = "1.0.0", Alias = "two" }));
+            """);
+        using var address = new EnvironmentVariable("TAZEL_PORTAL_MODULES_URL", portal.Address);
+        var error = await Assert.ThrowsAsync<Project.ProjectException>(() => module.LoadAsync());
+        Assert.Contains("is named twice", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ARequestNoVersionMeetsIsAnErrorThatSaysSo()
+    {
+        using var served = new TemporaryModule();
+        using var portal = new FakePortal(served.Root);
+        portal.Push("com.example", "base", "1.0.0", Library);
+        using var module = new TemporaryModule();
+        module.Write("MODULE.csx", TemporaryModule.ModuleFile + """
+
+            dependencies = Dependencies.Define(Module.From(new() { Group = "com.example", Name = "base", Version = "[2.0.0]" }));
+            """);
+        using var address = new EnvironmentVariable("TAZEL_PORTAL_MODULES_URL", portal.Address);
+        var error = await Assert.ThrowsAsync<Project.ProjectException>(() => module.LoadAsync());
+        Assert.Contains("cannot be resolved", error.Message, StringComparison.Ordinal);
+        Assert.False(File.Exists(Path.Combine(module.Root, Lock.Lockfile.FileName)));
+    }
+
     [Theory]
     [InlineData("com.example", "..", "is not the name of a module")]
     [InlineData("../etc", "json", "is not a group")]
@@ -309,7 +399,7 @@ public sealed class PortalTests
     }
 
     [Fact]
-    public async Task AnIndexThatNamesAPathIsRefused()
+    public async Task AManifestThatNamesAPathIsRefused()
     {
         using var served = new TemporaryModule();
         using var portal = new FakePortal(served.Root);
@@ -321,7 +411,7 @@ public sealed class PortalTests
             """);
         using var address = new EnvironmentVariable("TAZEL_PORTAL_MODULES_URL", portal.Address);
         var error = await Assert.ThrowsAsync<Project.ProjectException>(() => module.LoadAsync());
-        Assert.Contains("the index of com.example:json: '..' is not the name of a module", error.Message, StringComparison.Ordinal);
+        Assert.Contains("the manifest of com.example:json: '..' is not the name of a module", error.Message, StringComparison.Ordinal);
     }
 
 }
