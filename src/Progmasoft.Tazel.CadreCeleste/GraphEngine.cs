@@ -203,12 +203,15 @@ public sealed class GraphEngine
     }
 
     /// <summary>
-    /// Whether the node <paramref name="key"/>, recorded by <see cref="RecordAsync"/> or an evaluation, is green at the
+    /// Whether the node <paramref name="key"/>, recorded by <see cref="RecordAsync(NodeKey, IReadOnlyList{NodeKey}, ContentHash)"/> or an evaluation, is green at the
     /// current revision: every dependency it recorded is unchanged since it was last verified. Inputs are checked (through
     /// their resolver when unknown); a dependency that is not an input must already be verified at this revision, or the
     /// answer is no. Nothing is evaluated. A green node is verified at this revision; a node never recorded is not green.
     /// </summary>
-    public async ValueTask<bool> IsGreenAsync(NodeKey key, CancellationToken cancel = default)
+    public ValueTask<bool> IsGreenAsync(NodeKey key) => IsGreenAsync(key, CancellationToken.None);
+
+    /// <inheritdoc cref="IsGreenAsync(NodeKey)"/>
+    public async ValueTask<bool> IsGreenAsync(NodeKey key, CancellationToken cancel)
     {
         if (!TrackIncrementalState || !_interner.TryGetId(key, out var id))
         {
@@ -234,23 +237,7 @@ public sealed class GraphEngine
 
         foreach (var depId in node.Dependencies)
         {
-            NodeRecord? dependency;
-            lock (_stateGate)
-            {
-                _nodes.TryGetValue(depId, out dependency);
-            }
-
-            var depKey = _interner.GetKey(depId);
-            if (dependency is null ? _inputResolvers.ContainsKey(depKey.Kind) : dependency.IsInput)
-            {
-                dependency = await EvaluateInternalAsync(depKey, revision, ImmutableList<int>.Empty, cancel).ConfigureAwait(false);
-            }
-            else if (dependency is null || dependency.VerifiedAt != revision)
-            {
-                return false;
-            }
-
-            if (dependency.ChangedAt > node.VerifiedAt)
+            if (!await IsUnchangedForAsync(depId, node.VerifiedAt, revision, cancel).ConfigureAwait(false))
             {
                 return false;
             }
@@ -265,12 +252,35 @@ public sealed class GraphEngine
         return true;
     }
 
+    // Whether the dependency depId has not changed since verifiedAt: an input is checked now; anything else must already
+    // be verified at this revision.
+    private async ValueTask<bool> IsUnchangedForAsync(int depId, long verifiedAt, long revision, CancellationToken cancel)
+    {
+        NodeRecord? dependency;
+        lock (_stateGate)
+        {
+            _nodes.TryGetValue(depId, out dependency);
+        }
+
+        var depKey = _interner.GetKey(depId);
+        var isInput = dependency is null ? _inputResolvers.ContainsKey(depKey.Kind) : dependency.IsInput;
+        if (isInput)
+        {
+            dependency = await EvaluateInternalAsync(depKey, revision, ImmutableList<int>.Empty, cancel).ConfigureAwait(false);
+        }
+
+        return dependency is not null && (isInput || dependency.VerifiedAt == revision) && dependency.ChangedAt <= verifiedAt;
+    }
+
     /// <summary>
     /// Checks the input <paramref name="key"/> again through its resolver within the current revision, for a file that
     /// was just written by an action of this build: when its content changed, its <c>changedAt</c> becomes the current
     /// revision. Unlike <see cref="MarkInputUnknown"/>, the revision does not move, so what was verified in it stays so.
     /// </summary>
-    public async ValueTask RefreshInputAsync(NodeKey key, CancellationToken cancel = default)
+    public ValueTask RefreshInputAsync(NodeKey key) => RefreshInputAsync(key, CancellationToken.None);
+
+    /// <inheritdoc cref="RefreshInputAsync(NodeKey)"/>
+    public async ValueTask RefreshInputAsync(NodeKey key, CancellationToken cancel)
     {
         var id = _interner.Intern(key);
         NodeRecord? input;
@@ -301,7 +311,11 @@ public sealed class GraphEngine
     /// now, so their state is the one the result was made from. When the hash equals the one recorded before, the node's
     /// <c>changedAt</c> stays, and the nodes above it see no change (early cutoff).
     /// </summary>
-    public async ValueTask RecordAsync(NodeKey key, IReadOnlyList<NodeKey> dependencies, ContentHash hash, CancellationToken cancel = default)
+    public ValueTask RecordAsync(NodeKey key, IReadOnlyList<NodeKey> dependencies, ContentHash hash) =>
+        RecordAsync(key, dependencies, hash, CancellationToken.None);
+
+    /// <inheritdoc cref="RecordAsync(NodeKey, IReadOnlyList{NodeKey}, ContentHash)"/>
+    public async ValueTask RecordAsync(NodeKey key, IReadOnlyList<NodeKey> dependencies, ContentHash hash, CancellationToken cancel)
     {
         ArgumentNullException.ThrowIfNull(dependencies);
         var revision = Revision;

@@ -18,7 +18,7 @@ public sealed class CadreCelesteWiringTests
     private static GraphEngine EngineOver(Dictionary<string, string> disk, List<string> resolved)
     {
         var engine = new GraphEngine();
-        engine.RegisterInputResolver("file", (key, stamp, hash, _) =>
+        engine.RegisterInputResolver("file", (key, _, _, _) =>
         {
             resolved.Add(key.Name);
             var text = disk.GetValueOrDefault(key.Name, "missing");
@@ -107,38 +107,32 @@ public sealed class CadreCelesteWiringTests
         Assert.Equal(revision, node.ChangedAt);
     }
 
+    // A resolver that reads the file only when its stamp is not "s1", counting the reads.
+    private static GraphEngine.InputResolver CountingResolver(Action read) => (_, stamp, hash, _) =>
+    {
+        if (stamp == "s1")
+        {
+            return ValueTask.FromResult<(object?, ContentHash, string?)>((null, hash, "s1"));
+        }
+
+        read();
+        return ValueTask.FromResult<(object?, ContentHash, string?)>(("text", ContentHash.FromString("text"), "s1"));
+    };
+
     [Fact]
     public async Task AStampThatDidNotMoveSavesTheRead()
     {
         var token = TestContext.Current.CancellationToken;
         var reads = 0;
         var engine = new GraphEngine();
-        engine.RegisterInputResolver("file", (key, stamp, hash, _) =>
-        {
-            if (stamp == "s1")
-            {
-                return ValueTask.FromResult<(object?, ContentHash, string?)>((null, hash, "s1"));
-            }
-
-            reads++;
-            return ValueTask.FromResult<(object?, ContentHash, string?)>(("text", ContentHash.FromString("text"), "s1"));
-        });
+        engine.RegisterInputResolver("file", CountingResolver(() => reads++));
         var node = new NodeKey("action", "x");
         await engine.RecordAsync(node, [new NodeKey("file", "f")], ContentHash.FromString("v"), token);
         Assert.Equal(1, reads);
 
         // Through the store, as between two commands.
         var cold = new GraphEngine();
-        cold.RegisterInputResolver("file", (key, stamp, hash, _) =>
-        {
-            if (stamp == "s1")
-            {
-                return ValueTask.FromResult<(object?, ContentHash, string?)>((null, hash, "s1"));
-            }
-
-            reads++;
-            return ValueTask.FromResult<(object?, ContentHash, string?)>(("text", ContentHash.FromString("text"), "s1"));
-        });
+        cold.RegisterInputResolver("file", CountingResolver(() => reads++));
         using var module = new TemporaryModule();
         var path = Path.Combine(module.Root, "graph.sqlite3");
         CadreCelesteStore.Save(path, engine.Snapshot());
@@ -204,7 +198,7 @@ public sealed class CadreCelesteWiringTests
         var token = TestContext.Current.CancellationToken;
         var disk = Enumerable.Range(0, 64).ToDictionary(index => $"f{index}", index => $"v{index}", StringComparer.Ordinal);
         var engine = EngineOver(disk, []);
-        engine.Register("all", async (key, context, cancel) =>
+        engine.Register("all", async (_, context, cancel) =>
         {
             var values = await Task.WhenAll(disk.Keys.Select(name => context.GetAsync<string>(new NodeKey("file", name), cancel).AsTask()));
             return values.Length;
