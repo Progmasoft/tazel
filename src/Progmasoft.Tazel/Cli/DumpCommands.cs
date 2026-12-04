@@ -159,7 +159,7 @@ internal sealed class DumpCommands(Reporter reporter, string workingDirectory)
                 "directory nodes come with the daemon"];
         }
 
-        return [$"graph: {where}", .. graph.Format(view).Split('\n')];
+        return [$"graph: {where}", .. graph.Format(view).ReplaceLineEndings("\n").Split('\n')];
     }
 
     private (GraphSnapshot? Graph, string Where) Graph(string? filter) => Graph(workingDirectory, filter);
