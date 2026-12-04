@@ -128,7 +128,7 @@ public static class CadreCelesteStore
             foreach (var gone in before.Keys)
             {
                 DeleteEdges(conn, tx, gone);
-                Execute(conn, tx, "DELETE FROM nodes WHERE kind = $k AND name = $n;", ("$k", gone.Kind), ("$n", gone.Name));
+                Run(conn, tx, static cmd => cmd.CommandText = "DELETE FROM nodes WHERE kind = $k AND name = $n;", ("$k", gone.Kind), ("$n", gone.Name));
             }
 
             tx.Commit();
@@ -150,7 +150,7 @@ public static class CadreCelesteStore
         using var cmd = conn.CreateCommand();
         cmd.CommandText =
             "PRAGMA journal_mode = DELETE;\n" +
-            $"PRAGMA user_version = {SchemaVersion};\n" +
+            "PRAGMA user_version = 3;\n" +
             "CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);\n" +
             "CREATE TABLE nodes (kind TEXT NOT NULL, name TEXT NOT NULL, is_input INTEGER NOT NULL, changed_at INTEGER NOT NULL, " +
             "verified_at INTEGER NOT NULL, hash_hi INTEGER NOT NULL, hash_lo INTEGER NOT NULL, error_message TEXT, stamp TEXT, " +
@@ -162,7 +162,7 @@ public static class CadreCelesteStore
 
     private static void WriteMeta(SqliteConnection conn, SqliteTransaction tx, GraphSnapshot snapshot)
     {
-        Execute(conn, tx, "DELETE FROM meta;");
+        Run(conn, tx, static cmd => cmd.CommandText = "DELETE FROM meta;");
         var entries = new List<(string Key, string Value)>
         {
             ("revision", snapshot.Revision.ToString(CultureInfo.InvariantCulture)),
@@ -174,20 +174,21 @@ public static class CadreCelesteStore
         entries.AddRange(snapshot.Extra.Select(entry => (ExtraPrefix + entry.Key, entry.Value)));
         foreach (var (key, value) in entries)
         {
-            Execute(conn, tx, "INSERT INTO meta (key, value) VALUES ($k, $v);", ("$k", key), ("$v", value));
+            Run(conn, tx, static cmd => cmd.CommandText = "INSERT INTO meta (key, value) VALUES ($k, $v);", ("$k", key), ("$v", value));
         }
     }
 
     private static void UpsertNode(SqliteConnection conn, SqliteTransaction tx, GraphNodeSnapshot node) =>
-        Execute(conn, tx,
-            "INSERT OR REPLACE INTO nodes (kind, name, is_input, changed_at, verified_at, hash_hi, hash_lo, error_message, stamp) " +
-            "VALUES ($k, $n, $inp, $chg, $ver, $hi, $lo, $err, $stamp);",
+        Run(conn, tx,
+            static cmd => cmd.CommandText =
+                "INSERT OR REPLACE INTO nodes (kind, name, is_input, changed_at, verified_at, hash_hi, hash_lo, error_message, stamp) " +
+                "VALUES ($k, $n, $inp, $chg, $ver, $hi, $lo, $err, $stamp);",
             ("$k", node.Key.Kind), ("$n", node.Key.Name), ("$inp", node.IsInput ? 1 : 0), ("$chg", node.ChangedAt),
             ("$ver", node.VerifiedAt), ("$hi", unchecked((long)node.Hash.High)), ("$lo", unchecked((long)node.Hash.Low)),
             ("$err", node.ErrorMessage), ("$stamp", node.Stamp));
 
     private static void DeleteEdges(SqliteConnection conn, SqliteTransaction tx, NodeKey key) =>
-        Execute(conn, tx, "DELETE FROM edges WHERE from_kind = $k AND from_name = $n;", ("$k", key.Kind), ("$n", key.Name));
+        Run(conn, tx, static cmd => cmd.CommandText = "DELETE FROM edges WHERE from_kind = $k AND from_name = $n;", ("$k", key.Kind), ("$n", key.Name));
 
     private static void InsertEdges(SqliteConnection conn, SqliteTransaction tx, GraphNodeSnapshot node)
     {
@@ -215,11 +216,13 @@ public static class CadreCelesteStore
         }
     }
 
-    private static void Execute(SqliteConnection conn, SqliteTransaction tx, string sql, params (string Name, object? Value)[] parameters)
+    // Runs one statement; the statement text is a literal at each call site, and values go in as parameters.
+    private static void Run(
+        SqliteConnection conn, SqliteTransaction tx, Action<SqliteCommand> statement, params (string Name, object? Value)[] parameters)
     {
         using var cmd = conn.CreateCommand();
         cmd.Transaction = tx;
-        cmd.CommandText = sql;
+        statement(cmd);
         foreach (var (name, value) in parameters)
         {
             cmd.Parameters.AddWithValue(name, value ?? DBNull.Value);
