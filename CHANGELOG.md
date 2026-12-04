@@ -11,6 +11,12 @@
   process starts) is now error E0506, which names the `DOTNET_` variable to set instead; before, the command went on
   without the limit.
 
+- The Cadre Celeste graph is saved incrementally: in one transaction over the file it was loaded from, only the nodes
+  that changed are written, and the dependency lists only of nodes whose dependencies changed; pruned nodes are deleted.
+  The store's schema is 3 (nodes keyed by kind and name). Each save gives the file a new generation, and an incremental
+  save happens only when the file still has the generation it was loaded with; otherwise, and for a new graph, the file
+  is written whole and renamed into place. A graph of schema 2 is replaced.
+
 - File stamps of the Cadre Celeste graph take the change time and the file's identity on Linux (`statx`: device and
   inode) and Windows (volume and file index), beside size and modification time, so a change that keeps those two
   (`cp -p`, `touch -r`, a file replaced by another) is noticed without reading every file. macOS and the BSDs keep

@@ -49,6 +49,9 @@ internal sealed class ActionGraph
     private readonly string _path;
     private readonly List<(long Revision, long Seconds)> _commands = [];
 
+    // The graph as loaded, so that saving writes only what changed.
+    private GraphSnapshot? _loaded;
+
     private ActionGraph(string path, Digests digests)
     {
         _path = path;
@@ -73,6 +76,7 @@ internal sealed class ActionGraph
             {
                 var snapshot = CadreCelesteStore.Load(graph._path);
                 graph._engine.RestoreMetadata(snapshot);
+                graph._loaded = snapshot;
                 graph._commands.AddRange(ParseCommands(snapshot.Extra.GetValueOrDefault(CommandsEntry)));
             }
             catch (Exception problem) when (problem is InvalidDataException or SqliteException or IOException or FormatException)
@@ -148,7 +152,13 @@ internal sealed class ActionGraph
     /// Writes the graph back, in one transaction, without the actions no command asked for in <see cref="UnusedFor"/>
     /// and the files and keys only they depended on.
     /// </summary>
-    public void Save(DateTimeOffset? now = null) => CadreCelesteStore.Save(_path, Pruned((now ?? DateTimeOffset.UtcNow).ToUnixTimeSeconds()));
+    public void Save(DateTimeOffset? now = null)
+    {
+        var pruned = Pruned((now ?? DateTimeOffset.UtcNow).ToUnixTimeSeconds());
+        CadreCelesteStore.Save(_path, pruned, _loaded);
+        // A second save in this process is against what was just written, which has a new generation.
+        _loaded = null;
+    }
 
     private GraphSnapshot Pruned(long now)
     {
