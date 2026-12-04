@@ -104,7 +104,8 @@ internal sealed class Executor(
     {
         var forced = Forced(action);
         // Cadre Celeste first: a green action is current without reading a file (CadreCeleste.md, "Wiring into builds").
-        if (!forced && graph is not null && await graph.IsCurrentAsync(action, stop.Token).ConfigureAwait(false))
+        // The graph's work is local and short; it is not cut off when another action fails and stops the build.
+        if (!forced && graph is not null && await graph.IsCurrentAsync(action, CancellationToken.None).ConfigureAwait(false))
         {
             Interlocked.Increment(ref _graphGreen);
             action.After?.Invoke();
@@ -118,7 +119,7 @@ internal sealed class Executor(
         {
             if (graph is not null)
             {
-                await graph.RecordAsync(action, stop.Token).ConfigureAwait(false);
+                await graph.RecordAsync(action, CancellationToken.None).ConfigureAwait(false);
             }
 
             action.After?.Invoke();
@@ -171,7 +172,7 @@ internal sealed class Executor(
         if (!forced && remote is not null && await remote.FetchAsync(action, stop.Token).ConfigureAwait(false))
         {
             Made(action, total, $"{action.Description} (remote cache)", "", record: true);
-            await RecordInGraphAsync(action, writes, stop.Token).ConfigureAwait(false);
+            await RecordInGraphAsync(action, writes, CancellationToken.None).ConfigureAwait(false);
             return true;
         }
 
@@ -197,7 +198,7 @@ internal sealed class Executor(
         }
 
         Made(action, total, action.Description, result.Output, record: false);
-        await RecordInGraphAsync(action, writes, stop.Token).ConfigureAwait(false);
+        await RecordInGraphAsync(action, writes, CancellationToken.None).ConfigureAwait(false);
         return true;
     }
 

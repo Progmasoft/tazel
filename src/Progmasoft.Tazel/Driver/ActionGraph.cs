@@ -193,22 +193,26 @@ internal sealed class ActionGraph
     // The action's key is an input set by the build itself; the same key as before is no change.
     private void SetKey(BuildAction action) => _engine.SetInput(KeyOf(action), null, ContentHash.FromString(action.Key));
 
+    // The file's state by its stamp: the old hash when the stamp did not move, else its digest. Reading it is cheap enough
+    // that cancellation is not checked.
     private ValueTask<(object? Value, ContentHash Hash, string? Stamp)> ResolveFileAsync(
-        NodeKey key, string? previousStamp, ContentHash previousHash, CancellationToken cancel)
+        NodeKey key, string? previousStamp, ContentHash previousHash, CancellationToken _) =>
+        ValueTask.FromResult(Resolve(key.Name, previousStamp, previousHash));
+
+    private (object? Value, ContentHash Hash, string? Stamp) Resolve(string path, string? previousStamp, ContentHash previousHash)
     {
-        if (FileStamps.Of(key.Name) is not var (stamp, touched))
+        if (FileStamps.Of(path) is not var (stamp, touched))
         {
-            return ValueTask.FromResult<(object?, ContentHash, string?)>((null, ContentHash.FromString("missing"), "missing"));
+            return (null, ContentHash.FromString("missing"), "missing");
         }
 
         if (previousStamp == stamp)
         {
-            return ValueTask.FromResult<(object?, ContentHash, string?)>((null, previousHash, stamp));
+            return (null, previousHash, stamp);
         }
 
-        var digest = _digests.Of(key.Name);
+        var digest = _digests.Of(path);
         var racy = DateTime.UtcNow - touched < RacyWindow;
-        return ValueTask.FromResult<(object?, ContentHash, string?)>(
-            (digest, ContentHash.FromString(digest ?? "unreadable"), racy ? null : stamp));
+        return (digest, ContentHash.FromString(digest ?? "unreadable"), racy ? null : stamp);
     }
 }
