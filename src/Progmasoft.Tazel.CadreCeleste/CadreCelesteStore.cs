@@ -54,11 +54,10 @@ public static class CadreCelesteStore
         conn.Open();
 
         VerifySchemaVersion(conn);
-        var (revision, green, red, pruned) = ReadMeta(conn);
+        var (revision, green, red, pruned, extra) = ReadMeta(conn);
         var edgesByNode = ReadEdges(conn);
         var nodes = ReadNodes(conn, edgesByNode);
-        SqliteConnection.ClearPool(conn);
-        return new GraphSnapshot(revision, green, red, pruned, nodes);
+        return new GraphSnapshot(revision, green, red, pruned, nodes) { Extra = extra };
     }
 
     private static void WriteDatabase(string path, GraphSnapshot snapshot)
@@ -93,7 +92,14 @@ public static class CadreCelesteStore
         InsertMetaPair(conn, tx, "green_hits", snapshot.GreenHits.ToString(CultureInfo.InvariantCulture));
         InsertMetaPair(conn, tx, "red_evaluations", snapshot.RedEvaluations.ToString(CultureInfo.InvariantCulture));
         InsertMetaPair(conn, tx, "pruned_evaluations", snapshot.PrunedEvaluations.ToString(CultureInfo.InvariantCulture));
+        foreach (var (key, value) in snapshot.Extra)
+        {
+            InsertMetaPair(conn, tx, ExtraPrefix + key, value);
+        }
     }
+
+    // The owner's entries in the meta table, apart from the engine's counters.
+    private const string ExtraPrefix = "x:";
 
     private static void InsertMetaPair(SqliteConnection conn, SqliteTransaction tx, string key, string value)
     {
@@ -154,22 +160,32 @@ public static class CadreCelesteStore
         }
     }
 
-    private static (long Revision, long Green, long Red, long Pruned) ReadMeta(SqliteConnection conn)
+    private static (long Revision, long Green, long Red, long Pruned, Dictionary<string, string> Extra) ReadMeta(SqliteConnection conn)
     {
         var map = new Dictionary<string, long>(StringComparer.Ordinal);
+        var extra = new Dictionary<string, string>(StringComparer.Ordinal);
         using var cmd = conn.CreateCommand();
         cmd.CommandText = "SELECT key, value FROM meta;";
         using var reader = cmd.ExecuteReader();
         while (reader.Read())
         {
-            map[reader.GetString(0)] = long.Parse(reader.GetString(1), CultureInfo.InvariantCulture);
+            var key = reader.GetString(0);
+            if (key.StartsWith(ExtraPrefix, StringComparison.Ordinal))
+            {
+                extra[key[ExtraPrefix.Length..]] = reader.GetString(1);
+            }
+            else
+            {
+                map[key] = long.Parse(reader.GetString(1), CultureInfo.InvariantCulture);
+            }
         }
 
         return (
             map.GetValueOrDefault("revision"),
             map.GetValueOrDefault("green_hits"),
             map.GetValueOrDefault("red_evaluations"),
-            map.GetValueOrDefault("pruned_evaluations"));
+            map.GetValueOrDefault("pruned_evaluations"),
+            extra);
     }
 
     private static Dictionary<int, List<NodeKey>> ReadEdges(SqliteConnection conn)
