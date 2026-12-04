@@ -159,7 +159,7 @@ public static class Trash
         {
             foreach (var entry in chosen)
             {
-                Directory.Delete(entry.Location, recursive: true);
+                FileTree.DeleteDirectory(entry.Location);
                 File.Delete(InfoPath(entry.Location));
             }
         }
@@ -219,7 +219,7 @@ public static class Trash
 
             foreach (var entry in removed)
             {
-                Directory.Delete(entry.Location, recursive: true);
+                FileTree.DeleteDirectory(entry.Location);
                 File.Delete(InfoPath(entry.Location));
             }
 
@@ -239,12 +239,7 @@ public static class Trash
         ArgumentNullException.ThrowIfNull(directory);
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         var root = new DirectoryInfo(directory);
-        foreach (var item in root.EnumerateFileSystemInfos("*", new EnumerationOptions
-        {
-            RecurseSubdirectories = true,
-            AttributesToSkip = 0,
-            IgnoreInaccessible = false,
-        }).OrderBy(item => Relative(root, item), StringComparer.Ordinal))
+        foreach (var item in FileTree.Entries(directory).OrderBy(item => Relative(root, item), StringComparer.Ordinal))
         {
             var relative = Relative(root, item);
             if (item.LinkTarget is { } target)
@@ -268,11 +263,7 @@ public static class Trash
     }
 
     /// <summary>The total size of the files below <paramref name="directory"/>, symbolic links not followed.</summary>
-    public static long Size(string directory) =>
-        new DirectoryInfo(directory)
-            .EnumerateFiles("*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = 0 })
-            .Where(file => file.LinkTarget is null)
-            .Sum(file => file.Length);
+    public static long Size(string directory) => FileTree.Files(directory).Sum(file => new FileInfo(file).Length);
 
     /// <summary>
     /// Moves <paramref name="source"/> to <paramref name="destination"/>: a rename on one file system; across file
@@ -297,20 +288,20 @@ public static class Trash
         var partial = destination + ".partial";
         if (Directory.Exists(partial))
         {
-            Directory.Delete(partial, recursive: true);
+            FileTree.DeleteDirectory(partial);
         }
 
         CopyTree(source, partial);
         var copied = FingerprintOf(partial);
         if (copied != fingerprint)
         {
-            Directory.Delete(partial, recursive: true);
+            FileTree.DeleteDirectory(partial);
             throw new TrashException(
                 $"the copy of {source} differs from it ({copied[..12]} against {fingerprint[..12]}); nothing was moved");
         }
 
         Directory.Move(partial, destination);
-        Directory.Delete(source, recursive: true);
+        FileTree.DeleteDirectory(source);
     }
 
     private static void CopyTree(string source, string destination)

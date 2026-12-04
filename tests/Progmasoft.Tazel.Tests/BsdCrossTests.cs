@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
+using Progmasoft.Tazel.Project;
 using Progmasoft.Tazel.Driver;
 using Xunit;
 
@@ -44,7 +45,7 @@ public sealed class BsdCrossTests
     }
 
     private static string Built(TemporaryModule module, string name) =>
-        Directory.EnumerateFiles(Path.Combine(module.Root, ".tazel", "out"), name, SearchOption.AllDirectories).Single();
+        FileTree.Files(Path.Combine(module.Root, ".tazel", "out"), name).Single();
 
     [Theory]
     [InlineData("FreeBSDAmd64", "freebsd-amd64", "FreeBSD")]

@@ -43,7 +43,7 @@ public sealed class StepTests
         var (status, output) = await module.TazelAsync(".", "build", "//...");
         Assert.True(status == 0, output);
         Assert.Contains("Running //:copy\ncopying", output.Replace("\r\n", "\n", StringComparison.Ordinal), StringComparison.Ordinal);
-        var made = Directory.GetFiles(Path.Combine(module.Root, ".tazel"), "out.txt", SearchOption.AllDirectories).Single();
+        var made = FileTree.Files(Path.Combine(module.Root, ".tazel"), "out.txt").Single();
         Assert.Equal("HELLO", await File.ReadAllTextAsync(made, TestContext.Current.CancellationToken));
 
         (status, output) = await module.TazelAsync(".", "build", "//...");
@@ -169,7 +169,7 @@ public sealed class PluginSdkTests
             .Write("module/BUILD.csx", "Greetings.File(\"hello\", \"Hello from a plugin\");");
         var (status, output) = await work.TazelAsync("module", "build", "//...");
         Assert.True(status == 0, output);
-        var greeting = Directory.GetFiles(Path.Combine(work.Root, "module", ".tazel"), "greeting.txt", SearchOption.AllDirectories)
+        var greeting = FileTree.Files(Path.Combine(work.Root, "module", ".tazel"), "greeting.txt")
             .Single();
         Assert.Equal("Hello from a plugin\n", await File.ReadAllTextAsync(greeting, TestContext.Current.CancellationToken));
     }
