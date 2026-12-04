@@ -213,19 +213,8 @@ public sealed class GraphEngine
     /// <inheritdoc cref="IsGreenAsync(NodeKey)"/>
     public async ValueTask<bool> IsGreenAsync(NodeKey key, CancellationToken cancel)
     {
-        if (!TrackIncrementalState || !_interner.TryGetId(key, out var id))
-        {
-            return false;
-        }
-
-        NodeRecord? node;
         var revision = Revision;
-        lock (_stateGate)
-        {
-            _nodes.TryGetValue(id, out node);
-        }
-
-        if (node is null || node.IsInput || node.Error is not null || !(node.Evaluated || node.ValuePresent))
+        if (RecordedNode(key) is not { } node)
         {
             return false;
         }
@@ -250,6 +239,22 @@ public sealed class GraphEngine
         }
 
         return true;
+    }
+
+    // The node of key as recorded by an evaluation or RecordAsync, without an error; null for anything else.
+    private NodeRecord? RecordedNode(NodeKey key)
+    {
+        if (!TrackIncrementalState || !_interner.TryGetId(key, out var id))
+        {
+            return null;
+        }
+
+        lock (_stateGate)
+        {
+            return _nodes.TryGetValue(id, out var node) && !node.IsInput && node.Error is null && (node.Evaluated || node.ValuePresent)
+                ? node
+                : null;
+        }
     }
 
     // Whether the dependency depId has not changed since verifiedAt: an input is checked now; anything else must already

@@ -42,7 +42,9 @@ internal sealed class ActionGraph
     {
         _path = path;
         _digests = digests;
-        _engine.RegisterInputResolver(FileKind, ResolveFileAsync);
+        // Reading a file's state is cheap enough that cancellation is not checked.
+        _engine.RegisterInputResolver(FileKind, (key, previousStamp, previousHash, _) =>
+            ValueTask.FromResult(Resolve(key.Name, previousStamp, previousHash)));
     }
 
     /// <summary>
@@ -136,12 +138,7 @@ internal sealed class ActionGraph
     // The action's key is an input set by the build itself; the same key as before is no change.
     private void SetKey(BuildAction action) => _engine.SetInput(KeyOf(action), null, ContentHash.FromString(action.Key));
 
-    // The file's state by its stamp: the old hash when the stamp did not move, else its digest. Reading it is cheap enough
-    // that cancellation is not checked.
-    private ValueTask<(object? Value, ContentHash Hash, string? Stamp)> ResolveFileAsync(
-        NodeKey key, string? previousStamp, ContentHash previousHash, CancellationToken _) =>
-        ValueTask.FromResult(Resolve(key.Name, previousStamp, previousHash));
-
+    // The file's state by its stamp: the old hash when the stamp did not move, else its digest.
     private (object? Value, ContentHash Hash, string? Stamp) Resolve(string path, string? previousStamp, ContentHash previousHash)
     {
         var info = new FileInfo(path);
