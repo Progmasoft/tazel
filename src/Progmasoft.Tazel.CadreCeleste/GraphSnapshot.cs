@@ -34,6 +34,12 @@ public sealed record GraphSnapshot(
     /// </summary>
     public IReadOnlyDictionary<string, string> Extra { get; init; } = new Dictionary<string, string>(StringComparer.Ordinal);
 
+    /// <summary>
+    /// The generation of the store file this snapshot was loaded from, new with every save; zero for one not loaded. An
+    /// incremental save over a baseline needs the file to still be of the baseline's generation.
+    /// </summary>
+    public long Generation { get; init; }
+
     /// <summary>Formats the snapshot according to a <c>tazel dump --cadre-celeste=&lt;view&gt;</c> mode.</summary>
     public string Format(string view) => view.ToLowerInvariant() switch
     {

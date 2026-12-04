@@ -12,27 +12,55 @@ namespace Progmasoft.Tazel.CadreCeleste;
 
 /// <summary>
 /// Persists and restores <see cref="GraphSnapshot"/> metadata in SQLite so a restarted Tazel daemon can resume
-/// incremental pruning without rebuilding unchanged graph state.
+/// incremental pruning without rebuilding unchanged graph state. Nodes are keyed by their kind and name, so a graph saved
+/// over the one it was loaded from is written incrementally (CadreCeleste.md, "Persistence"): in one transaction, only
+/// the nodes that changed, and the dependency lists only of the nodes whose dependencies changed.
 /// </summary>
 public static class CadreCelesteStore
 {
     /// <summary>SQLite <c>user_version</c> schema version for Cadre Celeste graph persistence.</summary>
-    public static int SchemaVersion { get; } = 2;
+    public static int SchemaVersion { get; } = 3;
 
-    /// <summary>Atomically writes <paramref name="snapshot"/> to <paramref name="path"/>.</summary>
-    public static void Save(string path, GraphSnapshot snapshot)
+    // The owner's entries in the meta table, apart from the engine's counters.
+    private const string ExtraPrefix = "x:";
+
+    /// <summary>Atomically writes <paramref name="snapshot"/> to <paramref name="path"/>, replacing what is there.</summary>
+    public static void Save(string path, GraphSnapshot snapshot) => Save(path, snapshot, baseline: null);
+
+    /// <summary>
+    /// Writes <paramref name="snapshot"/> to <paramref name="path"/>. When <paramref name="baseline"/> is what the file
+    /// holds (the snapshot it was loaded as), only the differences are written, in one transaction; otherwise the file is
+    /// written whole into a temporary file and renamed into place. Either way a reader sees the old graph or the new one.
+    /// </summary>
+    public static void Save(string path, GraphSnapshot snapshot, GraphSnapshot? baseline)
     {
         ArgumentNullException.ThrowIfNull(path);
         ArgumentNullException.ThrowIfNull(snapshot);
-
         var fullPath = Path.GetFullPath(path);
+        if (baseline is { Generation: not 0 } && File.Exists(fullPath) && TrySaveIncrementally(fullPath, snapshot, baseline))
+        {
+            return;
+        }
+
         var dir = Path.GetDirectoryName(fullPath) ?? ".";
         Directory.CreateDirectory(dir);
-
         var tempPath = Path.Combine(dir, $".cadre-celeste-{Guid.NewGuid():N}.sqlite3");
         try
         {
-            WriteDatabase(tempPath, snapshot);
+            using (var conn = Open(tempPath, SqliteOpenMode.ReadWriteCreate))
+            {
+                CreateSchema(conn);
+                using var tx = conn.BeginTransaction();
+                WriteMeta(conn, tx, snapshot);
+                foreach (var node in snapshot.Nodes)
+                {
+                    UpsertNode(conn, tx, node);
+                    InsertEdges(conn, tx, node);
+                }
+
+                tx.Commit();
+            }
+
             File.Move(tempPath, fullPath, overwrite: true);
         }
         finally
@@ -48,105 +76,184 @@ public static class CadreCelesteStore
     public static GraphSnapshot Load(string path)
     {
         ArgumentNullException.ThrowIfNull(path);
-        var fullPath = Path.GetFullPath(path);
-        var cs = new SqliteConnectionStringBuilder { DataSource = fullPath, Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString();
-        using var conn = new SqliteConnection(cs);
-        conn.Open();
-
+        using var conn = Open(Path.GetFullPath(path), SqliteOpenMode.ReadOnly);
         VerifySchemaVersion(conn);
         var (revision, green, red, pruned, extra) = ReadMeta(conn);
-        var edgesByNode = ReadEdges(conn);
-        var nodes = ReadNodes(conn, edgesByNode);
-        return new GraphSnapshot(revision, green, red, pruned, nodes) { Extra = extra };
+        var generation = ReadGeneration(conn);
+        var edges = ReadEdges(conn);
+        var nodes = ReadNodes(conn, edges);
+        return new GraphSnapshot(revision, green, red, pruned, nodes) { Extra = extra, Generation = generation };
     }
 
-    private static void WriteDatabase(string path, GraphSnapshot snapshot)
+    // Pooling stays off: a pooled connection keeps a file open after it was replaced.
+    private static SqliteConnection Open(string path, SqliteOpenMode mode)
     {
-        var cs = new SqliteConnectionStringBuilder { DataSource = path, Mode = SqliteOpenMode.ReadWriteCreate, Pooling = false }.ToString();
-        using var conn = new SqliteConnection(cs);
+        var conn = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Mode = mode, Pooling = false }.ToString());
         conn.Open();
-
-        CreateSchema(conn);
-        using var tx = conn.BeginTransaction();
-        InsertMeta(conn, tx, snapshot);
-        InsertNodesAndEdges(conn, tx, snapshot.Nodes);
-        tx.Commit();
-        SqliteConnection.ClearPool(conn);
+        return conn;
     }
+
+    private static bool TrySaveIncrementally(string path, GraphSnapshot snapshot, GraphSnapshot baseline)
+    {
+        try
+        {
+            using var conn = Open(path, SqliteOpenMode.ReadWrite);
+            VerifySchemaVersion(conn);
+            using var tx = conn.BeginTransaction();
+            if (ReadGeneration(conn, tx) != baseline.Generation)
+            {
+                // Written by someone else since the baseline was loaded: the differences would be against another graph.
+                return false;
+            }
+
+            var before = baseline.Nodes.ToDictionary(node => node.Key);
+            WriteMeta(conn, tx, snapshot);
+            foreach (var node in snapshot.Nodes)
+            {
+                before.Remove(node.Key, out var old);
+                if (old is not null && SameRow(old, node) && old.Dependencies.SequenceEqual(node.Dependencies))
+                {
+                    continue;
+                }
+
+                UpsertNode(conn, tx, node);
+                if (old is null || !old.Dependencies.SequenceEqual(node.Dependencies))
+                {
+                    DeleteEdges(conn, tx, node.Key);
+                    InsertEdges(conn, tx, node);
+                }
+            }
+
+            // What the baseline had and the snapshot does not: pruned nodes.
+            foreach (var gone in before.Keys)
+            {
+                DeleteEdges(conn, tx, gone);
+                Run(conn, tx, static cmd => cmd.CommandText = "DELETE FROM nodes WHERE kind = $k AND name = $n;", ("$k", gone.Kind), ("$n", gone.Name));
+            }
+
+            tx.Commit();
+            return true;
+        }
+        catch (Exception problem) when (problem is SqliteException or InvalidDataException)
+        {
+            // Not the file the baseline came from, or not one that opens: write it whole.
+            return false;
+        }
+    }
+
+    private static bool SameRow(GraphNodeSnapshot a, GraphNodeSnapshot b) =>
+        a.IsInput == b.IsInput && a.ChangedAt == b.ChangedAt && a.VerifiedAt == b.VerifiedAt && a.Hash == b.Hash &&
+        a.ErrorMessage == b.ErrorMessage && a.Stamp == b.Stamp;
 
     private static void CreateSchema(SqliteConnection conn)
     {
         using var cmd = conn.CreateCommand();
         cmd.CommandText =
             "PRAGMA journal_mode = DELETE;\n" +
-            "PRAGMA user_version = 2;\n" +
+            "PRAGMA user_version = 3;\n" +
             "CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);\n" +
-            "CREATE TABLE nodes (id INTEGER PRIMARY KEY, kind TEXT NOT NULL, name TEXT NOT NULL, is_input INTEGER NOT NULL, changed_at INTEGER NOT NULL, verified_at INTEGER NOT NULL, hash_hi INTEGER NOT NULL, hash_lo INTEGER NOT NULL, error_message TEXT, stamp TEXT);\n" +
-            "CREATE TABLE edges (from_id INTEGER NOT NULL, ord INTEGER NOT NULL, to_kind TEXT NOT NULL, to_name TEXT NOT NULL, PRIMARY KEY (from_id, ord));";
+            "CREATE TABLE nodes (kind TEXT NOT NULL, name TEXT NOT NULL, is_input INTEGER NOT NULL, changed_at INTEGER NOT NULL, " +
+            "verified_at INTEGER NOT NULL, hash_hi INTEGER NOT NULL, hash_lo INTEGER NOT NULL, error_message TEXT, stamp TEXT, " +
+            "PRIMARY KEY (kind, name)) WITHOUT ROWID;\n" +
+            "CREATE TABLE edges (from_kind TEXT NOT NULL, from_name TEXT NOT NULL, ord INTEGER NOT NULL, to_kind TEXT NOT NULL, " +
+            "to_name TEXT NOT NULL, PRIMARY KEY (from_kind, from_name, ord)) WITHOUT ROWID;";
         cmd.ExecuteNonQuery();
     }
 
-    private static void InsertMeta(SqliteConnection conn, SqliteTransaction tx, GraphSnapshot snapshot)
+    private static void WriteMeta(SqliteConnection conn, SqliteTransaction tx, GraphSnapshot snapshot)
     {
-        InsertMetaPair(conn, tx, "revision", snapshot.Revision.ToString(CultureInfo.InvariantCulture));
-        InsertMetaPair(conn, tx, "green_hits", snapshot.GreenHits.ToString(CultureInfo.InvariantCulture));
-        InsertMetaPair(conn, tx, "red_evaluations", snapshot.RedEvaluations.ToString(CultureInfo.InvariantCulture));
-        InsertMetaPair(conn, tx, "pruned_evaluations", snapshot.PrunedEvaluations.ToString(CultureInfo.InvariantCulture));
-        foreach (var (key, value) in snapshot.Extra)
+        Run(conn, tx, static cmd => cmd.CommandText = "DELETE FROM meta;");
+        var entries = new List<(string Key, string Value)>
         {
-            InsertMetaPair(conn, tx, ExtraPrefix + key, value);
+            ("revision", snapshot.Revision.ToString(CultureInfo.InvariantCulture)),
+            ("green_hits", snapshot.GreenHits.ToString(CultureInfo.InvariantCulture)),
+            ("red_evaluations", snapshot.RedEvaluations.ToString(CultureInfo.InvariantCulture)),
+            ("pruned_evaluations", snapshot.PrunedEvaluations.ToString(CultureInfo.InvariantCulture)),
+        };
+        entries.Add((GenerationKey, NewGeneration().ToString(CultureInfo.InvariantCulture)));
+        entries.AddRange(snapshot.Extra.Select(entry => (ExtraPrefix + entry.Key, entry.Value)));
+        foreach (var (key, value) in entries)
+        {
+            Run(conn, tx, static cmd => cmd.CommandText = "INSERT INTO meta (key, value) VALUES ($k, $v);", ("$k", key), ("$v", value));
         }
     }
 
-    // The owner's entries in the meta table, apart from the engine's counters.
-    private const string ExtraPrefix = "x:";
+    private static void UpsertNode(SqliteConnection conn, SqliteTransaction tx, GraphNodeSnapshot node) =>
+        Run(conn, tx,
+            static cmd => cmd.CommandText =
+                "INSERT OR REPLACE INTO nodes (kind, name, is_input, changed_at, verified_at, hash_hi, hash_lo, error_message, stamp) " +
+                "VALUES ($k, $n, $inp, $chg, $ver, $hi, $lo, $err, $stamp);",
+            ("$k", node.Key.Kind), ("$n", node.Key.Name), ("$inp", node.IsInput ? 1 : 0), ("$chg", node.ChangedAt),
+            ("$ver", node.VerifiedAt), ("$hi", unchecked((long)node.Hash.High)), ("$lo", unchecked((long)node.Hash.Low)),
+            ("$err", node.ErrorMessage), ("$stamp", node.Stamp));
 
-    private static void InsertMetaPair(SqliteConnection conn, SqliteTransaction tx, string key, string value)
+    private static void DeleteEdges(SqliteConnection conn, SqliteTransaction tx, NodeKey key) =>
+        Run(conn, tx, static cmd => cmd.CommandText = "DELETE FROM edges WHERE from_kind = $k AND from_name = $n;", ("$k", key.Kind), ("$n", key.Name));
+
+    private static void InsertEdges(SqliteConnection conn, SqliteTransaction tx, GraphNodeSnapshot node)
+    {
+        if (node.Dependencies.Count == 0)
+        {
+            return;
+        }
+
+        using var cmd = conn.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = "INSERT INTO edges (from_kind, from_name, ord, to_kind, to_name) VALUES ($fk, $fn, $ord, $tk, $tn);";
+        var fromKind = cmd.Parameters.Add("$fk", SqliteType.Text);
+        var fromName = cmd.Parameters.Add("$fn", SqliteType.Text);
+        var ord = cmd.Parameters.Add("$ord", SqliteType.Integer);
+        var toKind = cmd.Parameters.Add("$tk", SqliteType.Text);
+        var toName = cmd.Parameters.Add("$tn", SqliteType.Text);
+        fromKind.Value = node.Key.Kind;
+        fromName.Value = node.Key.Name;
+        for (var index = 0; index < node.Dependencies.Count; index++)
+        {
+            ord.Value = index;
+            toKind.Value = node.Dependencies[index].Kind;
+            toName.Value = node.Dependencies[index].Name;
+            cmd.ExecuteNonQuery();
+        }
+    }
+
+    // Runs one statement; the statement text is a literal at each call site, and values go in as parameters.
+    private static void Run(
+        SqliteConnection conn, SqliteTransaction tx, Action<SqliteCommand> statement, params (string Name, object? Value)[] parameters)
     {
         using var cmd = conn.CreateCommand();
         cmd.Transaction = tx;
-        cmd.CommandText = "INSERT INTO meta (key, value) VALUES ($k, $v);";
-        cmd.Parameters.AddWithValue("$k", key);
-        cmd.Parameters.AddWithValue("$v", value);
+        statement(cmd);
+        foreach (var (name, value) in parameters)
+        {
+            cmd.Parameters.AddWithValue(name, value ?? DBNull.Value);
+        }
+
         cmd.ExecuteNonQuery();
     }
 
-    private static void InsertNodesAndEdges(SqliteConnection conn, SqliteTransaction tx, IReadOnlyList<GraphNodeSnapshot> nodes)
-    {
-        var ordered = nodes.OrderBy(n => n.Key.Kind, StringComparer.Ordinal).ThenBy(n => n.Key.Name, StringComparer.Ordinal).ToList();
-        for (var id = 0; id < ordered.Count; id++)
-        {
-            var node = ordered[id];
-            using (var cmd = conn.CreateCommand())
-            {
-                cmd.Transaction = tx;
-                cmd.CommandText = "INSERT INTO nodes (id, kind, name, is_input, changed_at, verified_at, hash_hi, hash_lo, error_message, stamp) VALUES ($id, $k, $n, $inp, $chg, $ver, $hi, $lo, $err, $stamp);";
-                cmd.Parameters.AddWithValue("$id", id);
-                cmd.Parameters.AddWithValue("$k", node.Key.Kind);
-                cmd.Parameters.AddWithValue("$n", node.Key.Name);
-                cmd.Parameters.AddWithValue("$inp", node.IsInput ? 1 : 0);
-                cmd.Parameters.AddWithValue("$chg", node.ChangedAt);
-                cmd.Parameters.AddWithValue("$ver", node.VerifiedAt);
-                cmd.Parameters.AddWithValue("$hi", unchecked((long)node.Hash.High));
-                cmd.Parameters.AddWithValue("$lo", unchecked((long)node.Hash.Low));
-                cmd.Parameters.AddWithValue("$err", (object?)node.ErrorMessage ?? DBNull.Value);
-                cmd.Parameters.AddWithValue("$stamp", (object?)node.Stamp ?? DBNull.Value);
-                cmd.ExecuteNonQuery();
-            }
+    private const string GenerationKey = "generation";
 
-            for (var ord = 0; ord < node.Dependencies.Count; ord++)
-            {
-                var dep = node.Dependencies[ord];
-                using var edgeCmd = conn.CreateCommand();
-                edgeCmd.Transaction = tx;
-                edgeCmd.CommandText = "INSERT INTO edges (from_id, ord, to_kind, to_name) VALUES ($fid, $ord, $tk, $tn);";
-                edgeCmd.Parameters.AddWithValue("$fid", id);
-                edgeCmd.Parameters.AddWithValue("$ord", ord);
-                edgeCmd.Parameters.AddWithValue("$tk", dep.Kind);
-                edgeCmd.Parameters.AddWithValue("$tn", dep.Name);
-                edgeCmd.ExecuteNonQuery();
-            }
+    private static long NewGeneration()
+    {
+        long value;
+        do
+        {
+            value = System.Security.Cryptography.RandomNumberGenerator.GetInt32(1, int.MaxValue) * (long)int.MaxValue +
+                System.Security.Cryptography.RandomNumberGenerator.GetInt32(int.MaxValue);
         }
+        while (value == 0);
+        return value;
+    }
+
+    private static long ReadGeneration(SqliteConnection conn) => ReadGeneration(conn, null);
+
+    private static long ReadGeneration(SqliteConnection conn, SqliteTransaction? tx)
+    {
+        using var cmd = conn.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = "SELECT value FROM meta WHERE key = $k;";
+        cmd.Parameters.AddWithValue("$k", GenerationKey);
+        return cmd.ExecuteScalar() is string text && long.TryParse(text, CultureInfo.InvariantCulture, out var value) ? value : 0;
     }
 
     private static void VerifySchemaVersion(SqliteConnection conn)
@@ -188,42 +295,41 @@ public static class CadreCelesteStore
             extra);
     }
 
-    private static Dictionary<int, List<NodeKey>> ReadEdges(SqliteConnection conn)
+    private static Dictionary<NodeKey, List<NodeKey>> ReadEdges(SqliteConnection conn)
     {
-        var edges = new Dictionary<int, List<NodeKey>>();
+        var edges = new Dictionary<NodeKey, List<NodeKey>>();
         using var cmd = conn.CreateCommand();
-        cmd.CommandText = "SELECT from_id, to_kind, to_name FROM edges ORDER BY from_id, ord;";
+        cmd.CommandText = "SELECT from_kind, from_name, to_kind, to_name FROM edges ORDER BY from_kind, from_name, ord;";
         using var reader = cmd.ExecuteReader();
         while (reader.Read())
         {
-            var fromId = reader.GetInt32(0);
-            if (!edges.TryGetValue(fromId, out var list))
+            var from = new NodeKey(reader.GetString(0), reader.GetString(1));
+            if (!edges.TryGetValue(from, out var list))
             {
                 list = [];
-                edges[fromId] = list;
+                edges[from] = list;
             }
 
-            list.Add(new NodeKey(reader.GetString(1), reader.GetString(2)));
+            list.Add(new NodeKey(reader.GetString(2), reader.GetString(3)));
         }
 
         return edges;
     }
 
-    private static List<GraphNodeSnapshot> ReadNodes(SqliteConnection conn, Dictionary<int, List<NodeKey>> edgesByNode)
+    private static List<GraphNodeSnapshot> ReadNodes(SqliteConnection conn, Dictionary<NodeKey, List<NodeKey>> edges)
     {
         var nodes = new List<GraphNodeSnapshot>();
         using var cmd = conn.CreateCommand();
-        cmd.CommandText = "SELECT id, kind, name, is_input, changed_at, verified_at, hash_hi, hash_lo, error_message, stamp FROM nodes ORDER BY id;";
+        cmd.CommandText = "SELECT kind, name, is_input, changed_at, verified_at, hash_hi, hash_lo, error_message, stamp FROM nodes ORDER BY kind, name;";
         using var reader = cmd.ExecuteReader();
         while (reader.Read())
         {
-            var id = reader.GetInt32(0);
-            var key = new NodeKey(reader.GetString(1), reader.GetString(2));
-            var hash = new ContentHash(unchecked((ulong)reader.GetInt64(6)), unchecked((ulong)reader.GetInt64(7)));
-            var err = reader.IsDBNull(8) ? null : reader.GetString(8);
-            var deps = edgesByNode.TryGetValue(id, out var list) ? (IReadOnlyList<NodeKey>)list : [];
-            var stamp = reader.IsDBNull(9) ? null : reader.GetString(9);
-            nodes.Add(new GraphNodeSnapshot(key, reader.GetInt32(3) != 0, reader.GetInt64(4), reader.GetInt64(5), hash, false, err, deps, stamp));
+            var key = new NodeKey(reader.GetString(0), reader.GetString(1));
+            var hash = new ContentHash(unchecked((ulong)reader.GetInt64(5)), unchecked((ulong)reader.GetInt64(6)));
+            var error = reader.IsDBNull(7) ? null : reader.GetString(7);
+            var stamp = reader.IsDBNull(8) ? null : reader.GetString(8);
+            var deps = edges.TryGetValue(key, out var list) ? (IReadOnlyList<NodeKey>)list : [];
+            nodes.Add(new GraphNodeSnapshot(key, reader.GetInt32(2) != 0, reader.GetInt64(3), reader.GetInt64(4), hash, false, error, deps, stamp));
         }
 
         return nodes;
