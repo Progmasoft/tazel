@@ -11,6 +11,30 @@
   process starts) is now error E0506, which names the `DOTNET_` variable to set instead; before, the command went on
   without the limit.
 
+- File stamps of the Cadre Celeste graph take the change time and the file's identity on Linux (`statx`: device and
+  inode) and Windows (volume and file index), beside size and modification time, so a change that keeps those two
+  (`cp -p`, `touch -r`, a file replaced by another) is noticed without reading every file. macOS and the BSDs keep
+  size and modification time. Old stamps differ in form, so the first build after upgrading reads each file once.
+
+- The Cadre Celeste graph forgets an action that no command asked for in 30 days, with its key and the files only it
+  depended on, when it is saved. It keeps the revision and time at which each recent command started for that, in the
+  store's meta table, which now carries entries of its owner beside the engine's counters.
+
+- Cadre Celeste decides first whether an action is current. The actions of a module are kept as a graph in
+  `.tazel/graph/graph.sqlite3`: each depends on its command line, directory and environment, the actions it reads, and
+  the files it read (with the headers from its depfile) and wrote. Files are checked by size and modification time and
+  read only when those moved (files changed less than two seconds before a check are read again next time), so a build
+  in which nothing changed reads no file; the build says how many actions the graph found current. An action that runs
+  again and writes the same bytes leaves the actions above it alone. The action records in `.tazel/state.sqlite3` still
+  decide whatever the graph does not know. `--no-cache` and a module without a local cache skip the graph; `tazel
+  clean` removes it.
+- The Cadre Celeste engine: a node restored from the store, or whose value `--discard-analysis-cache` dropped, takes
+  part in the green walk again, so pruning survives a restart; an input never seen before is resolved instead of
+  failing; dependencies awaited together are all recorded; an input set to the value it had while unknown is no
+  change; inputs keep a stamp that their resolver can use to skip reading them. New `IsGreenAsync`, `RecordAsync` and
+  `RefreshInputAsync` for work done outside the engine. The store's schema is 2 (a graph of schema 1 is discarded),
+  and it opens SQLite without connection pooling, which kept a replaced file open.
+
 - Each compilation has a private directory, `.tazel/build/<platform>-<mode>/actions/<action-id>/`: the object file in
   `out/`, the depfile in `deps/`, and the command line, exit status and output of its last run in `logs/output.txt`.
   The ActionId hashes the target's label, the kind and the object's logical path, so it stays put while sources change.

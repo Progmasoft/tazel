@@ -342,7 +342,7 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
         var targets = expunge
             ? [state]
             // testlogs and coverage at the top are where Tazel 0.5.0 and earlier kept them; they now live in out/.
-            : new[] { "out", "build", "testlogs", "coverage", "zig-cache", "package", "downloads", Project.ScriptCache.Directory }.Select(name => Path.Combine(state, name)).ToArray();
+            : new[] { "out", "build", "graph", "testlogs", "coverage", "zig-cache", "package", "downloads", Project.ScriptCache.Directory }.Select(name => Path.Combine(state, name)).ToArray();
         var existing = targets.Where(Directory.Exists).ToList();
         if (dryRun)
         {
@@ -630,9 +630,14 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
         var reasons = new RebuildReasonLog();
         var timeline = new BuildTimeline();
         using var store = ActionStore.Open(planner.Layout.Full(ModuleFiles.StateDirectory), reporter.Status);
+        // The Cadre Celeste graph is a cache too: --no-cache and a module without a local cache neither read nor write it.
+        var localCache = cacheSettings?.Local ?? true;
+        var graph = localCache && buildOptions.CachePolicy != CachePolicy.NoCache
+            ? ActionGraph.Open(planner.Layout.Full(ModuleFiles.StateDirectory), digests, reporter.Status)
+            : null;
         var executor = new Executor(buildOptions.Jobs, buildOptions.KeepGoing || kind is BuildKind.Test or BuildKind.Coverage,
-            new ActionCache(digests, store, enabled: cacheSettings?.Local ?? true), reporter, remoteActions, buildOptions.CachePolicy,
-            planner.Layout.Full($"{ModuleFiles.StateDirectory}/forced"), reasons, timeline);
+            new ActionCache(digests, store, enabled: localCache), reporter, remoteActions, buildOptions.CachePolicy,
+            planner.Layout.Full($"{ModuleFiles.StateDirectory}/forced"), reasons, timeline, graph);
         bool succeeded;
         try
         {
@@ -642,6 +647,12 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
         {
             // What ran is worth explaining whether the build passed, failed or was stopped.
             WriteReasons(planner.Layout.Full(ModuleFiles.StateDirectory), reasons, timeline);
+            SaveGraph(graph);
+        }
+
+        if (executor.GraphGreen > 0)
+        {
+            reporter.Status($"{executor.GraphGreen} action{(executor.GraphGreen == 1 ? " was" : "s were")} current by the Cadre Celeste graph");
         }
 
         if (succeeded && ConfigurationAlias.Point(planner.Layout) is { } notLinked)
@@ -650,6 +661,19 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
         }
 
         return new Built(buildOptions, planner, chooser, executor, succeeded, planned);
+    }
+
+    // Only actions that were made or found current are in the graph, so it is worth keeping after a failed build too.
+    private void SaveGraph(ActionGraph? graph)
+    {
+        try
+        {
+            graph?.Save();
+        }
+        catch (Exception problem) when (problem is IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException)
+        {
+            reporter.Warning($"the Cadre Celeste graph was not saved, so the next build checks every file: {problem.Message}");
+        }
     }
 
     private void WriteReasons(string state, RebuildReasonLog reasons, BuildTimeline timeline)
