@@ -49,7 +49,11 @@
 6. `Executor` runs the actions as soon as what they read is made, at most `--jobs` at once, skipping each one the
    `ActionCache` finds current. The records it compares against are rows of `.tazel/state.sqlite3`, the module's
    `ActionStore`: one per action, keyed by its ActionId (the SHA-256 of its target's label, its kind and the path of its
-   first output), with the digest of every input, discovered header and output.
+   first output), with the digest of every input, discovered header and output. Before it starts, `OutputChecks`
+   refuses a graph in which two actions write one file, two outputs differ only in case, or an output lies inside
+   another. `OutputLayout` puts the outputs below `.tazel/out/<platform>-<mode>/<configuration fingerprint>/`, and after
+   a successful build `ConfigurationAlias` points that platform and mode's `current` link there. Walks below `.tazel/`
+   go through `FileTree`, which never follows a link, so they do not see the outputs twice through `current`.
 7. `TestRunner` runs the tests that were built, in their runfiles directories, and the reporter prints the summary.
 
 ## The archive of a module

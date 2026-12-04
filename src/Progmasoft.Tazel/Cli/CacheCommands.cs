@@ -147,7 +147,7 @@ internal sealed class CacheChecks(string root)
     }
 
     private IEnumerable<string> Files(string pattern) => Directory.Exists(_state)
-        ? Directory.EnumerateFiles(_state, pattern, SearchOption.AllDirectories)
+        ? FileTree.Files(_state, pattern)
             .Where(file => !file.Contains($"{Path.DirectorySeparatorChar}{ScriptCache.Directory}{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
             .Order(StringComparer.Ordinal)
         : [];

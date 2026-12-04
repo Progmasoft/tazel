@@ -7,6 +7,7 @@ using System.Linq;
 using System.Net;
 using System.Net.Sockets;
 using System.Threading.Tasks;
+using Progmasoft.Tazel.Project;
 using Progmasoft.Tazel.Cache;
 using Progmasoft.Tazel.Cli;
 using Progmasoft.Tazel.Driver;
@@ -54,7 +55,7 @@ public sealed class CacheCheckTests
         new(id, output, new string('a', 64), ActionKind.Compile, "//:x", [.. files.Select(file => new RecordedFile(file.Path, file.Digest, file.Role))]);
 
     private static string Object(TemporaryModule module, string name) =>
-        Directory.EnumerateFiles(Path.Combine(module.Root, ".tazel"), name, SearchOption.AllDirectories).Single();
+        FileTree.Files(Path.Combine(module.Root, ".tazel"), name).Single();
 
     [Fact]
     public void TheCommandLineTakesValidateAndRepairWithRemote()
