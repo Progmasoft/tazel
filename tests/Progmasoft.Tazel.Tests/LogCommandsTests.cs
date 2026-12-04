@@ -68,25 +68,30 @@ public sealed class LogCommandsTests
             await File.WriteAllTextAsync(Path.Combine(dir, "tazel_registries.txt"),
                 "1. portal-modules\n2. corp\n  \"https://tazel.example.com\"\n",
                 TestContext.Current.CancellationToken);
-            var logsDir = Path.Combine(dir, ".tazel", "testlogs");
-            Directory.CreateDirectory(logsDir);
-            await File.WriteAllTextAsync(Path.Combine(logsDir, "pass.log"), "ok", TestContext.Current.CancellationToken);
-            await File.WriteAllTextAsync(Path.Combine(logsDir, "pass.passed"), "hash", TestContext.Current.CancellationToken);
-            await File.WriteAllTextAsync(Path.Combine(logsDir, "fail.log"), "boom", TestContext.Current.CancellationToken);
+            var logsDir = Path.Combine(dir, ".tazel", "out", "linux-amd64-debug", "0123456789abcdef", "testlogs");
+            foreach (var (key, label) in new[] { ("pass-1", "//:pass"), ("fail-2", "//pkg:fail") })
+            {
+                Directory.CreateDirectory(Path.Combine(logsDir, key));
+                await File.WriteAllTextAsync(Path.Combine(logsDir, key, "test.log"), "log", TestContext.Current.CancellationToken);
+                await File.WriteAllTextAsync(Path.Combine(logsDir, key, "label"), label + "\n", TestContext.Current.CancellationToken);
+            }
+
+            Directory.CreateDirectory(Path.Combine(logsDir, ".passed"));
+            await File.WriteAllTextAsync(Path.Combine(logsDir, ".passed", "pass-1"), "hash", TestContext.Current.CancellationToken);
 
             var workspace = await RunAsync(["--color", "never", "log", "workspace"], dir);
             Assert.Equal(Path.GetFullPath(dir), workspace.Trim());
 
             var cache = await RunAsync(["--color", "never", "log", "cache"], dir);
-            Assert.Contains("testlogs", cache, StringComparison.Ordinal);
+            Assert.Contains("out", cache, StringComparison.Ordinal);
 
             var whatRan = await RunAsync(["--color", "never", "log", "what-ran"], dir);
-            Assert.Contains("pass.log", whatRan, StringComparison.Ordinal);
-            Assert.Contains("fail.log", whatRan, StringComparison.Ordinal);
+            Assert.Contains("PASSED  //:pass  (linux-amd64-debug/0123456789abcdef)", whatRan, StringComparison.Ordinal);
+            Assert.Contains("FAILED  //pkg:fail", whatRan, StringComparison.Ordinal);
 
             var whatFailed = await RunAsync(["--color", "never", "log", "what-failed"], dir);
-            Assert.DoesNotContain("pass.log", whatFailed, StringComparison.Ordinal);
-            Assert.Contains("fail.log", whatFailed, StringComparison.Ordinal);
+            Assert.DoesNotContain("//:pass", whatFailed, StringComparison.Ordinal);
+            Assert.Contains("//pkg:fail", whatFailed, StringComparison.Ordinal);
 
             var registries = await RunAsync(["--color", "never", "log", "registries"], dir);
             Assert.Contains("tazel_registries.txt", registries, StringComparison.Ordinal);

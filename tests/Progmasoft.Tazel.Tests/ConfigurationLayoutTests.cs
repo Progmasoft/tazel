@@ -69,6 +69,72 @@ public sealed class ConfigurationLayoutTests
         Assert.Equal(".tazel/out/linux-amd64-debug-coverage/current", layout.Alias);
     }
 
+    [Fact]
+    public void ActionsAndTestsLiveInTheirConfiguration()
+    {
+        var layout = new OutputLayout("/m", Base with { Coverage = true });
+        Assert.Equal(".tazel/build/linux-amd64-debug-coverage", layout.BuildRoot);
+        Assert.Equal(".tazel/build/linux-amd64-debug-coverage/actions/abc", layout.ActionDirectory("abc"));
+        Assert.Equal($"{layout.OutRoot}/testlogs", layout.TestLogs);
+        Assert.Equal($"{layout.OutRoot}/coverage", layout.CoverageRoot);
+    }
+
+    [Fact]
+    public void TestKeysNeverShareADirectoryWhereFileNamesWould()
+    {
+        // The pairs that a file name made of the label confuses.
+        Assert.NotEqual(OutputLayout.TestKey("//a_b:c"), OutputLayout.TestKey("//a:b_c"));
+        Assert.NotEqual(OutputLayout.TestKey("//a/b:c"), OutputLayout.TestKey("//a:b/c"));
+        Assert.NotEqual(OutputLayout.TestKey("@x//a:b"), OutputLayout.TestKey("//a:b"));
+        Assert.Matches("^math_test-[0-9a-f]{16}$", OutputLayout.TestKey("//:math_test"));
+        Assert.Matches("^pkg_sub_t.x-[0-9a-f]{16}$", OutputLayout.TestKey("//pkg/sub:t.x"));
+        Assert.Equal(OutputLayout.TestKey("//a:b"), OutputLayout.TestKey("//a:b"));
+    }
+
+    [Fact]
+    public void TheConfigurationsLeaveTheAliasOut()
+    {
+        using var module = new TemporaryModule();
+        var debug = new OutputLayout(module.Root, Base);
+        var release = new OutputLayout(module.Root, Base with { Mode = BuildMode.Release });
+        module.Write($"{debug.OutRoot}/app", "d").Write($"{release.OutRoot}/app", "r");
+        Assert.Null(ConfigurationAlias.Point(debug));
+
+        Assert.Equal(
+            new[] { debug.Full(debug.OutRoot), release.Full(release.OutRoot) }.Order(StringComparer.Ordinal),
+            OutputLayout.Configurations(Path.Combine(module.Root, ".tazel")));
+        Assert.Empty(OutputLayout.Configurations(Path.Combine(module.Root, "missing")));
+    }
+
+    [Fact]
+    public void AnActionWithAnIdentityIsNamedByItNotByWhereItsFilesAre()
+    {
+        var logical = ".tazel/out/linux-amd64-debug/0123456789abcdef/_objs/app/main.c.o";
+        var id = ActionStore.IdOf("//:app", ActionKind.Compile, logical);
+        var action = new BuildAction
+        {
+            Kind = ActionKind.Compile,
+            Target = "//:app",
+            Description = "Compiling //:app main.c",
+            Command = ["cc"],
+            Directory = "/m",
+            Inputs = [],
+            Outputs = [$".tazel/build/linux-amd64-debug/actions/{id}/out/main.c.o"],
+            Identity = logical,
+        };
+        Assert.Equal(id, ActionStore.IdOf(action));
+        Assert.NotEqual(id, ActionStore.IdOf(new BuildAction
+        {
+            Kind = action.Kind,
+            Target = action.Target,
+            Description = action.Description,
+            Command = action.Command,
+            Directory = action.Directory,
+            Inputs = action.Inputs,
+            Outputs = action.Outputs,
+        }));
+    }
+
     private static BuildAction Action(string root, string description, IReadOnlyList<string> outputs,
         IReadOnlyList<string>? inputs = null, params BuildAction[] prerequisites)
     {

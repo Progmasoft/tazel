@@ -464,7 +464,7 @@ public sealed class CoverageTests
             .Write("half.c", "int half(int x) { if (x < 0) { return -1; } return x / 2; }\nint main(void) { return half(4) == 2 ? 0 : 1; }\n");
         var (status, output) = await module.TazelAsync(".", "coverage", "//...");
         Assert.True(status == 0, output);
-        var lcov = await File.ReadAllTextAsync(Path.Combine(module.Root, ".tazel", "coverage", "coverage.lcov"),
+        var lcov = await File.ReadAllTextAsync(Path.Combine(module.Root, ".tazel", "out", $"{Progmasoft.Tazel.Dsl.Common.Platforms.Name(Host.Platform)}-debug-coverage", "current", "coverage", "coverage.lcov"),
             TestContext.Current.CancellationToken);
         Assert.Contains("SF:", lcov, StringComparison.Ordinal);
         Assert.Contains("half.c", lcov, StringComparison.Ordinal);

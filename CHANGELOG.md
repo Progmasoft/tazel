@@ -5,6 +5,18 @@
 
 ## Unreleased
 
+- Each compilation has a private directory, `.tazel/build/<platform>-<mode>/actions/<action-id>/`: the object file in
+  `out/`, the depfile in `deps/`, and the command line, exit status and output of its last run in `logs/output.txt`.
+  The ActionId hashes the target's label, the kind and the object's logical path, so it stays put while sources change.
+  `.tazel/out/` keeps only final artifacts. `tazel clean` removes `.tazel/build/` too.
+- Test logs and recorded passes move from `.tazel/testlogs/` into `testlogs/` of the configuration directory, and the
+  coverage report from `.tazel/coverage/` into `coverage/` there
+  (`.tazel/out/<platform>-<mode>-coverage/current/coverage/coverage.lcov`). A test's directory is the label made
+  readable plus 16 hexadecimal digits of the SHA-256 of the label, with a `label` file; before, `//a_b:c` and
+  `//a:b_c` shared one recorded pass. `tazel log what-ran` and `what-failed` now read these, show the label and the
+  configuration, and find passes where `TestRunner` records them. `tazel cache validate` checks the passes of every
+  configuration.
+
 - Outputs move from `.tazel/out/<platform>-<mode>/` to `.tazel/out/<platform>-<mode>/<fingerprint>/`, where the
   fingerprint is 16 hexadecimal digits of the SHA-256 of the platform, mode, coverage, features (as sets) and option
   lists (in order) of the command line; `--jobs`, `--keep-going`, `--recompile` and `--no-cache` do not change it. A

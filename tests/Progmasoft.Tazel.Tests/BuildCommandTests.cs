@@ -7,6 +7,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Progmasoft.Tazel.Driver;
 using Progmasoft.Tazel.Dsl.Common;
+using Progmasoft.Tazel.Project;
 using Xunit;
 
 namespace Progmasoft.Tazel.Tests;
@@ -97,7 +98,27 @@ public sealed class BuildCommandTests
         Assert.True(status == 0, output);
         Assert.Contains("//:math_test", output, StringComparison.Ordinal);
         Assert.DoesNotContain("//:failing", output, StringComparison.Ordinal);
-        Assert.True(File.Exists(Path.Combine(module.Root, ".tazel", "testlogs", "math_test", "test.log")));
+        var testLogs = Path.Combine(configurations, "current", "testlogs");
+        var mathLogs = Assert.Single(Directory.GetDirectories(testLogs, "math_test-*"));
+        Assert.True(File.Exists(Path.Combine(mathLogs, "test.log")));
+        Assert.Equal("//:math_test\n", File.ReadAllText(Path.Combine(mathLogs, "label")));
+        Assert.True(File.Exists(Path.Combine(testLogs, ".passed", Path.GetFileName(mathLogs))));
+
+        // Compilations write into their own action directories; the log of each run is kept there.
+        var actions = Path.Combine(module.Root, ".tazel", "build", $"{Host.Platform.Name()}-debug", "actions");
+        var objects = FileTree.Files(actions, "math.cpp.o").ToList();
+        Assert.NotEmpty(objects);
+        foreach (var made in objects)
+        {
+            var action = Path.GetDirectoryName(Path.GetDirectoryName(made))!;
+            Assert.Matches("^[0-9a-f]{64}$", Path.GetFileName(action));
+            Assert.True(File.Exists(Path.Combine(action, "deps", "math.cpp.o.d")));
+            Assert.Contains("exit 0", File.ReadAllText(Path.Combine(action, "logs", "output.txt")), StringComparison.Ordinal);
+        }
+
+        (status, output) = await module.TazelAsync(".", "log", "what-ran");
+        Assert.True(status == 0, output);
+        Assert.Contains("//:math_test", output, StringComparison.Ordinal);
 
         (status, output) = await module.TazelAsync(".", "test", "//:failing");
         Assert.Equal(1, status);

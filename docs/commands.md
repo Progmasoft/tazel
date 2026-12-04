@@ -8,7 +8,7 @@
 | `tazel build [labels]` | builds the targets of the labels; without a label, those of the package of the current directory |
 | `tazel test [labels]` | builds the tests of the labels and runs them |
 | `tazel run <label> [-- arguments]` | builds one executable or test and runs it |
-| `tazel coverage [labels]` | runs the tests with LLVM coverage and writes `.tazel/coverage/coverage.lcov` |
+| `tazel coverage [labels]` | runs the tests with LLVM coverage and writes `coverage/coverage.lcov` in the coverage configuration |
 | `tazel query <expression>` | answers about the targets and what they depend on |
 | `tazel cquery <expression>` | the same, for the platform and mode of the command |
 | `tazel aquery <expression>` | prints the actions of the targets |
@@ -219,13 +219,23 @@ Windows. It is for people and scripts, such as `.tazel/out/linux-amd64-debug/cur
 writes a path through it is an error, and where the file system makes no links the build prints the real directory
 instead. `tazel clean` removes every configuration.
 
+Only the final artifacts are there: programs, libraries, the outputs of steps, and the runfiles, test logs and coverage
+report of the configuration. Each compilation has a private directory of its own,
+`.tazel/build/<platform>-<mode>/actions/<action-id>/`, with the object file in `out/`, the depfile in `deps/` and, in
+`logs/output.txt`, the command line, exit status and output of its last run. The ActionId is the SHA-256 of the
+target's label, the action's kind and the object's logical path in the configuration, so it stays the same while
+sources change and differs between configurations. Nothing outside Tazel reads these directories, and an action reads
+another's object only through the link or archive that declares it.
+
 Before any action runs, the build checks its outputs. Two actions that write the same file, two outputs whose paths
 differ only in case (on every host, so a module builds alike everywhere), and an output inside another output are each
 an error that names both actions, and nothing runs.
 
 A test runs in its runfiles directory, `<program>.runfiles`, where its `RuntimeData` is at its path in the module. Its
 environment is `PATH`, its `InheritedEnvironmentVariables`, `TEST_TMPDIR`, `TEST_SRCDIR`, `TEST_TARGET`, the shard
-variables and its `EnvironmentVariables`. Its log is `.tazel/testlogs/<package>/<name>/test.log`. A test tagged
+variables and its `EnvironmentVariables`. Its log is `testlogs/<key>/test.log` in the configuration directory, beside
+a `label` file; the key is the label made readable followed by 16 hexadecimal digits of the SHA-256 of the label, so
+`//a_b:c` and `//a:b_c` never share one. `tazel log what-ran` lists the runs of every configuration. A test tagged
 `exclusive` runs alone.
 
 A test that passed is not run again while what it runs with is the same: its program and the shared libraries
@@ -465,7 +475,8 @@ reads and writes; nothing runs.
 
 `tazel coverage` builds the tests and what they use with `-fprofile-instr-generate -fcoverage-mapping` into
 `.tazel/out/<platform>-<mode>-coverage/<fingerprint>/`, runs them with `LLVM_PROFILE_FILE` in their log directory, merges the
-profiles with llvm-profdata and writes `.tazel/coverage/coverage.lcov` with llvm-cov, with a summary. It needs clang;
+profiles with llvm-profdata and writes `coverage/coverage.lcov` in the configuration directory with llvm-cov, with a
+summary; `.tazel/out/<platform>-<mode>-coverage/current/coverage/coverage.lcov` reaches the last one. It needs clang;
 llvm-profdata and llvm-cov are taken beside clang, else from PATH. Zig tests run without coverage.
 
 ## Tazel Portal Modules

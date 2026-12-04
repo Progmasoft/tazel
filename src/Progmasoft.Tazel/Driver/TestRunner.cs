@@ -119,13 +119,14 @@ internal sealed class TestRunner(OutputLayout layout, int jobs, Reporter reporte
     {
         var settings = (ITestSettings)target.Settings;
         var runfiles = Runfiles.Prepare(target, products, layout);
-        var name = Sanitize(target.Label.ToString());
+        // Keyed by the canonical label within the configuration (Next.md §14.1.1), never by a lossy file name.
+        var name = OutputLayout.TestKey(target.Label.ToString());
         // Coverage needs the run itself, a test tagged no-cache runs every time, and so does every test of --no-cache.
         var key = coverage || noCache || target.Settings.Tags.Contains("no-cache", StringComparer.Ordinal)
             ? null
             : CacheKey(target, settings, products, runfiles);
         var run = new TestRun(target, settings, products, runfiles, layout.Full($"{layout.TestLogs}/{name}"),
-            Path.Combine(layout.Full(layout.TestLogs), ".passed", name.Replace('/', '_')), key);
+            Path.Combine(layout.Full(layout.TestLogs), PassedDirectory, name), key);
         if (await CachedAsync(run, cancel).ConfigureAwait(false) is { } cached)
         {
             return cached;
@@ -171,7 +172,15 @@ internal sealed class TestRunner(OutputLayout layout, int jobs, Reporter reporte
         }
 
         Directory.CreateDirectory(run.Logs);
+        // tazel log what-ran and tazel cache validate show the label, which the directory name only hashes.
+        File.WriteAllText(Path.Combine(run.Logs, LabelFile), run.Label + "\n");
     }
+
+    /// <summary>The directory below the test logs of a configuration that keeps the recorded passes.</summary>
+    public const string PassedDirectory = ".passed";
+
+    /// <summary>The file in a test's log directory that names its label.</summary>
+    public const string LabelFile = "label";
 
     /// <summary>The outcome of a test that passed with the same key, or null when it has to run.</summary>
     private static async Task<TestOutcome?> CachedAsync(TestRun run, CancellationToken cancel)
@@ -312,7 +321,4 @@ internal sealed class TestRunner(OutputLayout layout, int jobs, Reporter reporte
 
         return environment;
     }
-
-    private static string Sanitize(string label) =>
-        label.TrimStart('/', '@').Replace(':', '/').Replace("//", "/", StringComparison.Ordinal);
 }

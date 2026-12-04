@@ -60,8 +60,8 @@ internal static class Help
             shard variables, and a timeout from its TestSize (1, 5, 15, 60 minutes) or its Timeout; a flaky test runs
             up to three times, and a test tagged exclusive runs alone. A test that passed is not run again while its
             program, data, arguments and environment are the same; it shows as PASSED (cached), and a test tagged
-            no-cache runs every time. Logs go to .tazel/testlogs/; the output of a test that failed is printed, then a
-            table of every test.
+            no-cache runs every time. Logs go to testlogs/ in the configuration directory, below .tazel/out/; the output
+            of a test that failed is printed, then a table of every test.
 
             {Labels}
 
@@ -72,9 +72,9 @@ internal static class Help
 
             Builds the tests of the labels and what they use with LLVM source-based coverage (clang:
             -fprofile-instr-generate -fcoverage-mapping), runs them as tazel test does, merges their profiles with
-            llvm-profdata, and writes .tazel/coverage/coverage.lcov with llvm-cov, with a summary. The outputs go to
-            .tazel/out/<platform>-<mode>-coverage/<fingerprint>/, apart from those of tazel build. Zig tests run
-            without coverage.
+            llvm-profdata, and writes coverage/coverage.lcov in the configuration directory with llvm-cov, with a
+            summary. The outputs go to .tazel/out/<platform>-<mode>-coverage/<fingerprint>/, apart from those of tazel
+            build. Zig tests run without coverage.
 
             {Labels}
 

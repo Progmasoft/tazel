@@ -53,8 +53,13 @@
    refuses a graph in which two actions write one file, two outputs differ only in case, or an output lies inside
    another. `OutputLayout` puts the outputs below `.tazel/out/<platform>-<mode>/<configuration fingerprint>/`, and after
    a successful build `ConfigurationAlias` points that platform and mode's `current` link there. Walks below `.tazel/`
-   go through `FileTree`, which never follows a link, so they do not see the outputs twice through `current`.
+   go through `FileTree`, which never follows a link, so they do not see the outputs twice through `current`. A
+   compilation carries an `Identity`, the logical path of its object; its ActionId names its private directory
+   `.tazel/build/<platform>-<mode>/actions/<id>/` (`out/`, `deps/`, `logs/`), where the executor also keeps the output
+   of its last run.
 7. `TestRunner` runs the tests that were built, in their runfiles directories, and the reporter prints the summary.
+   Their logs and recorded passes live in `testlogs/` of the configuration directory, keyed by `OutputLayout.TestKey`
+   of the canonical label.
 
 ## The archive of a module
 

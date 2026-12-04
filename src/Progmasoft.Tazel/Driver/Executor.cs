@@ -131,6 +131,12 @@ internal sealed class Executor(
             File.Delete(full);
         }
 
+        // The compiler writes the depfile, and a remote result restores it, into a directory that has to be there.
+        foreach (var file in new[] { action.Depfile, action.LogFile }.OfType<string>())
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(action.Full(file))!);
+        }
+
         // --no-cache writes no record, and so erases none: a later build checks the old one against the files.
         var writes = policy != CachePolicy.NoCache;
         if (writes)
@@ -149,6 +155,10 @@ internal sealed class Executor(
         }
 
         var result = await RunAsync(action, forced, stop.Token).ConfigureAwait(false);
+        if (action.LogFile is { } log && !result.Canceled)
+        {
+            await WriteLogAsync(action, action.Full(log), result).ConfigureAwait(false);
+        }
         // Stopped because another action failed: that one is reported, this one did not fail.
         if (result.Canceled || await FailedAsync(action, result, stop).ConfigureAwait(false))
         {
@@ -204,6 +214,20 @@ internal sealed class Executor(
         finally
         {
             Directory.Delete(fresh, recursive: true);
+        }
+    }
+
+    // What the command printed, kept beside the action's outputs; a log that cannot be written costs nothing else.
+    private async Task WriteLogAsync(BuildAction action, string file, ProcessResult result)
+    {
+        try
+        {
+            var text = $"{string.Join(' ', action.Command)}\nexit {result.ExitCode}\n{result.Output}";
+            await File.WriteAllTextAsync(file, text).ConfigureAwait(false);
+        }
+        catch (Exception problem) when (problem is IOException or UnauthorizedAccessException)
+        {
+            reporter.Warning($"the log of \"{action.Description}\" was not written: {problem.Message}");
         }
     }
 

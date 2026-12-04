@@ -137,10 +137,10 @@ public sealed class CacheCheckTests
         module.Write(".tazel/out/x/good.o", "object")
             .Write(".tazel/out/x/old.o.action", "a record of Tazel before the index\n")
             .Write(".tazel/out/x/half.o.1234.partial", "")
-            .Write(".tazel/testlogs/.passed/_kept", digest)
-            .Write(".tazel/testlogs/kept/test.log", "ok")
-            .Write(".tazel/testlogs/.passed/_alone", digest)
-            .Write(".tazel/testlogs/.passed/pkg_t", "short")
+            .Write(".tazel/out/linux-amd64-debug/0123456789abcdef/testlogs/.passed/kept-1", digest)
+            .Write(".tazel/out/linux-amd64-debug/0123456789abcdef/testlogs/kept-1/test.log", "ok")
+            .Write(".tazel/out/linux-amd64-debug/0123456789abcdef/testlogs/.passed/alone-2", digest)
+            .Write(".tazel/out/linux-amd64-release/fedcba9876543210/testlogs/.passed/pkg_t-3", "short")
             .Write($".tazel/scripts/{digest}.dll", "")
             .Write($".tazel/scripts/{new string('b', 64)}.dll", "not an assembly")
             .Write(".tazel/scripts/name.dll", "");
@@ -163,7 +163,7 @@ public sealed class CacheCheckTests
         Assert.Single(checks.Actions().Broken);
         var tests = checks.Tests();
         Assert.Equal(1, tests.Valid);
-        Assert.Equal(["_alone", "pkg_t"], tests.Broken.Select(entry => Path.GetFileName(entry.File)).Order(StringComparer.Ordinal));
+        Assert.Equal(["alone-2", "pkg_t-3"], tests.Broken.Select(entry => Path.GetFileName(entry.File)).Order(StringComparer.Ordinal));
         var scripts = checks.Scripts();
         Assert.Equal(2, scripts.Valid);
         Assert.Equal(2, scripts.Broken.Count);

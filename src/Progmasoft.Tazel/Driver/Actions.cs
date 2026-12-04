@@ -76,6 +76,15 @@ internal sealed class BuildAction
     /// <summary>The Make-style dependency file the command writes, if it writes one.</summary>
     public string? Depfile { get; init; }
 
+    /// <summary>
+    /// The logical output of the action, relative to the main module root with <c>/</c>, when its files live in an action
+    /// directory named by its ActionId (Next.md §14.1.1); null when the first output is that identity itself.
+    /// </summary>
+    public string? Identity { get; init; }
+
+    /// <summary>The file that keeps what the command printed the last time it ran, if the action has one.</summary>
+    public string? LogFile { get; init; }
+
     /// <summary>What to say when the command succeeded but did not write one of its outputs.</summary>
     public IReadOnlyDictionary<string, string> MissingOutputHints { get; init; } = new Dictionary<string, string>();
 
