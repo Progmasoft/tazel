@@ -3,18 +3,27 @@
 
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Data.Sqlite;
+using Progmasoft.Tazel.CadreCeleste;
 using Progmasoft.Tazel.Daemon;
+using Progmasoft.Tazel.Driver;
 using Progmasoft.Tazel.Output;
+using Progmasoft.Tazel.Project;
 
 namespace Progmasoft.Tazel.Cli;
 
 /// <summary>Implements <c>tazel dump</c>: inspects the running daemon and Cadre Celeste state without starting one.</summary>
-internal sealed class DumpCommands(Reporter reporter)
+internal sealed class DumpCommands(Reporter reporter, string workingDirectory)
 {
+    // Views of nodes the graph of builds does not have yet: functions and directories come with the daemon slice.
+    private static readonly HashSet<string> NotKept = new(StringComparer.Ordinal) { "funcgraph", "active-dirs", "active-dirs-frontier-deps" };
+
     public const int MaxFilterLength = 16 * 1024;
     private static readonly TimeSpan RegexTimeout = TimeSpan.FromMilliseconds(250);
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web) { WriteIndented = true };
@@ -105,13 +114,25 @@ internal sealed class DumpCommands(Reporter reporter)
 
         if (!string.Equals(command.CadreCelesteView, "false", StringComparison.OrdinalIgnoreCase))
         {
+            var (graph, where) = Graph(command.Filter);
             payload["cadreCeleste"] = new
             {
                 view = command.CadreCelesteView,
                 filter = command.Filter,
                 label = command.Label,
-                revision = 1,
-                nodes = 0,
+                graph = graph is null ? null : where,
+                note = graph is null ? where : null,
+                revision = graph?.Revision,
+                nodes = graph?.Nodes.Count ?? 0,
+                lastCommand = graph is null ? null : new { green = graph.GreenHits, red = graph.RedEvaluations, pruned = graph.PrunedEvaluations },
+                kinds = graph?.Nodes.GroupBy(node => node.Key.Kind, StringComparer.Ordinal)
+                    .OrderBy(group => group.Key, StringComparer.Ordinal)
+                    .ToDictionary(group => group.Key, group => group.Count(), StringComparer.Ordinal),
+                dependencies = graph is not null && command.CadreCelesteView == "deps"
+                    ? graph.Nodes.OrderBy(node => node.Key.ToString(), StringComparer.Ordinal)
+                        .Select(node => new { key = node.Key.ToString(), on = node.Dependencies.Select(dep => dep.ToString()).ToList() })
+                        .ToList()
+                    : null,
             };
         }
 
@@ -121,6 +142,62 @@ internal sealed class DumpCommands(Reporter reporter)
         }
 
         reporter.Plain(JsonSerializer.Serialize(payload, JsonOptions));
+    }
+
+    /// <summary>The text lines of the Cadre Celeste section for <paramref name="view"/>.</summary>
+    internal static IReadOnlyList<string> GraphLines(string workingDirectory, string view, string? filter)
+    {
+        var (graph, where) = Graph(workingDirectory, filter);
+        if (graph is null)
+        {
+            return [where];
+        }
+
+        if (NotKept.Contains(view))
+        {
+            return [$"{view}: not kept; the graph of builds ({where}) holds actions, their keys and files, and function and " +
+                "directory nodes come with the daemon"];
+        }
+
+        return [$"graph: {where}", .. graph.Format(view).Split('\n')];
+    }
+
+    private (GraphSnapshot? Graph, string Where) Graph(string? filter) => Graph(workingDirectory, filter);
+
+    /// <summary>
+    /// The Cadre Celeste graph of the module around <paramref name="workingDirectory"/> as the last build saved it, its
+    /// nodes narrowed to the keys <paramref name="filter"/> matches; with null, why there is none.
+    /// </summary>
+    private static (GraphSnapshot? Graph, string Where) Graph(string workingDirectory, string? filter)
+    {
+        if (ModuleFiles.RootOf(workingDirectory) is not { } root)
+        {
+            return (null, "not in a module, so there is no graph to show");
+        }
+
+        var path = Path.Combine(root, ModuleFiles.StateDirectory, ActionGraph.RelativePath);
+        if (!File.Exists(path))
+        {
+            return (null, $"no graph in {path} yet; a build writes it");
+        }
+
+        GraphSnapshot graph;
+        try
+        {
+            graph = CadreCelesteStore.Load(path);
+        }
+        catch (Exception problem) when (problem is InvalidDataException or SqliteException or IOException or FormatException)
+        {
+            return (null, $"the graph {path} does not open: {problem.Message}");
+        }
+
+        if (filter is null)
+        {
+            return (graph, path);
+        }
+
+        var pattern = new Regex(filter, RegexOptions.None, RegexTimeout);
+        return (graph with { Nodes = [.. graph.Nodes.Where(node => pattern.IsMatch(node.Key.ToString()))] }, path);
     }
 
     private void WriteText(DumpCommand command, DaemonConfig config, DaemonReply status)
@@ -157,7 +234,10 @@ internal sealed class DumpCommands(Reporter reporter)
         if (!string.Equals(command.CadreCelesteView, "false", StringComparison.OrdinalIgnoreCase))
         {
             reporter.Strong($"cadre-celeste ({command.CadreCelesteView})");
-            reporter.Plain("  revision: 1, nodes: 0");
+            foreach (var line in GraphLines(workingDirectory, command.CadreCelesteView, command.Filter))
+            {
+                reporter.Plain($"  {line}");
+            }
         }
 
         if (command.IncludeMemory)
