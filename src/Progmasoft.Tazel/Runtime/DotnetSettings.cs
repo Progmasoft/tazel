@@ -282,6 +282,15 @@ internal static class DotnetSettings
             {
                 throw new DotnetSettingsException($"the GC took no new heap limit ({string.Join(", ", limits.Select(l => l.Name))}): {error.Message}", error);
             }
+
+            // Some GCs (macOS's) take a heap limit only when the process starts and ignore a new one without a word.
+            var ignored = limits.Where(limit => Configured(limit.Name) != (ulong)limit.Value).Select(limit => limit.Name).ToList();
+            if (ignored.Count > 0)
+            {
+                throw new DotnetSettingsException(
+                    $"the GC took no new heap limit ({string.Join(", ", ignored)}): the GC of this system sets its heap limit " +
+                    $"only when a process starts; set DOTNET_{ignored[0]} in the environment instead");
+            }
         }
 
         if (settings.TryGetValue(LatencyName, out var latency))
@@ -332,6 +341,15 @@ internal static class DotnetSettings
         }
     }
 
+    // The GC's own report of a setting of its configuration, 0 when it reports none.
+    private static ulong Configured(string name)
+    {
+        var variables = GC.GetConfigurationVariables();
+        return variables.TryGetValue(name[2..], out var value) || variables.TryGetValue(name, out value)
+            ? Convert.ToUInt64(value, CultureInfo.InvariantCulture)
+            : 0;
+    }
+
     /// <summary>What this process has for <paramref name="name"/>: its value, or <c>default</c> where .NET says none.</summary>
     public static IReadOnlyList<string> Get(string name)
     {
@@ -353,11 +371,8 @@ internal static class DotnetSettings
                 return [$"{name}: {(name.Contains("Worker", StringComparison.Ordinal) ? maxWorker : maxPort)}"];
             default:
                 // The GC's own report of its configuration; a name it does not report, or reports as 0, was not set.
-                var configured = GC.GetConfigurationVariables().TryGetValue(name[2..], out var value) ||
-                    GC.GetConfigurationVariables().TryGetValue(name, out value) ? value : null;
-                var shown = configured is null || Convert.ToUInt64(configured, CultureInfo.InvariantCulture) == 0
-                    ? "default"
-                    : Convert.ToString(configured, CultureInfo.InvariantCulture)!;
+                var configured = Configured(name);
+                var shown = configured == 0 ? "default" : configured.ToString(CultureInfo.InvariantCulture);
                 return [$"{name}: {shown}", $"available to the GC: {GC.GetGCMemoryInfo().TotalAvailableMemoryBytes} bytes"];
         }
     }
