@@ -10,18 +10,18 @@
       "-DFROM_COMMAND_LINE",
       "-MD",
       "-MF",
-      ".tazel/out/linux-amd64-debug/217576216a6388b7/_objs/app/src/main.cc.o.d",
+      ".tazel/build/linux-amd64-debug/actions/a5923a9f13332a3778b7797da11b311c70d3fd923582f408333b5919a0037c40/deps/main.cc.o.d",
       "-c",
       "src/main.cc",
       "-o",
-      ".tazel/out/linux-amd64-debug/217576216a6388b7/_objs/app/src/main.cc.o"
+      ".tazel/build/linux-amd64-debug/actions/a5923a9f13332a3778b7797da11b311c70d3fd923582f408333b5919a0037c40/out/main.cc.o"
     ],
     "Inputs": [
       "src/main.cc",
       "include/math.hpp"
     ],
     "Outputs": [
-      ".tazel/out/linux-amd64-debug/217576216a6388b7/_objs/app/src/main.cc.o"
+      ".tazel/build/linux-amd64-debug/actions/a5923a9f13332a3778b7797da11b311c70d3fd923582f408333b5919a0037c40/out/main.cc.o"
     ]
   },
   {
@@ -38,18 +38,18 @@
       "-DFROM_COMMAND_LINE",
       "-MD",
       "-MF",
-      ".tazel/out/linux-amd64-debug/217576216a6388b7/_objs/math/src/a.cpp.o.d",
+      ".tazel/build/linux-amd64-debug/actions/5c747c1caff2f54e44ce7baa62ed0e3c006995db45eccdc23664518bbbcc4f67/deps/a.cpp.o.d",
       "-c",
       "src/a.cpp",
       "-o",
-      ".tazel/out/linux-amd64-debug/217576216a6388b7/_objs/math/src/a.cpp.o"
+      ".tazel/build/linux-amd64-debug/actions/5c747c1caff2f54e44ce7baa62ed0e3c006995db45eccdc23664518bbbcc4f67/out/a.cpp.o"
     ],
     "Inputs": [
       "src/a.cpp",
       "include/math.hpp"
     ],
     "Outputs": [
-      ".tazel/out/linux-amd64-debug/217576216a6388b7/_objs/math/src/a.cpp.o"
+      ".tazel/build/linux-amd64-debug/actions/5c747c1caff2f54e44ce7baa62ed0e3c006995db45eccdc23664518bbbcc4f67/out/a.cpp.o"
     ]
   },
   {
@@ -66,18 +66,18 @@
       "-DFROM_COMMAND_LINE",
       "-MD",
       "-MF",
-      ".tazel/out/linux-amd64-debug/217576216a6388b7/_objs/math/src/b.cpp.o.d",
+      ".tazel/build/linux-amd64-debug/actions/5ded6d8fcc467d4f614fe3604aae4a6e422813f3807032773a1c83a1f0e028d1/deps/b.cpp.o.d",
       "-c",
       "src/b.cpp",
       "-o",
-      ".tazel/out/linux-amd64-debug/217576216a6388b7/_objs/math/src/b.cpp.o"
+      ".tazel/build/linux-amd64-debug/actions/5ded6d8fcc467d4f614fe3604aae4a6e422813f3807032773a1c83a1f0e028d1/out/b.cpp.o"
     ],
     "Inputs": [
       "src/b.cpp",
       "include/math.hpp"
     ],
     "Outputs": [
-      ".tazel/out/linux-amd64-debug/217576216a6388b7/_objs/math/src/b.cpp.o"
+      ".tazel/build/linux-amd64-debug/actions/5ded6d8fcc467d4f614fe3604aae4a6e422813f3807032773a1c83a1f0e028d1/out/b.cpp.o"
     ]
   },
   {
@@ -85,12 +85,12 @@
     "Arguments": [
       "rcsD",
       ".tazel/out/linux-amd64-debug/217576216a6388b7/libmath.a",
-      ".tazel/out/linux-amd64-debug/217576216a6388b7/_objs/math/src/a.cpp.o",
-      ".tazel/out/linux-amd64-debug/217576216a6388b7/_objs/math/src/b.cpp.o"
+      ".tazel/build/linux-amd64-debug/actions/5c747c1caff2f54e44ce7baa62ed0e3c006995db45eccdc23664518bbbcc4f67/out/a.cpp.o",
+      ".tazel/build/linux-amd64-debug/actions/5ded6d8fcc467d4f614fe3604aae4a6e422813f3807032773a1c83a1f0e028d1/out/b.cpp.o"
     ],
     "Inputs": [
-      ".tazel/out/linux-amd64-debug/217576216a6388b7/_objs/math/src/a.cpp.o",
-      ".tazel/out/linux-amd64-debug/217576216a6388b7/_objs/math/src/b.cpp.o"
+      ".tazel/build/linux-amd64-debug/actions/5c747c1caff2f54e44ce7baa62ed0e3c006995db45eccdc23664518bbbcc4f67/out/a.cpp.o",
+      ".tazel/build/linux-amd64-debug/actions/5ded6d8fcc467d4f614fe3604aae4a6e422813f3807032773a1c83a1f0e028d1/out/b.cpp.o"
     ],
     "Outputs": [
       ".tazel/out/linux-amd64-debug/217576216a6388b7/libmath.a"
@@ -108,18 +108,18 @@
       "-DFROM_COMMAND_LINE",
       "-MD",
       "-MF",
-      ".tazel/out/linux-amd64-debug/217576216a6388b7/_objs/shared/src/shared.c.o.d",
+      ".tazel/build/linux-amd64-debug/actions/996572ec4965482741e34adf923e939bac08ecda11cbbfa2586b0cb5fc524554/deps/shared.c.o.d",
       "-c",
       "src/shared.c",
       "-o",
-      ".tazel/out/linux-amd64-debug/217576216a6388b7/_objs/shared/src/shared.c.o"
+      ".tazel/build/linux-amd64-debug/actions/996572ec4965482741e34adf923e939bac08ecda11cbbfa2586b0cb5fc524554/out/shared.c.o"
     ],
     "Inputs": [
       "src/shared.c",
       "include/math.hpp"
     ],
     "Outputs": [
-      ".tazel/out/linux-amd64-debug/217576216a6388b7/_objs/shared/src/shared.c.o"
+      ".tazel/build/linux-amd64-debug/actions/996572ec4965482741e34adf923e939bac08ecda11cbbfa2586b0cb5fc524554/out/shared.c.o"
     ]
   },
   {
@@ -131,7 +131,7 @@
       "-Wl,-soname,libshared.so.1",
       "-o",
       ".tazel/out/linux-amd64-debug/217576216a6388b7/libshared.so.1.2.0",
-      ".tazel/out/linux-amd64-debug/217576216a6388b7/_objs/shared/src/shared.c.o",
+      ".tazel/build/linux-amd64-debug/actions/996572ec4965482741e34adf923e939bac08ecda11cbbfa2586b0cb5fc524554/out/shared.c.o",
       "-Wl,--whole-archive",
       ".tazel/out/linux-amd64-debug/217576216a6388b7/libmath.a",
       "-Wl,--no-whole-archive",
@@ -139,7 +139,7 @@
       "-Wl,--as-needed"
     ],
     "Inputs": [
-      ".tazel/out/linux-amd64-debug/217576216a6388b7/_objs/shared/src/shared.c.o",
+      ".tazel/build/linux-amd64-debug/actions/996572ec4965482741e34adf923e939bac08ecda11cbbfa2586b0cb5fc524554/out/shared.c.o",
       ".tazel/out/linux-amd64-debug/217576216a6388b7/libmath.a"
     ],
     "Outputs": [
@@ -152,7 +152,7 @@
       "-g",
       "-o",
       ".tazel/out/linux-amd64-debug/217576216a6388b7/app",
-      ".tazel/out/linux-amd64-debug/217576216a6388b7/_objs/app/src/main.cc.o",
+      ".tazel/build/linux-amd64-debug/actions/a5923a9f13332a3778b7797da11b311c70d3fd923582f408333b5919a0037c40/out/main.cc.o",
       "-Wl,--whole-archive",
       ".tazel/out/linux-amd64-debug/217576216a6388b7/libmath.a",
       "-Wl,--no-whole-archive",
@@ -162,7 +162,7 @@
       "-Wl,--as-needed"
     ],
     "Inputs": [
-      ".tazel/out/linux-amd64-debug/217576216a6388b7/_objs/app/src/main.cc.o",
+      ".tazel/build/linux-amd64-debug/actions/a5923a9f13332a3778b7797da11b311c70d3fd923582f408333b5919a0037c40/out/main.cc.o",
       ".tazel/out/linux-amd64-debug/217576216a6388b7/libmath.a",
       ".tazel/out/linux-amd64-debug/217576216a6388b7/libshared.so.1.2.0"
     ],

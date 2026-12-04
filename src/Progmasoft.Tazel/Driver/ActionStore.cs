@@ -81,9 +81,20 @@ internal sealed class ActionStore : IDisposable
     public static string IdOf(BuildAction action)
     {
         ArgumentNullException.ThrowIfNull(action);
-        var output = System.IO.Path.GetRelativePath(action.Directory, action.Full(action.Outputs[0])).Replace('\\', '/');
+        var output = action.Identity
+            ?? System.IO.Path.GetRelativePath(action.Directory, action.Full(action.Outputs[0])).Replace('\\', '/');
+        return IdOf(action.Target, action.Kind, output);
+    }
+
+    /// <summary>
+    /// The ActionId of an action of <paramref name="target"/> and <paramref name="kind"/> whose logical output is
+    /// <paramref name="output"/>, relative to the main module root with <c>/</c>.
+    /// </summary>
+    public static string IdOf(string? target, ActionKind kind, string output)
+    {
+        ArgumentNullException.ThrowIfNull(output);
         var text = new StringBuilder();
-        foreach (var field in new[] { action.Target ?? "", action.Kind.ToString(), output })
+        foreach (var field in new[] { target ?? "", kind.ToString(), output.Replace('\\', '/') })
         {
             text.Append(Encoding.UTF8.GetByteCount(field)).Append(':').Append(field);
         }

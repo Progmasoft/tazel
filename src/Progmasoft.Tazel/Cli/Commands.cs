@@ -341,7 +341,8 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
         var state = Path.Combine(root, ModuleFiles.StateDirectory);
         var targets = expunge
             ? [state]
-            : new[] { "out", "testlogs", "coverage", "zig-cache", "package", "downloads", Project.ScriptCache.Directory }.Select(name => Path.Combine(state, name)).ToArray();
+            // testlogs and coverage at the top are where Tazel 0.5.0 and earlier kept them; they now live in out/.
+            : new[] { "out", "build", "testlogs", "coverage", "zig-cache", "package", "downloads", Project.ScriptCache.Directory }.Select(name => Path.Combine(state, name)).ToArray();
         var existing = targets.Where(Directory.Exists).ToList();
         if (dryRun)
         {

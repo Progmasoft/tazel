@@ -80,37 +80,38 @@ internal sealed class CacheChecks(string root)
         return new CacheCensus(valid, stale, broken, leftovers);
     }
 
-    /// <summary>The recorded passes of tests.</summary>
+    /// <summary>
+    /// The recorded passes of tests, in the test logs of every configuration directory: a pass is
+    /// <c>testlogs/.passed/&lt;key&gt;</c>, and the log of the run it records, <c>testlogs/&lt;key&gt;/test.log</c>, must be
+    /// there.
+    /// </summary>
     public CacheCensus Tests()
     {
-        var logs = Path.Combine(_state, "testlogs");
-        var passed = Path.Combine(logs, ".passed");
-        if (!Directory.Exists(passed))
-        {
-            return new CacheCensus(0, 0, [], []);
-        }
-
-        // A pass is kept under the path of its log directory with every / written as _, and a test of the root package
-        // gets one more _ in front. The log must be there.
-        var logged = Directory.EnumerateFiles(logs, "test.log", SearchOption.AllDirectories)
-            .Select(file => Path.GetRelativePath(logs, Path.GetDirectoryName(file)!).Replace('\\', '/'))
-            .SelectMany(directory => new[] { directory.Replace('/', '_'), "_" + directory.Replace('/', '_') })
-            .ToHashSet(StringComparer.Ordinal);
         var (valid, broken) = (0, new List<BrokenEntry>());
-        foreach (var file in Directory.EnumerateFiles(passed).Order(StringComparer.Ordinal))
+        foreach (var configuration in OutputLayout.Configurations(_state))
         {
-            var key = File.ReadAllText(file);
-            if (!IsDigest(key))
+            var logs = Path.Combine(configuration, OutputLayout.TestLogsDirectory);
+            var passed = Path.Combine(logs, TestRunner.PassedDirectory);
+            if (!Directory.Exists(passed))
             {
-                broken.Add(new BrokenEntry(file, "its key is not a SHA-256 digest"));
+                continue;
             }
-            else if (!logged.Contains(Path.GetFileName(file)))
+
+            foreach (var file in Directory.EnumerateFiles(passed).Order(StringComparer.Ordinal))
             {
-                broken.Add(new BrokenEntry(file, "the log of the run it records is not there"));
-            }
-            else
-            {
-                valid++;
+                var key = File.ReadAllText(file);
+                if (!IsDigest(key))
+                {
+                    broken.Add(new BrokenEntry(file, "its key is not a SHA-256 digest"));
+                }
+                else if (!File.Exists(Path.Combine(logs, Path.GetFileName(file), "test.log")))
+                {
+                    broken.Add(new BrokenEntry(file, "the log of the run it records is not there"));
+                }
+                else
+                {
+                    valid++;
+                }
             }
         }
 

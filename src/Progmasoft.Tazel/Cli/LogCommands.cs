@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using Progmasoft.Tazel.Driver;
 using Progmasoft.Tazel.Output;
 using Progmasoft.Tazel.Project;
 
@@ -14,7 +15,7 @@ namespace Progmasoft.Tazel.Cli;
 internal sealed class LogCommands(Reporter reporter, string workingDirectory, Version tazelVersion)
 {
     private static readonly string[] CacheBuckets =
-        ["out", "testlogs", "coverage", "zig-cache", "package", "downloads", Project.ScriptCache.Directory];
+        ["out", "build", "testlogs", "coverage", "zig-cache", "package", "downloads", Project.ScriptCache.Directory];
 
     /// <summary>Dispatches one <c>tazel log &lt;action&gt;</c> subcommand.</summary>
     public int Run(string action, string? argument = null) => action switch
@@ -185,31 +186,38 @@ internal sealed class LogCommands(Reporter reporter, string workingDirectory, Ve
     private int WhatRan(bool failedOnly)
     {
         var root = ModuleFiles.FindRoot(workingDirectory);
-        var logsDir = Path.Combine(root, ModuleFiles.StateDirectory, "testlogs");
-        if (!Directory.Exists(logsDir))
-        {
-            reporter.Plain(failedOnly ? "no failed runs recorded" : "no runs recorded");
-            return 0;
-        }
-
-        var entries = Directory.EnumerateFiles(logsDir, "*.log", SearchOption.AllDirectories)
-            .Select(path => new FileInfo(path))
-            .OrderByDescending(info => info.LastWriteTimeUtc)
+        var state = Path.Combine(root, ModuleFiles.StateDirectory);
+        // Each configuration keeps its test logs: testlogs/<key>/test.log, a label file beside it, and the recorded
+        // pass in testlogs/.passed/<key>.
+        var entries = OutputLayout.Configurations(state)
+            .SelectMany(configuration =>
+            {
+                var logs = Path.Combine(configuration, OutputLayout.TestLogsDirectory);
+                return Directory.Exists(logs)
+                    ? Directory.EnumerateDirectories(logs)
+                        .Where(directory => Path.GetFileName(directory) != TestRunner.PassedDirectory)
+                        .Select(directory => (Configuration: configuration, Logs: logs, Log: new FileInfo(Path.Combine(directory, "test.log"))))
+                        .Where(entry => entry.Log.Exists)
+                    : [];
+            })
+            .OrderByDescending(entry => entry.Log.LastWriteTimeUtc)
             .ToList();
 
         var shown = new List<string>();
-        foreach (var log in entries)
+        foreach (var (configuration, logs, log) in entries)
         {
-            var passedFile = Path.ChangeExtension(log.FullName, ".passed");
-            var passed = File.Exists(passedFile);
+            var key = log.Directory!.Name;
+            var passed = File.Exists(Path.Combine(logs, TestRunner.PassedDirectory, key));
             if (failedOnly && passed)
             {
                 continue;
             }
 
-            var relative = Path.GetRelativePath(logsDir, log.FullName).Replace('\\', '/');
+            var labelFile = Path.Combine(log.DirectoryName!, TestRunner.LabelFile);
+            var label = File.Exists(labelFile) ? File.ReadAllText(labelFile).Trim() : key;
+            var where = Path.GetRelativePath(Path.Combine(state, "out"), configuration).Replace('\\', '/');
             var status = passed ? "PASSED" : "FAILED";
-            shown.Add($"{log.LastWriteTimeUtc:O}  {status,-6}  {relative}");
+            shown.Add($"{log.LastWriteTimeUtc:O}  {status,-6}  {label}  ({where})");
         }
 
         if (shown.Count == 0)

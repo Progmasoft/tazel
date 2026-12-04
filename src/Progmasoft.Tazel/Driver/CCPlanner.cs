@@ -148,7 +148,12 @@ internal sealed partial class Planner
         }
 
         var relative = source.StartsWith(context.PackageRoot + "/", StringComparison.Ordinal) ? source[(context.PackageRoot.Length + 1)..] : source;
-        var objectFile = $"{context.ObjectsDirectory}/{relative}.o";
+        // The object's logical place names the action; its files live in the action's own directory (Next.md §14.1.1).
+        var logical = $"{context.ObjectsDirectory}/{relative}.o";
+        var directory = Layout.ActionDirectory(ActionStore.IdOf(target.Label.ToString(), ActionKind.Compile, logical));
+        var fileName = Path.GetFileName(relative);
+        var objectFile = $"{directory}/out/{fileName}.o";
+        var depfile = $"{directory}/deps/{fileName}.o.d";
         var cxx = language is SourceLanguage.Cpp or SourceLanguage.ObjectiveCpp;
         var settings = context.Settings;
         var compiler = cxx ? context.Toolchain.Cpp : context.Toolchain.C;
@@ -169,7 +174,7 @@ internal sealed partial class Planner
         command.AddRange(CoverageFlags(context));
         command.AddRange(Options.CompilerOptions);
         command.AddRange(cxx ? Options.CppCompilerOptions : Options.CCompilerOptions);
-        command.AddRange(["-MD", "-MF", objectFile + ".d", "-c", source, "-o", objectFile]);
+        command.AddRange(["-MD", "-MF", depfile, "-c", source, "-o", objectFile]);
         var compile = new BuildAction
         {
             Kind = ActionKind.Compile,
@@ -180,7 +185,9 @@ internal sealed partial class Planner
             Inputs = context.HeaderInputs.Prepend(source).Distinct(StringComparer.Ordinal).ToList(),
             Outputs = [objectFile],
             Environment = ActionEnvironment,
-            Depfile = objectFile + ".d",
+            Depfile = depfile,
+            Identity = logical,
+            LogFile = $"{directory}/logs/output.txt",
         };
         compile.Prerequisites.AddRange(context.HeaderActions);
         return compile;

@@ -53,9 +53,23 @@ internal sealed class OutputLayout(string mainRoot, BuildOptions options)
     /// The directory of this platform and mode, <c>.tazel/out/&lt;platform&gt;-&lt;mode&gt;[-coverage]</c>, relative to
     /// <see cref="MainRoot"/>: one directory per configuration fingerprint, and the <see cref="Alias"/>.
     /// </summary>
-    public string ConfigurationsRoot { get; } =
-        $"{ModuleFiles.StateDirectory}/out/{options.Platform.Name()}-{options.Mode.ToString().ToLowerInvariant()}" +
-        (options.Coverage ? "-coverage" : "");
+    public string ConfigurationsRoot => $"{ModuleFiles.StateDirectory}/out/{ConfigurationName}";
+
+    /// <summary>The name of this platform and mode, <c>&lt;platform&gt;-&lt;mode&gt;[-coverage]</c>.</summary>
+    public string ConfigurationName { get; } =
+        $"{options.Platform.Name()}-{options.Mode.ToString().ToLowerInvariant()}" + (options.Coverage ? "-coverage" : "");
+
+    /// <summary>
+    /// The private action storage of this platform and mode, <c>.tazel/build/&lt;platform&gt;-&lt;mode&gt;[-coverage]</c>,
+    /// relative to <see cref="MainRoot"/>. Nothing outside Tazel reads it.
+    /// </summary>
+    public string BuildRoot => $"{ModuleFiles.StateDirectory}/build/{ConfigurationName}";
+
+    /// <summary>
+    /// The directory of the action <paramref name="id"/>, with <c>out/</c>, <c>deps/</c> and <c>logs/</c>, relative to
+    /// <see cref="MainRoot"/>. The ActionId separates configurations, so no fingerprint is needed here.
+    /// </summary>
+    public string ActionDirectory(string id) => $"{BuildRoot}/actions/{id}";
 
     /// <summary>The configuration fingerprint of the build (Next.md §14.1.1).</summary>
     public string Fingerprint { get; } = ConfigurationFingerprint(options);
@@ -73,10 +87,55 @@ internal sealed class OutputLayout(string mainRoot, BuildOptions options)
     public const string AliasName = "current";
 
     /// <summary>Where <c>tazel coverage</c> writes its report, relative to <see cref="MainRoot"/>.</summary>
-    public string CoverageRoot { get; } = $"{ModuleFiles.StateDirectory}/coverage";
+    public string CoverageRoot => $"{OutRoot}/{CoverageDirectory}";
 
-    /// <summary>Where the tests write their logs, relative to <see cref="MainRoot"/>.</summary>
-    public string TestLogs { get; } = $"{ModuleFiles.StateDirectory}/testlogs";
+    /// <summary>Where the tests of this configuration write their logs, relative to <see cref="MainRoot"/>.</summary>
+    public string TestLogs => $"{OutRoot}/{TestLogsDirectory}";
+
+    /// <summary>The name of the directory of test logs in a configuration directory.</summary>
+    public const string TestLogsDirectory = "testlogs";
+
+    /// <summary>The name of the directory of the coverage report in a configuration directory.</summary>
+    public const string CoverageDirectory = "coverage";
+
+    /// <summary>
+    /// The name a test's state takes below <see cref="TestLogs"/>: the label made readable, then the first 16 hexadecimal
+    /// digits of the SHA-256 of the canonical label, so <c>//a_b:c</c> and <c>//a:b_c</c>, or <c>//a/b:c</c> and
+    /// <c>//a:b/c</c>, never share one.
+    /// </summary>
+    public static string TestKey(string label)
+    {
+        ArgumentNullException.ThrowIfNull(label);
+        var readable = new StringBuilder();
+        foreach (var character in label.TrimStart('@', '/', ':'))
+        {
+            readable.Append(char.IsAsciiLetterOrDigit(character) || character is '-' or '.' ? character : '_');
+        }
+
+        return $"{readable}-{Digests.Sha256(Encoding.UTF8.GetBytes(label))[..16]}";
+    }
+
+    /// <summary>
+    /// The configuration directories below the state directory <paramref name="state"/>,
+    /// <c>.tazel/out/&lt;platform&gt;-&lt;mode&gt;/&lt;fingerprint&gt;</c>, full paths in order; the <c>current</c> links are
+    /// not among them.
+    /// </summary>
+    public static IReadOnlyList<string> Configurations(string state)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        var outRoot = Path.Combine(state, "out");
+        if (!Directory.Exists(outRoot))
+        {
+            return [];
+        }
+
+        return Directory.EnumerateDirectories(outRoot)
+            .Where(directory => new DirectoryInfo(directory).LinkTarget is null)
+            .SelectMany(Directory.EnumerateDirectories)
+            .Where(directory => new DirectoryInfo(directory).LinkTarget is null)
+            .Order(StringComparer.Ordinal)
+            .ToList();
+    }
 
     /// <summary>zig's own cache, relative to <see cref="MainRoot"/>.</summary>
     public string ZigCache { get; } = $"{ModuleFiles.StateDirectory}/zig-cache";
