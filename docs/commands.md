@@ -227,6 +227,16 @@ target's label, the action's kind and the object's logical path in the configura
 sources change and differs between configurations. Nothing outside Tazel reads these directories, and an action reads
 another's object only through the link or archive that declares it.
 
+Between commands Tazel keeps the actions of the module as a Cadre Celeste graph in `.tazel/graph/graph.sqlite3`. An
+action depends there on its command line, directory and environment, on the actions it reads, and on every file it read
+(its inputs and the headers its depfile names) or wrote. A file is checked by its size and modification time, and read
+only when they moved; a file changed in the two seconds before it was checked is read the next time whatever its
+stamp says. An action whose dependencies are all unchanged is current without a file being read, and the build says
+how many were. An action that runs again and writes the same bytes changes nothing above it, so a link after an
+identical object does not run. Where the graph does not know an action, the record in `.tazel/state.sqlite3` decides
+as before. `--no-cache` and a module without a local cache neither read nor write the graph, and `tazel clean`
+removes it. A graph of another Tazel, or one that does not open, is replaced by an empty one with a status line.
+
 Before any action runs, the build checks its outputs. Two actions that write the same file, two outputs whose paths
 differ only in case (on every host, so a module builds alike everywhere), and an output inside another output are each
 an error that names both actions, and nothing runs.

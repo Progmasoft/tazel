@@ -126,6 +126,57 @@ public sealed class BuildCommandTests
     }
 
     [Fact]
+    public async Task TheCadreCelesteGraphSkipsWhatDidNotChangeAndRebuildsWhatDid()
+    {
+        SkipWithoutCompiler();
+        using var module = Sample();
+        var (status, output) = await module.TazelAsync(".", "build", "//:app");
+        Assert.True(status == 0, output);
+        Assert.True(File.Exists(Path.Combine(module.Root, ".tazel", "graph", "graph.sqlite3")), output);
+
+        // Nothing changed: every action is green in the graph, and nothing runs.
+        (status, output) = await module.TazelAsync(".", "build", "//:app");
+        Assert.True(status == 0, output);
+        Assert.Contains("actions were current by the Cadre Celeste graph", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("Compiling", output, StringComparison.Ordinal);
+
+        // Saved again with the same bytes: a new stamp, the same content, so still nothing runs.
+        module.Write("half.c", File.ReadAllText(Path.Combine(module.Root, "half.c")));
+        (status, output) = await module.TazelAsync(".", "build", "//:app");
+        Assert.True(status == 0, output);
+        Assert.DoesNotContain("Compiling", output, StringComparison.Ordinal);
+
+        // An edit compiles that file again, and only that one.
+        module.Write("half.c", "int half(int x) { return x >> 1; }\n");
+        (status, output) = await module.TazelAsync(".", "build", "//:app");
+        Assert.True(status == 0, output);
+        Assert.Contains("Compiling //:app half.c", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("Compiling //:app main.cpp", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("Compiling //:math", output, StringComparison.Ordinal);
+
+        // A header that a compilation read, known from its depfile, is a dependency in the graph too.
+        module.Write("math.hpp", "int add(int a, int b);\nint add3(int a, int b, int c);\n");
+        (status, output) = await module.TazelAsync(".", "build", "//:app");
+        Assert.True(status == 0, output);
+        Assert.Contains("Compiling //:math math.cpp", output, StringComparison.Ordinal);
+        Assert.Contains("Compiling //:app main.cpp", output, StringComparison.Ordinal);
+
+        // Another command line is another key: the actions run again.
+        (status, output) = await module.TazelAsync(".", "build", "//:app", "--compiler-options=-DGRAPH");
+        Assert.True(status == 0, output);
+        Assert.Contains("Compiling", output, StringComparison.Ordinal);
+
+        // A deleted output is noticed by its stamp.
+        var program = Path.Combine(module.Root, ".tazel", "out", $"{Host.Platform.Name()}-debug", "current",
+            OperatingSystem.IsWindows() ? "app.exe" : "app");
+        File.Delete(program);
+        (status, output) = await module.TazelAsync(".", "build", "//:app", "--compiler-options=-DGRAPH");
+        Assert.True(status == 0, output);
+        Assert.Contains("Linking //:app", output, StringComparison.Ordinal);
+        Assert.True(File.Exists(program));
+    }
+
+    [Fact]
     public async Task ACompilerErrorStopsTheBuildWithItsCommand()
     {
         SkipWithoutCompiler();

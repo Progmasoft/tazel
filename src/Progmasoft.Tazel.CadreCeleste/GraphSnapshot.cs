@@ -17,7 +17,8 @@ public sealed record GraphNodeSnapshot(
     ContentHash Hash,
     bool HasValue,
     string? ErrorMessage,
-    IReadOnlyList<NodeKey> Dependencies);
+    IReadOnlyList<NodeKey> Dependencies,
+    string? Stamp = null);
 
 /// <summary>Point-in-time introspection snapshot of a <see cref="GraphEngine"/>.</summary>
 public sealed record GraphSnapshot(

@@ -18,11 +18,16 @@ namespace Progmasoft.Tazel.Driver;
 /// </summary>
 internal sealed class Executor(
     int jobs, bool keepGoing, ActionCache cache, Reporter reporter, Cache.RemoteActions? remote = null,
-    CachePolicy policy = CachePolicy.Normal, string? scratch = null, RebuildReasonLog? reasons = null, BuildTimeline? timeline = null)
+    CachePolicy policy = CachePolicy.Normal, string? scratch = null, RebuildReasonLog? reasons = null, BuildTimeline? timeline = null,
+    ActionGraph? graph = null)
 {
     private readonly System.Collections.Concurrent.ConcurrentDictionary<BuildAction, bool> _made = new();
     private int _done;
     private int _failed;
+    private int _graphGreen;
+
+    /// <summary>How many actions the Cadre Celeste graph found current, without the action cache.</summary>
+    public int GraphGreen => _graphGreen;
 
     /// <summary>Whether <paramref name="action"/> was made, now or by an earlier build.</summary>
     public bool Succeeded(BuildAction action) => _made.ContainsKey(action);
@@ -98,9 +103,24 @@ internal sealed class Executor(
     private async Task<bool> MakeAsync(BuildAction action, int total, CancellationTokenSource stop)
     {
         var forced = Forced(action);
+        // Cadre Celeste first: a green action is current without reading a file (CadreCeleste.md, "Wiring into builds").
+        if (!forced && graph is not null && await graph.IsCurrentAsync(action, stop.Token).ConfigureAwait(false))
+        {
+            Interlocked.Increment(ref _graphGreen);
+            action.After?.Invoke();
+            Interlocked.Increment(ref _done);
+            _made[action] = true;
+            return true;
+        }
+
         var why = forced ? ActionCache.Reason(action, RebuildCause.Forced, null, null, null) : cache.Why(action);
         if (why is null)
         {
+            if (graph is not null)
+            {
+                await graph.RecordAsync(action, stop.Token).ConfigureAwait(false);
+            }
+
             action.After?.Invoke();
             Interlocked.Increment(ref _done);
             _made[action] = true;
@@ -151,6 +171,7 @@ internal sealed class Executor(
         if (!forced && remote is not null && await remote.FetchAsync(action, stop.Token).ConfigureAwait(false))
         {
             Made(action, total, $"{action.Description} (remote cache)", "", record: true);
+            await RecordInGraphAsync(action, writes, stop.Token).ConfigureAwait(false);
             return true;
         }
 
@@ -176,6 +197,7 @@ internal sealed class Executor(
         }
 
         Made(action, total, action.Description, result.Output, record: false);
+        await RecordInGraphAsync(action, writes, stop.Token).ConfigureAwait(false);
         return true;
     }
 
@@ -214,6 +236,15 @@ internal sealed class Executor(
         finally
         {
             Directory.Delete(fresh, recursive: true);
+        }
+    }
+
+    // --no-cache writes no record, in the graph either.
+    private async Task RecordInGraphAsync(BuildAction action, bool writes, CancellationToken cancel)
+    {
+        if (writes && graph is not null)
+        {
+            await graph.RecordAsync(action, cancel).ConfigureAwait(false);
         }
     }
 

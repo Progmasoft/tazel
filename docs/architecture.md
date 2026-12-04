@@ -56,7 +56,10 @@
    go through `FileTree`, which never follows a link, so they do not see the outputs twice through `current`. A
    compilation carries an `Identity`, the logical path of its object; its ActionId names its private directory
    `.tazel/build/<platform>-<mode>/actions/<id>/` (`out/`, `deps/`, `logs/`), where the executor also keeps the output
-   of its last run.
+   of its last run. Before the action cache, the executor asks `ActionGraph`, the actions as a Cadre Celeste graph
+   kept in `.tazel/graph/`: a node per action depends on its key (an input), the actions it reads and the files it
+   read and wrote (inputs checked by stamp, then content). A green action is skipped without reading a file; an action
+   that was made, or that the action cache found current, is recorded, with the digests of its outputs as its value.
 7. `TestRunner` runs the tests that were built, in their runfiles directories, and the reporter prints the summary.
    Their logs and recorded passes live in `testlogs/` of the configuration directory, keyed by `OutputLayout.TestKey`
    of the canonical label.

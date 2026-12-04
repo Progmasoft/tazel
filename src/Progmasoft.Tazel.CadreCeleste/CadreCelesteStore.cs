@@ -17,7 +17,7 @@ namespace Progmasoft.Tazel.CadreCeleste;
 public static class CadreCelesteStore
 {
     /// <summary>SQLite <c>user_version</c> schema version for Cadre Celeste graph persistence.</summary>
-    public static int SchemaVersion { get; } = 1;
+    public static int SchemaVersion { get; } = 2;
 
     /// <summary>Atomically writes <paramref name="snapshot"/> to <paramref name="path"/>.</summary>
     public static void Save(string path, GraphSnapshot snapshot)
@@ -49,7 +49,7 @@ public static class CadreCelesteStore
     {
         ArgumentNullException.ThrowIfNull(path);
         var fullPath = Path.GetFullPath(path);
-        var cs = new SqliteConnectionStringBuilder { DataSource = fullPath, Mode = SqliteOpenMode.ReadOnly }.ToString();
+        var cs = new SqliteConnectionStringBuilder { DataSource = fullPath, Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString();
         using var conn = new SqliteConnection(cs);
         conn.Open();
 
@@ -63,7 +63,7 @@ public static class CadreCelesteStore
 
     private static void WriteDatabase(string path, GraphSnapshot snapshot)
     {
-        var cs = new SqliteConnectionStringBuilder { DataSource = path, Mode = SqliteOpenMode.ReadWriteCreate }.ToString();
+        var cs = new SqliteConnectionStringBuilder { DataSource = path, Mode = SqliteOpenMode.ReadWriteCreate, Pooling = false }.ToString();
         using var conn = new SqliteConnection(cs);
         conn.Open();
 
@@ -80,9 +80,9 @@ public static class CadreCelesteStore
         using var cmd = conn.CreateCommand();
         cmd.CommandText =
             "PRAGMA journal_mode = DELETE;\n" +
-            "PRAGMA user_version = 1;\n" +
+            "PRAGMA user_version = 2;\n" +
             "CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);\n" +
-            "CREATE TABLE nodes (id INTEGER PRIMARY KEY, kind TEXT NOT NULL, name TEXT NOT NULL, is_input INTEGER NOT NULL, changed_at INTEGER NOT NULL, verified_at INTEGER NOT NULL, hash_hi INTEGER NOT NULL, hash_lo INTEGER NOT NULL, error_message TEXT);\n" +
+            "CREATE TABLE nodes (id INTEGER PRIMARY KEY, kind TEXT NOT NULL, name TEXT NOT NULL, is_input INTEGER NOT NULL, changed_at INTEGER NOT NULL, verified_at INTEGER NOT NULL, hash_hi INTEGER NOT NULL, hash_lo INTEGER NOT NULL, error_message TEXT, stamp TEXT);\n" +
             "CREATE TABLE edges (from_id INTEGER NOT NULL, ord INTEGER NOT NULL, to_kind TEXT NOT NULL, to_name TEXT NOT NULL, PRIMARY KEY (from_id, ord));";
         cmd.ExecuteNonQuery();
     }
@@ -114,7 +114,7 @@ public static class CadreCelesteStore
             using (var cmd = conn.CreateCommand())
             {
                 cmd.Transaction = tx;
-                cmd.CommandText = "INSERT INTO nodes (id, kind, name, is_input, changed_at, verified_at, hash_hi, hash_lo, error_message) VALUES ($id, $k, $n, $inp, $chg, $ver, $hi, $lo, $err);";
+                cmd.CommandText = "INSERT INTO nodes (id, kind, name, is_input, changed_at, verified_at, hash_hi, hash_lo, error_message, stamp) VALUES ($id, $k, $n, $inp, $chg, $ver, $hi, $lo, $err, $stamp);";
                 cmd.Parameters.AddWithValue("$id", id);
                 cmd.Parameters.AddWithValue("$k", node.Key.Kind);
                 cmd.Parameters.AddWithValue("$n", node.Key.Name);
@@ -124,6 +124,7 @@ public static class CadreCelesteStore
                 cmd.Parameters.AddWithValue("$hi", unchecked((long)node.Hash.High));
                 cmd.Parameters.AddWithValue("$lo", unchecked((long)node.Hash.Low));
                 cmd.Parameters.AddWithValue("$err", (object?)node.ErrorMessage ?? DBNull.Value);
+                cmd.Parameters.AddWithValue("$stamp", (object?)node.Stamp ?? DBNull.Value);
                 cmd.ExecuteNonQuery();
             }
 
@@ -196,7 +197,7 @@ public static class CadreCelesteStore
     {
         var nodes = new List<GraphNodeSnapshot>();
         using var cmd = conn.CreateCommand();
-        cmd.CommandText = "SELECT id, kind, name, is_input, changed_at, verified_at, hash_hi, hash_lo, error_message FROM nodes ORDER BY id;";
+        cmd.CommandText = "SELECT id, kind, name, is_input, changed_at, verified_at, hash_hi, hash_lo, error_message, stamp FROM nodes ORDER BY id;";
         using var reader = cmd.ExecuteReader();
         while (reader.Read())
         {
@@ -205,7 +206,8 @@ public static class CadreCelesteStore
             var hash = new ContentHash(unchecked((ulong)reader.GetInt64(6)), unchecked((ulong)reader.GetInt64(7)));
             var err = reader.IsDBNull(8) ? null : reader.GetString(8);
             var deps = edgesByNode.TryGetValue(id, out var list) ? (IReadOnlyList<NodeKey>)list : [];
-            nodes.Add(new GraphNodeSnapshot(key, reader.GetInt32(3) != 0, reader.GetInt64(4), reader.GetInt64(5), hash, false, err, deps));
+            var stamp = reader.IsDBNull(9) ? null : reader.GetString(9);
+            nodes.Add(new GraphNodeSnapshot(key, reader.GetInt32(3) != 0, reader.GetInt64(4), reader.GetInt64(5), hash, false, err, deps, stamp));
         }
 
         return nodes;

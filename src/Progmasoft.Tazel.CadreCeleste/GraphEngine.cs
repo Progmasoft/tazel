@@ -36,8 +36,13 @@ public sealed class GraphEngine
     /// <summary>Async evaluator function registered for a node kind.</summary>
     public delegate ValueTask<object?> NodeEvaluator(NodeKey key, IEvaluationContext context, CancellationToken cancel);
 
-    /// <summary>Lazy resolver function for unknown inputs of a node kind.</summary>
-    public delegate ValueTask<(object? Value, ContentHash Hash)> InputResolver(NodeKey key, CancellationToken cancel);
+    /// <summary>
+    /// Lazy resolver for unknown inputs of a node kind. It gets the stamp and hash the input had when last checked (null
+    /// and zero for one never seen) and returns the value, its hash, and a new stamp: cheap metadata, such as a file's size
+    /// and modification time, from which the next check may conclude without reading content that nothing changed.
+    /// </summary>
+    public delegate ValueTask<(object? Value, ContentHash Hash, string? Stamp)> InputResolver(
+        NodeKey key, string? previousStamp, ContentHash previousHash, CancellationToken cancel);
 
     private readonly KeyInterner _interner = new();
     private readonly ConcurrentDictionary<string, NodeEvaluator> _evaluators = new(StringComparer.Ordinal);
@@ -87,10 +92,15 @@ public sealed class GraphEngine
         var id = _interner.Intern(key);
         lock (_stateGate)
         {
-            if (_nodes.TryGetValue(id, out var existing) && existing.IsInput && !existing.Unknown && existing.Hash == contentHash)
+            // The same content as before is no change, also for an input that was unknown (after a restore): it becomes
+            // known again without a new revision.
+            if (_nodes.TryGetValue(id, out var existing) && existing.IsInput && existing.Hash == contentHash &&
+                (existing.ValuePresent || existing.Unknown))
             {
                 existing.Value = value;
                 existing.ValuePresent = true;
+                existing.Unknown = false;
+                existing.VerifiedAt = _revision;
                 return false;
             }
 
@@ -192,6 +202,130 @@ public sealed class GraphEngine
         return record.Value;
     }
 
+    /// <summary>
+    /// Whether the node <paramref name="key"/>, recorded by <see cref="RecordAsync"/> or an evaluation, is green at the
+    /// current revision: every dependency it recorded is unchanged since it was last verified. Inputs are checked (through
+    /// their resolver when unknown); a dependency that is not an input must already be verified at this revision, or the
+    /// answer is no. Nothing is evaluated. A green node is verified at this revision; a node never recorded is not green.
+    /// </summary>
+    public async ValueTask<bool> IsGreenAsync(NodeKey key, CancellationToken cancel = default)
+    {
+        if (!TrackIncrementalState || !_interner.TryGetId(key, out var id))
+        {
+            return false;
+        }
+
+        NodeRecord? node;
+        var revision = Revision;
+        lock (_stateGate)
+        {
+            _nodes.TryGetValue(id, out node);
+        }
+
+        if (node is null || node.IsInput || node.Error is not null || !(node.Evaluated || node.ValuePresent))
+        {
+            return false;
+        }
+
+        if (node.VerifiedAt == revision)
+        {
+            return true;
+        }
+
+        foreach (var depId in node.Dependencies)
+        {
+            NodeRecord? dependency;
+            lock (_stateGate)
+            {
+                _nodes.TryGetValue(depId, out dependency);
+            }
+
+            var depKey = _interner.GetKey(depId);
+            if (dependency is null ? _inputResolvers.ContainsKey(depKey.Kind) : dependency.IsInput)
+            {
+                dependency = await EvaluateInternalAsync(depKey, revision, ImmutableList<int>.Empty, cancel).ConfigureAwait(false);
+            }
+            else if (dependency is null || dependency.VerifiedAt != revision)
+            {
+                return false;
+            }
+
+            if (dependency.ChangedAt > node.VerifiedAt)
+            {
+                return false;
+            }
+        }
+
+        Interlocked.Increment(ref _greenHits);
+        lock (_stateGate)
+        {
+            node.VerifiedAt = revision;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Checks the input <paramref name="key"/> again through its resolver within the current revision, for a file that
+    /// was just written by an action of this build: when its content changed, its <c>changedAt</c> becomes the current
+    /// revision. Unlike <see cref="MarkInputUnknown"/>, the revision does not move, so what was verified in it stays so.
+    /// </summary>
+    public async ValueTask RefreshInputAsync(NodeKey key, CancellationToken cancel = default)
+    {
+        var id = _interner.Intern(key);
+        NodeRecord? input;
+        lock (_stateGate)
+        {
+            if (!_nodes.TryGetValue(id, out input) || !input.IsInput)
+            {
+                input = null;
+            }
+            else
+            {
+                input.Unknown = true;
+            }
+        }
+
+        if (input is null)
+        {
+            await EvaluateInternalAsync(key, Revision, ImmutableList<int>.Empty, cancel).ConfigureAwait(false);
+            return;
+        }
+
+        await VerifyInputAsync(key, input, Revision, cancel).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Records the node <paramref name="key"/> as computed outside the engine at the current revision, such as an action
+    /// that just ran: <paramref name="dependencies"/> in order, and the hash of its result. Input dependencies are checked
+    /// now, so their state is the one the result was made from. When the hash equals the one recorded before, the node's
+    /// <c>changedAt</c> stays, and the nodes above it see no change (early cutoff).
+    /// </summary>
+    public async ValueTask RecordAsync(NodeKey key, IReadOnlyList<NodeKey> dependencies, ContentHash hash, CancellationToken cancel = default)
+    {
+        ArgumentNullException.ThrowIfNull(dependencies);
+        var revision = Revision;
+        var depIds = new List<int>(dependencies.Count);
+        foreach (var dependency in dependencies)
+        {
+            if (_inputResolvers.ContainsKey(dependency.Kind))
+            {
+                await EvaluateInternalAsync(dependency, revision, ImmutableList<int>.Empty, cancel).ConfigureAwait(false);
+            }
+
+            depIds.Add(_interner.Intern(dependency));
+        }
+
+        var id = _interner.Intern(key);
+        NodeRecord? previous;
+        lock (_stateGate)
+        {
+            _nodes.TryGetValue(id, out previous);
+        }
+
+        StoreEvaluatedRecord(id, previous is { IsInput: false } ? previous : null, revision, hash, null, hash, depIds);
+    }
+
     /// <summary>Captures a point-in-time introspection snapshot for <c>tazel dump</c>.</summary>
     public GraphSnapshot Snapshot()
     {
@@ -210,7 +344,8 @@ public sealed class GraphEngine
                     node.Hash,
                     node.ValuePresent,
                     node.Error?.Message,
-                    deps));
+                    deps,
+                    node.Stamp));
             }
 
             return new GraphSnapshot(
@@ -257,6 +392,8 @@ public sealed class GraphEngine
                     ChangedAt = node.ChangedAt,
                     VerifiedAt = node.VerifiedAt,
                     Dependencies = depIds,
+                    Stamp = node.Stamp,
+                    Evaluated = !node.IsInput,
                 };
             }
         }
@@ -322,11 +459,53 @@ public sealed class GraphEngine
             return await VerifyInputAsync(key, previous, targetRevision, cancel).ConfigureAwait(false);
         }
 
-        if (TrackIncrementalState && previous is not null && (previous.ValuePresent || previous.Error is not null))
+        // An input never seen before, such as a file read for the first time: it exists from this revision on.
+        if (previous is null && !_evaluators.ContainsKey(key.Kind) && _inputResolvers.ContainsKey(key.Kind))
+        {
+            var fresh = new NodeRecord
+            {
+                Id = id,
+                IsInput = true,
+                Unknown = true,
+                Hash = default,
+                ChangedAt = targetRevision,
+                VerifiedAt = 0,
+                Dependencies = [],
+            };
+            lock (_stateGate)
+            {
+                if (!_nodes.TryGetValue(id, out var raced))
+                {
+                    _nodes[id] = fresh;
+                    raced = fresh;
+                }
+
+                fresh = raced;
+            }
+
+            var resolved = await VerifyInputAsync(key, fresh, targetRevision, cancel).ConfigureAwait(false);
+            lock (_stateGate)
+            {
+                resolved.ChangedAt = targetRevision;
+            }
+
+            return resolved;
+        }
+
+        // A node known only by its hash (restored from the store, or its value discarded) still takes part in the green
+        // walk, so pruning survives a restart and --discard-analysis-cache.
+        if (TrackIncrementalState && previous is not null && (previous.ValuePresent || previous.Error is not null || previous.Evaluated))
         {
             if (await AreDependenciesGreenAsync(previous, targetRevision, stack, cancel).ConfigureAwait(false))
             {
                 Interlocked.Increment(ref _greenHits);
+                if (!previous.ValuePresent && previous.Error is null)
+                {
+                    // Green, but the value is gone: recompute it. Its dependencies are unchanged, so its hash comes out
+                    // the same and the nodes above stay green.
+                    return await RunEvaluatorAsync(id, key, previous, targetRevision, stack, cancel).ConfigureAwait(false);
+                }
+
                 lock (_stateGate)
                 {
                     previous.VerifiedAt = targetRevision;
@@ -349,13 +528,14 @@ public sealed class GraphEngine
                 throw new InvalidOperationException($"no input resolver registered for unknown input '{key}'");
             }
 
-            var (newValue, newHash) = await resolver(key, cancel).ConfigureAwait(false);
+            var (newValue, newHash, newStamp) = await resolver(key, input.Stamp, input.Hash, cancel).ConfigureAwait(false);
             lock (_stateGate)
             {
                 var changed = newHash != input.Hash;
                 input.Value = newValue;
                 input.ValuePresent = true;
                 input.Hash = newHash;
+                input.Stamp = newStamp;
                 input.Unknown = false;
                 input.VerifiedAt = targetRevision;
                 if (changed)
@@ -442,6 +622,7 @@ public sealed class GraphEngine
                 ChangedAt = pruned ? previous!.ChangedAt : targetRevision,
                 VerifiedAt = targetRevision,
                 Dependencies = TrackIncrementalState ? recordedDeps.ToArray() : [],
+                Evaluated = true,
             };
             _nodes[id] = updated;
             return updated;
@@ -464,7 +645,12 @@ public sealed class GraphEngine
         public async ValueTask<object?> GetAsync(NodeKey key, CancellationToken cancel)
         {
             var record = await engine.EvaluateInternalAsync(key, targetRevision, stack, cancel).ConfigureAwait(false);
-            recordedDeps.Add(record.Id);
+            // An evaluator may await several dependencies at once; they are recorded in the order they complete.
+            lock (recordedDeps)
+            {
+                recordedDeps.Add(record.Id);
+            }
+
             if (record.Error is not null)
             {
                 throw record.Error;
@@ -486,5 +672,11 @@ public sealed class GraphEngine
         public long ChangedAt { get; set; }
         public long VerifiedAt { get; set; }
         public required int[] Dependencies { get; set; }
+
+        /// <summary>The stamp of an input when it was last checked, from its resolver.</summary>
+        public string? Stamp { get; set; }
+
+        /// <summary>Whether the node's hash is known from an evaluation, now or restored, even without its value.</summary>
+        public bool Evaluated { get; set; }
     }
 }
