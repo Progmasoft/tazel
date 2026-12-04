@@ -235,7 +235,9 @@ stamp says. An action whose dependencies are all unchanged is current without a 
 how many were. An action that runs again and writes the same bytes changes nothing above it, so a link after an
 identical object does not run. Where the graph does not know an action, the record in `.tazel/state.sqlite3` decides
 as before. `--no-cache` and a module without a local cache neither read nor write the graph, and `tazel clean`
-removes it. A graph of another Tazel, or one that does not open, is replaced by an empty one with a status line.
+removes it. A graph of another Tazel, or one that does not open, is replaced by an empty one with a status line. An
+action that no command asked for in 30 days leaves the graph when it is saved, with its key and the files only it
+depended on, so the actions of other configurations and of removed targets do not pile up.
 
 Before any action runs, the build checks its outputs. Two actions that write the same file, two outputs whose paths
 differ only in case (on every host, so a module builds alike everywhere), and an output inside another output are each

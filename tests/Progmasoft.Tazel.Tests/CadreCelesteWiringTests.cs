@@ -263,6 +263,56 @@ public sealed class CadreCelesteWiringTests
     }
 
     [Fact]
+    public async Task AnActionNoCommandAskedForInThirtyDaysLeavesTheGraph()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var module = new TemporaryModule();
+        module.Write("shared.txt", "s").Write("old.txt", "o").Write("new.txt", "n").Write("old.out", "1").Write("new.out", "2");
+        var state = Path.Combine(module.Root, ".tazel");
+        var oldAction = new BuildAction
+        {
+            Kind = Driver.ActionKind.Step, Target = "//:old", Description = "Copying old", Command = ["cp", "old.txt", "old.out"],
+            Directory = module.Root, Inputs = ["old.txt", "shared.txt"], Outputs = ["old.out"],
+        };
+        var newAction = new BuildAction
+        {
+            Kind = Driver.ActionKind.Step, Target = "//:new", Description = "Copying new", Command = ["cp", "new.txt", "new.out"],
+            Directory = module.Root, Inputs = ["new.txt", "shared.txt"], Outputs = ["new.out"],
+        };
+        var start = new DateTimeOffset(2026, 11, 1, 12, 0, 0, TimeSpan.Zero);
+
+        var first = ActionGraph.Open(state, new Digests(), now: start);
+        await first.RecordAsync(oldAction, token);
+        await first.RecordAsync(newAction, token);
+        first.Save(start);
+
+        // Ten days later only the new action is asked for: the old one stays, it is still recent.
+        var second = ActionGraph.Open(state, new Digests(), now: start.AddDays(10));
+        Assert.True(await second.IsCurrentAsync(newAction, token));
+        second.Save(start.AddDays(10));
+        Assert.Contains(Names(state), name => name == ActionGraph.NodeOf(oldAction).ToString());
+
+        // Thirty-one days after the first command, the old action, its key and the file only it read are gone.
+        var third = ActionGraph.Open(state, new Digests(), now: start.AddDays(31));
+        Assert.True(await third.IsCurrentAsync(newAction, token));
+        third.Save(start.AddDays(31));
+        var names = Names(state);
+        Assert.DoesNotContain(ActionGraph.NodeOf(oldAction).ToString(), names);
+        Assert.DoesNotContain(names, name => name.StartsWith("actionkey:", StringComparison.Ordinal) &&
+            name.EndsWith(ActionGraph.NodeOf(oldAction).Name, StringComparison.Ordinal));
+        Assert.DoesNotContain(names, name => name.EndsWith("old.txt", StringComparison.Ordinal));
+        Assert.Contains(ActionGraph.NodeOf(newAction).ToString(), names);
+        Assert.Contains(names, name => name.EndsWith("shared.txt", StringComparison.Ordinal));
+
+        // What stays is still green.
+        var fourth = ActionGraph.Open(state, new Digests(), now: start.AddDays(32));
+        Assert.True(await fourth.IsCurrentAsync(newAction, token));
+
+        static List<string> Names(string state) =>
+            CadreCelesteStore.Load(Path.Combine(state, ActionGraph.RelativePath)).Nodes.Select(node => node.Key.ToString()).ToList();
+    }
+
+    [Fact]
     public void AGraphThatDoesNotOpenIsReplacedAndSaidSo()
     {
         using var module = new TemporaryModule();

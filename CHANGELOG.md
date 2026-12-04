@@ -5,6 +5,10 @@
 
 ## Unreleased
 
+- The Cadre Celeste graph forgets an action that no command asked for in 30 days, with its key and the files only it
+  depended on, when it is saved. It keeps the revision and time at which each recent command started for that, in the
+  store's meta table, which now carries entries of its owner beside the engine's counters.
+
 - Cadre Celeste decides first whether an action is current. The actions of a module are kept as a graph in
   `.tazel/graph/graph.sqlite3`: each depends on its command line, directory and environment, the actions it reads, and
   the files it read (with the headers from its depfile) and wrote. Files are checked by size and modification time and

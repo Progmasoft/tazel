@@ -34,9 +34,19 @@ internal sealed class ActionGraph
     // the next time and its content is read (git's "racy" files).
     private static readonly TimeSpan RacyWindow = TimeSpan.FromSeconds(2);
 
+    /// <summary>
+    /// How long the graph keeps an action that no command asked for: other configurations and removed targets go after
+    /// this, so the graph does not grow without end.
+    /// </summary>
+    public static readonly TimeSpan UnusedFor = TimeSpan.FromDays(30);
+
+    // The meta entry with the revision and the time at which each recent command started: "revision:unix seconds;...".
+    private const string CommandsEntry = "commands";
+
     private readonly GraphEngine _engine = new();
     private readonly Digests _digests;
     private readonly string _path;
+    private readonly List<(long Revision, long Seconds)> _commands = [];
 
     private ActionGraph(string path, Digests digests)
     {
@@ -51,7 +61,7 @@ internal sealed class ActionGraph
     /// Opens the graph of the state directory <paramref name="state"/>. A graph of another schema, or one that does not
     /// open, is a cache: it is replaced by an empty one, and <paramref name="said"/> says so.
     /// </summary>
-    public static ActionGraph Open(string state, Digests digests, Action<string>? said = null)
+    public static ActionGraph Open(string state, Digests digests, Action<string>? said = null, DateTimeOffset? now = null)
     {
         ArgumentNullException.ThrowIfNull(state);
         ArgumentNullException.ThrowIfNull(digests);
@@ -60,7 +70,9 @@ internal sealed class ActionGraph
         {
             try
             {
-                graph._engine.RestoreMetadata(CadreCelesteStore.Load(graph._path));
+                var snapshot = CadreCelesteStore.Load(graph._path);
+                graph._engine.RestoreMetadata(snapshot);
+                graph._commands.AddRange(ParseCommands(snapshot.Extra.GetValueOrDefault(CommandsEntry)));
             }
             catch (Exception problem) when (problem is InvalidDataException or SqliteException or IOException or FormatException)
             {
@@ -71,6 +83,7 @@ internal sealed class ActionGraph
 
         // Nothing watches the files between commands, so every file is unknown until it is checked by its stamp.
         graph._engine.MarkAllInputsUnknown();
+        graph._commands.Add((graph._engine.Revision, (now ?? DateTimeOffset.UtcNow).ToUnixTimeSeconds()));
         return graph;
     }
 
@@ -130,8 +143,51 @@ internal sealed class ActionGraph
         await _engine.RecordAsync(NodeOf(action), dependencies, ContentHash.FromString(outputs.ToString()), cancel).ConfigureAwait(false);
     }
 
-    /// <summary>Writes the graph back, in one transaction.</summary>
-    public void Save() => CadreCelesteStore.Save(_path, _engine.Snapshot());
+    /// <summary>
+    /// Writes the graph back, in one transaction, without the actions no command asked for in <see cref="UnusedFor"/>
+    /// and the files and keys only they depended on.
+    /// </summary>
+    public void Save(DateTimeOffset? now = null) => CadreCelesteStore.Save(_path, Pruned((now ?? DateTimeOffset.UtcNow).ToUnixTimeSeconds()));
+
+    private GraphSnapshot Pruned(long now)
+    {
+        var snapshot = _engine.Snapshot();
+        var recent = _commands.Where(command => now - command.Seconds < (long)UnusedFor.TotalSeconds).ToList();
+        // An action last verified before the first recent command was not asked for by any of them.
+        var cutoff = recent.Count == 0 ? long.MaxValue : recent.Min(command => command.Revision);
+        var kept = snapshot.Nodes
+            .Where(node => node.Key.Kind == ActionKind && node.VerifiedAt >= cutoff)
+            .ToList();
+        var keptIds = kept.Select(node => node.Key.Name).ToHashSet(StringComparer.Ordinal);
+        var referenced = kept.SelectMany(node => node.Dependencies).ToHashSet();
+        var others = snapshot.Nodes.Where(node => node.Key.Kind switch
+        {
+            ActionKind => false,
+            KeyKind => keptIds.Contains(node.Key.Name),
+            _ => referenced.Contains(node.Key),
+        });
+        return snapshot with
+        {
+            Nodes = [.. kept, .. others],
+            Extra = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                [CommandsEntry] = string.Join(';', recent.Select(command => $"{command.Revision}:{command.Seconds}")),
+            },
+        };
+    }
+
+    private static IEnumerable<(long Revision, long Seconds)> ParseCommands(string? text)
+    {
+        foreach (var entry in (text ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var parts = entry.Split(':');
+            if (parts.Length == 2 && long.TryParse(parts[0], System.Globalization.CultureInfo.InvariantCulture, out var revision) &&
+                long.TryParse(parts[1], System.Globalization.CultureInfo.InvariantCulture, out var seconds))
+            {
+                yield return (revision, seconds);
+            }
+        }
+    }
 
     private static NodeKey KeyOf(BuildAction action) => new(KeyKind, ActionStore.IdOf(action));
 

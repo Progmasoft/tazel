@@ -28,6 +28,12 @@ public sealed record GraphSnapshot(
     long PrunedEvaluations,
     IReadOnlyList<GraphNodeSnapshot> Nodes)
 {
+    /// <summary>
+    /// What the owner of the graph keeps with it, such as when each command started; saved and loaded as text, and not
+    /// read by the engine.
+    /// </summary>
+    public IReadOnlyDictionary<string, string> Extra { get; init; } = new Dictionary<string, string>(StringComparer.Ordinal);
+
     /// <summary>Formats the snapshot according to a <c>tazel dump --cadre-celeste=&lt;view&gt;</c> mode.</summary>
     public string Format(string view) => view.ToLowerInvariant() switch
     {
