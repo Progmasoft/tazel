@@ -5,6 +5,11 @@
 
 ## Unreleased
 
+- File stamps of the Cadre Celeste graph take the change time and the file's identity on Linux (`statx`: device and
+  inode) and Windows (volume and file index), beside size and modification time, so a change that keeps those two
+  (`cp -p`, `touch -r`, a file replaced by another) is noticed without reading every file. macOS and the BSDs keep
+  size and modification time. Old stamps differ in form, so the first build after upgrading reads each file once.
+
 - The Cadre Celeste graph forgets an action that no command asked for in 30 days, with its key and the files only it
   depended on, when it is saved. It keeps the revision and time at which each recent command started for that, in the
   store's meta table, which now carries entries of its owner beside the engine's counters.

@@ -220,11 +220,9 @@ public sealed class CadreCelesteWiringTests
         var token = TestContext.Current.CancellationToken;
         using var module = new TemporaryModule();
         module.Write("in.txt", "input").Write("out.txt", "output");
-        // Old enough that their stamps are trusted.
-        foreach (var name in new[] { "in.txt", "out.txt" })
-        {
-            File.SetLastWriteTimeUtc(Path.Combine(module.Root, name), DateTime.UtcNow.AddMinutes(-5));
-        }
+        // Out of the racy window, so their stamps are trusted: a stamp taken within two seconds of a modification or a
+        // change is not, and setting the modification time back is itself a change.
+        await Task.Delay(TimeSpan.FromSeconds(2.2), token);
 
         var state = Path.Combine(module.Root, ".tazel");
         var action = new BuildAction
