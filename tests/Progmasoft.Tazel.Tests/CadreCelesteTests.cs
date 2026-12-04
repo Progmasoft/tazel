@@ -173,11 +173,11 @@ public sealed class CadreCelesteTests
         var resolverCalls = 0;
         var computeCalls = 0;
 
-        engine.RegisterInputResolver("file", (key, _) =>
+        engine.RegisterInputResolver("file", (key, _, _, _) =>
         {
             resolverCalls++;
             var val = disk[key.Name];
-            return ValueTask.FromResult<(object?, ContentHash)>((val, ContentHash.FromString(val)));
+            return ValueTask.FromResult<(object?, ContentHash, string?)>((val, ContentHash.FromString(val), null));
         });
         engine.Register("len", async (key, ctx, ct) =>
         {

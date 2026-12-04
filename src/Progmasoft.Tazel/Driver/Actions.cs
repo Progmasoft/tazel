@@ -140,6 +140,9 @@ internal sealed class Digests
     /// <summary>Forgets <paramref name="file"/>, before or after a build writes it.</summary>
     public void Forget(string file) => _known.TryRemove(file, out _);
 
+    /// <summary>How many files this build has read, for the tests.</summary>
+    internal int Count => _known.Count;
+
     private static string? Read(string file)
     {
         if (!File.Exists(file))
