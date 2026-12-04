@@ -276,7 +276,11 @@ jobs:
         timeout-minutes: 20
         shell: bash
         run: |
-          mapfile -t listed < <(grep -o -- '--filter-class Progmasoft[A-Za-z0-9_.]*' .github/workflows/macos.yml |
+          # macOS has bash 3.2, which has no mapfile.
+          listed=()
+          while IFS= read -r class; do
+            listed+=("$class")
+          done < <(grep -o -- '--filter-class Progmasoft[A-Za-z0-9_.]*' .github/workflows/macos.yml |
             awk '{print $2}' | grep -vx 'Progmasoft' | sort -u)
           echo "${#listed[@]} classes have steps of their own"
           dotnet test --project tests/Progmasoft.Tazel.Tests -c Release --no-build --output Detailed \
