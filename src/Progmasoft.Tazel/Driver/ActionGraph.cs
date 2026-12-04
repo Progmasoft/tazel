@@ -10,6 +10,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Data.Sqlite;
 using Progmasoft.Tazel.CadreCeleste;
+using Progmasoft.Tazel.Project;
 
 namespace Progmasoft.Tazel.Driver;
 
@@ -17,7 +18,7 @@ namespace Progmasoft.Tazel.Driver;
 /// The actions of a build as a Cadre Celeste graph (CadreCeleste.md, "Wiring into builds"), kept in
 /// <c>.tazel/graph/graph.sqlite3</c> between commands. Each action is a node <c>action:&lt;ActionId&gt;</c> that depends,
 /// in this order, on its key (command, directory and environment, an input), the actions it reads, and the files it read
-/// and wrote (inputs). A file is checked by its size and modification time first, and read only when they moved, so a
+/// and wrote (inputs). A file is checked by its stamp first (FileStamps: size, modification and change time, and identity where the system gives them), and read only when they moved, so a
 /// build in which nothing changed reads no file. The executor asks <see cref="IsCurrentAsync"/> before the action cache;
 /// a green action is skipped without hashing anything. The action cache stays the authority when the graph does not know.
 /// </summary>
@@ -197,21 +198,18 @@ internal sealed class ActionGraph
     // The file's state by its stamp: the old hash when the stamp did not move, else its digest.
     private (object? Value, ContentHash Hash, string? Stamp) Resolve(string path, string? previousStamp, ContentHash previousHash)
     {
-        var info = new FileInfo(path);
-        if (!info.Exists)
+        if (FileStamps.Of(path) is not var (stamp, touched))
         {
             return (null, ContentHash.FromString("missing"), "missing");
         }
 
-        var modified = info.LastWriteTimeUtc;
-        var stamp = $"{info.Length}:{modified.Ticks}";
         if (previousStamp == stamp)
         {
             return (null, previousHash, stamp);
         }
 
         var digest = _digests.Of(path);
-        var racy = DateTime.UtcNow - modified < RacyWindow;
+        var racy = DateTime.UtcNow - touched < RacyWindow;
         return (digest, ContentHash.FromString(digest ?? "unreadable"), racy ? null : stamp);
     }
 }
