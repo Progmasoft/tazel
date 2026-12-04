@@ -372,7 +372,7 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
 
         foreach (var directory in existing)
         {
-            Directory.Delete(directory, recursive: true);
+            FileTree.DeleteDirectory(directory);
         }
 
         // The action records describe the outputs just removed; none may stay as a valid result (Next.md §15).

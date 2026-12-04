@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Enumeration;
+using System.Linq;
 
 namespace Progmasoft.Tazel.Project;
 
@@ -23,11 +24,11 @@ internal static class FileTree
     {
         ArgumentNullException.ThrowIfNull(directory);
         ArgumentNullException.ThrowIfNull(pattern);
-        return new FileSystemEnumerable<string>(directory, (ref entry) => entry.ToFullPath(), Options)
+        return new FileSystemEnumerable<string>(directory, (ref FileSystemEntry entry) => entry.ToFullPath(), Options)
         {
-            ShouldIncludePredicate = (ref entry) => !entry.IsDirectory && !IsLink(ref entry)
+            ShouldIncludePredicate = (ref FileSystemEntry entry) => !entry.IsDirectory && !IsLink(ref entry)
                 && FileSystemName.MatchesSimpleExpression(pattern, entry.FileName, ignoreCase: false),
-            ShouldRecursePredicate = (ref entry) => !IsLink(ref entry),
+            ShouldRecursePredicate = (ref FileSystemEntry entry) => !IsLink(ref entry),
         };
     }
 
@@ -37,9 +38,9 @@ internal static class FileTree
     public static IEnumerable<FileSystemInfo> Entries(string directory)
     {
         ArgumentNullException.ThrowIfNull(directory);
-        return new FileSystemEnumerable<FileSystemInfo>(directory, (ref entry) => entry.ToFileSystemInfo(), Options)
+        return new FileSystemEnumerable<FileSystemInfo>(directory, (ref FileSystemEntry entry) => entry.ToFileSystemInfo(), Options)
         {
-            ShouldRecursePredicate = (ref entry) => !IsLink(ref entry),
+            ShouldRecursePredicate = (ref FileSystemEntry entry) => !IsLink(ref entry),
         };
     }
 
@@ -49,6 +50,31 @@ internal static class FileTree
         AttributesToSkip = 0,
         IgnoreInaccessible = false,
     };
+
+    /// <summary>
+    /// Deletes <paramref name="directory"/> and everything below it. The links below are removed first, one by one and
+    /// without following them: .NET's recursive delete fails on some Windows junctions ("The parameter is incorrect"),
+    /// and what a link points to is never touched.
+    /// </summary>
+    public static void DeleteDirectory(string directory)
+    {
+        ArgumentNullException.ThrowIfNull(directory);
+        var links = Entries(directory).Where(entry => entry.LinkTarget is not null).ToList();
+        foreach (var link in links)
+        {
+            if (link is DirectoryInfo)
+            {
+                // Not recursive: this removes the link itself.
+                Directory.Delete(link.FullName);
+            }
+            else
+            {
+                File.Delete(link.FullName);
+            }
+        }
+
+        Directory.Delete(directory, recursive: true);
+    }
 
     private static bool IsLink(ref FileSystemEntry entry) => (entry.Attributes & FileAttributes.ReparsePoint) != 0;
 }

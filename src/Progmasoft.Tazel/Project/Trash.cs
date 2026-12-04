@@ -159,7 +159,7 @@ public static class Trash
         {
             foreach (var entry in chosen)
             {
-                Directory.Delete(entry.Location, recursive: true);
+                FileTree.DeleteDirectory(entry.Location);
                 File.Delete(InfoPath(entry.Location));
             }
         }
@@ -219,7 +219,7 @@ public static class Trash
 
             foreach (var entry in removed)
             {
-                Directory.Delete(entry.Location, recursive: true);
+                FileTree.DeleteDirectory(entry.Location);
                 File.Delete(InfoPath(entry.Location));
             }
 
@@ -288,20 +288,20 @@ public static class Trash
         var partial = destination + ".partial";
         if (Directory.Exists(partial))
         {
-            Directory.Delete(partial, recursive: true);
+            FileTree.DeleteDirectory(partial);
         }
 
         CopyTree(source, partial);
         var copied = FingerprintOf(partial);
         if (copied != fingerprint)
         {
-            Directory.Delete(partial, recursive: true);
+            FileTree.DeleteDirectory(partial);
             throw new TrashException(
                 $"the copy of {source} differs from it ({copied[..12]} against {fingerprint[..12]}); nothing was moved");
         }
 
         Directory.Move(partial, destination);
-        Directory.Delete(source, recursive: true);
+        FileTree.DeleteDirectory(source);
     }
 
     private static void CopyTree(string source, string destination)

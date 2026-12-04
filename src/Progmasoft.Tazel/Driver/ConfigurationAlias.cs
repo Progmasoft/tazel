@@ -15,7 +15,7 @@ namespace Progmasoft.Tazel.Driver;
 /// renamed over it, so a reader sees the old link or the new one and never none. A directory junction on Windows, which
 /// needs no privilege but cannot be renamed over another, so there the old one is removed first.
 /// </summary>
-internal static partial class ConfigurationAlias
+internal static class ConfigurationAlias
 {
     /// <summary>
     /// Points the alias of <paramref name="layout"/> to its configuration directory. Returns null when it does, else
@@ -129,16 +129,16 @@ internal static partial class ConfigurationAlias
     private const uint FileFlagBackupSemantics = 0x02000000;
     private const uint FileFlagOpenReparsePoint = 0x00200000;
 
-    [LibraryImport("libc", EntryPoint = "rename", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
-    private static partial int Rename(string from, string to);
+    [DllImport("libc", EntryPoint = "rename", SetLastError = true)]
+    private static extern int Rename([MarshalAs(UnmanagedType.LPUTF8Str)] string from, [MarshalAs(UnmanagedType.LPUTF8Str)] string to);
 
-    [LibraryImport("kernel32.dll", EntryPoint = "CreateFileW", StringMarshalling = StringMarshalling.Utf16, SetLastError = true)]
-    private static partial SafeFileHandle CreateFile(
+    [DllImport("kernel32.dll", EntryPoint = "CreateFileW", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern SafeFileHandle CreateFile(
         string name, uint access, uint share, IntPtr security, uint disposition, uint flags, IntPtr template);
 
-    [LibraryImport("kernel32.dll", EntryPoint = "DeviceIoControl", SetLastError = true)]
+    [DllImport("kernel32.dll", EntryPoint = "DeviceIoControl", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool DeviceIoControl(
+    private static extern bool DeviceIoControl(
         SafeFileHandle device, uint code, byte[] input, int inputSize, IntPtr output, int outputSize, out int returned,
         IntPtr overlapped);
 }

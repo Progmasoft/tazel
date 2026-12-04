@@ -200,6 +200,31 @@ public sealed class ConfigurationLayoutTests
     }
 
     [Fact]
+    public void DeletingATreeRemovesItsAliasButNotWhatTheAliasPointsTo()
+    {
+        using var module = new TemporaryModule();
+        var layout = new OutputLayout(module.Root, Base);
+        module.Write($"{layout.OutRoot}/app", "built").Write("elsewhere/kept.txt", "kept");
+        Assert.Null(ConfigurationAlias.Point(layout));
+        // A second link into a directory outside the tree being deleted.
+        var outside = Path.Combine(module.Root, "elsewhere");
+        var stray = layout.Full($"{layout.ConfigurationsRoot}/stray");
+        try
+        {
+            Directory.CreateSymbolicLink(stray, outside);
+        }
+        catch (Exception problem) when (problem is IOException or UnauthorizedAccessException)
+        {
+            // Windows without the privilege for symbolic links: the junction alone is still checked.
+        }
+
+        FileTree.DeleteDirectory(layout.Full(".tazel/out"));
+
+        Assert.False(Directory.Exists(layout.Full(".tazel/out")));
+        Assert.Equal("kept", File.ReadAllText(Path.Combine(outside, "kept.txt")));
+    }
+
+    [Fact]
     public void AWalkNeitherListsNorFollowsLinks()
     {
         using var module = new TemporaryModule();
