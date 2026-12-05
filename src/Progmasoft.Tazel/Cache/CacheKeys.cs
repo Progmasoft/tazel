@@ -111,19 +111,12 @@ internal sealed class CacheKey
             throw new InvalidOperationException("a public key does not sign");
         }
 
-        switch (Algorithm)
+        return Algorithm switch
         {
-            case SigningAlgorithm.Ed25519:
-                return SignEd25519(Bytes, message);
-            case SigningAlgorithm.MlDsa65:
-                return SignMlDsa65(Bytes, message);
-            default:
-            {
-                var labelled = Labelled(message);
-                return [.. SignEd25519(Bytes.AsSpan(0, SeedLength).ToArray(), labelled),
-                    .. SignMlDsa65(Bytes.AsSpan(SeedLength).ToArray(), labelled)];
-            }
-        }
+            SigningAlgorithm.Ed25519 => SignEd25519(Bytes, message),
+            SigningAlgorithm.MlDsa65 => SignMlDsa65(Bytes, message),
+            _ => SignHybrid(message),
+        };
     }
 
     /// <summary>Whether <paramref name="signature"/> is this public key's signature of <paramref name="message"/>.</summary>
@@ -131,28 +124,35 @@ internal sealed class CacheKey
     {
         ArgumentNullException.ThrowIfNull(message);
         ArgumentNullException.ThrowIfNull(signature);
-        switch (Algorithm)
+        return Algorithm switch
         {
-            case SigningAlgorithm.Ed25519:
-                return VerifyEd25519(Bytes, message, signature);
-            case SigningAlgorithm.MlDsa65:
-                return VerifyMlDsa65(Bytes, message, signature);
-            default:
-            {
-                if (signature.Length <= Ed25519SignatureLength)
-                {
-                    return false;
-                }
+            SigningAlgorithm.Ed25519 => VerifyEd25519(Bytes, message, signature),
+            SigningAlgorithm.MlDsa65 => VerifyMlDsa65(Bytes, message, signature),
+            _ => VerifyHybrid(message, signature),
+        };
+    }
 
-                var labelled = Labelled(message);
-                // Both halves are checked, the second even when the first fails, so the time says nothing of which.
-                var classical = VerifyEd25519(Bytes.AsSpan(0, Ed25519KeyLength).ToArray(), labelled,
-                    signature.AsSpan(0, Ed25519SignatureLength).ToArray());
-                var postQuantum = VerifyMlDsa65(Bytes.AsSpan(Ed25519KeyLength).ToArray(), labelled,
-                    signature.AsSpan(Ed25519SignatureLength).ToArray());
-                return classical & postQuantum;
-            }
+    private byte[] SignHybrid(byte[] message)
+    {
+        var labelled = Labelled(message);
+        return [.. SignEd25519(Bytes.AsSpan(0, SeedLength).ToArray(), labelled),
+            .. SignMlDsa65(Bytes.AsSpan(SeedLength).ToArray(), labelled)];
+    }
+
+    private bool VerifyHybrid(byte[] message, byte[] signature)
+    {
+        if (signature.Length <= Ed25519SignatureLength)
+        {
+            return false;
         }
+
+        var labelled = Labelled(message);
+        // Both halves are checked, the second even when the first fails, so the time says nothing of which.
+        var classical = VerifyEd25519(Bytes.AsSpan(0, Ed25519KeyLength).ToArray(), labelled,
+            signature.AsSpan(0, Ed25519SignatureLength).ToArray());
+        var postQuantum = VerifyMlDsa65(Bytes.AsSpan(Ed25519KeyLength).ToArray(), labelled,
+            signature.AsSpan(Ed25519SignatureLength).ToArray());
+        return classical & postQuantum;
     }
 
     private static (byte[] Public, byte[] Signing) GenerateEd25519()
