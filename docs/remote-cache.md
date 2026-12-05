@@ -52,9 +52,9 @@ Without keys, whoever may write to the cache decides what readers take. With key
 of the signing key wrote:
 
 ```text
-tazel cache keygen                      # ed25519
-tazel cache keygen --algorithm=rsa-4096
-tazel cache keygen --algorithm=ml-dsa   # ML-DSA-65, FIPS 204
+tazel cache keygen                      # ed25519+ml-dsa-65: both must verify
+tazel cache keygen --algorithm=ml-dsa   # ML-DSA-65 alone, FIPS 204
+tazel cache keygen --algorithm=ed25519  # Ed25519 alone
 ```
 
 ```cs
@@ -64,17 +64,24 @@ cache = Cache.Define(new() {
     Remote = Remote.From("https://cache.example.com", new() {
         Write = Environment.GetEnvironmentVariable("CI") == "true",
         Token = Environment.GetEnvironmentVariable("TAZEL_CACHE_TOKEN"),
-        PublicKey = "ed25519:…",                                          // every reader
+        PublicKey = "ed25519+ml-dsa-65:…",                                // every reader
         SigningKey = Environment.GetEnvironmentVariable("TAZEL_CACHE_SIGNING_KEY")   // the writers only
     })
 });
 ```
 
-- A key says its algorithm: `ed25519:`, `rsa-4096:` or `ml-dsa-65:`, then the key in base64. Nothing else chooses
-  it. A key Tazel cannot read stops the build with `error[E0505]`.
+- A key says its algorithm: `ed25519:`, `ml-dsa-65:` or `ed25519+ml-dsa-65:`, then the key in base64. Nothing else
+  chooses it. A key Tazel cannot read stops the build with `error[E0505]`.
+- `ed25519+ml-dsa-65`, the default of `tazel cache keygen`, signs with both algorithms. A result is taken only when
+  both signatures verify, so it stays safe while either algorithm holds:
+  - Ed25519 if ML-DSA-65 were broken;
+  - ML-DSA-65 against an attack on elliptic curves or a quantum computer.
+
+  Both halves sign the message after a fixed label, so neither half is a signature of the message on its own.
+- `rsa-4096:` keys (Tazel 0.2.0 to 0.5.0) are no longer taken; make a new pair.
 - With a `SigningKey`, each result written gets one more file, its signature record: the algorithm and the signature
-  of the action's key and of the result's other files. Ed25519 and ML-DSA-65 come from BouncyCastle, RSA-4096 is
-  RSA-PSS with SHA-256 from .NET.
+  of the action's key and of the result's other files. Ed25519 and ML-DSA-65 come from BouncyCastle, the same on
+  every host.
 - With a `PublicKey`, a result is taken only when its record names the algorithm of that key and the key verifies
   its signature. An unsigned result, one signed by another key, and one signed with another algorithm are not taken;
   that is said once as a warning, and the actions run here.
