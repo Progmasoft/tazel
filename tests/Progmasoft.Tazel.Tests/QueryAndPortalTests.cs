@@ -119,10 +119,18 @@ public sealed class HelpTests
 
 public sealed class PortalCommandLineTests
 {
+    [Fact]
+    public void FetchTakesTargetPatterns()
+    {
+        Assert.Empty(Assert.IsType<FetchCommand>(CommandLine.Parse(["fetch"])).Patterns);
+        var fetch = Assert.IsType<FetchCommand>(CommandLine.Parse(["fetch", "//...", "@json//:lib", "--locked"]));
+        Assert.Equal(["//...", "@json//:lib"], fetch.Patterns);
+        Assert.True(fetch.Locked);
+    }
+
     [Theory]
     [InlineData(new[] { "portal-modules", "search", "json" }, "is not a command of tazel")]
     [InlineData(new[] { "portal-modules", "info", "json" }, "is not a command of tazel")]
-    [InlineData(new[] { "fetch", "x" }, "tazel fetch takes no 'x'")]
     [InlineData(new[] { "build", "--exact" }, "--exact is not an option")]
     public void RefusesWhatIsWrong(string[] arguments, string message)
     {
@@ -292,6 +300,47 @@ public sealed class PortalTests
         (status, output) = await module.TazelAsync(".", "fetch");
         Assert.True(status == 0, output);
         Assert.Contains("fetched 2 modules (2 of Tazel Portal Modules)", output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task FetchWithPatternsFetchesOnlyWhatTheirTargetsNeed()
+    {
+        using var served = new TemporaryModule();
+        using var portal = new FakePortal(served.Root);
+        portal.Push("com.example", "base", "1.0.0", Library);
+        portal.Push("com.example", "json", "2.0.0", Library);
+        using var module = new TemporaryModule();
+        module.Write("MODULE.csx", TemporaryModule.ModuleFile + """
+
+                dependencies = Dependencies.Define(
+                    Module.From(new() { Group = "com.example", Name = "json", Version = "2.0.0" }),
+                    Module.From(new() { Group = "com.example", Name = "base", Version = "1.0.0" }));
+                """)
+            .Write("BUILD.csx", "using Progmasoft.Tazel.Dsl.Build.Prelude;\nCC.StaticLibrary(\"app\", new() { Depends = [\":parser\"] });\n" +
+                "CC.StaticLibrary(\"parser\", new() { Depends = [\"@json//:lib\"] });\n")
+            .Write("tools/BUILD.csx", "using Progmasoft.Tazel.Dsl.Build.Prelude;\nCC.StaticLibrary(\"tool\", new() { Depends = [\"@base//:lib\"] });\n");
+        using var address = new EnvironmentVariable("TAZEL_PORTAL_MODULES_URL", portal.Address);
+
+        // //:app needs json through //:parser, and not base.
+        var (status, output) = await module.TazelAsync(".", "fetch", "//:app");
+        Assert.True(status == 0, output);
+        Assert.Contains("fetched 1 module (1 of Tazel Portal Modules) and 0 plugins for 1 target; " +
+            "1 module of Tazel Portal Modules not needed by them (com.example:base)", output, StringComparison.Ordinal);
+
+        // A pattern of a module of Tazel Portal Modules fetches it.
+        (status, output) = await module.TazelAsync(".", "fetch", "@base//...");
+        Assert.True(status == 0, output);
+        Assert.Contains("fetched 1 module (1 of Tazel Portal Modules) and 0 plugins for 1 target; " +
+            "1 module of Tazel Portal Modules not needed by them (com.example:json)", output, StringComparison.Ordinal);
+
+        (status, output) = await module.TazelAsync(".", "fetch", "//...");
+        Assert.True(status == 0, output);
+        Assert.Contains("fetched 2 modules (2 of Tazel Portal Modules) and 0 plugins for 3 targets", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("not needed", output, StringComparison.Ordinal);
+
+        (status, output) = await module.TazelAsync(".", "fetch", "//nowhere/...");
+        Assert.NotEqual(0, status);
+        Assert.Contains("names no package", output, StringComparison.Ordinal);
     }
 
     [Fact]

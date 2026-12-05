@@ -5,6 +5,11 @@
 
 ## Unreleased
 
+- `tazel fetch` takes target patterns, as `bazel fetch` does: `tazel fetch //...` or `tazel fetch //app:server` fetches
+  only the modules of Tazel Portal Modules that those targets, the targets they depend on and the registered
+  toolchains are in, and names the ones it left. Without patterns it fetches everything the module depends on, as
+  before. Local modules are on disk already and load whole.
+
 - Remote cache signing moves toward post-quantum algorithms. `tazel cache keygen` now makes an `ed25519+ml-dsa-65` pair
   by default, where it made `ed25519` before. A result signed this way is taken only when both its Ed25519 and its
   ML-DSA-65 (FIPS 204) signatures verify. Each half signs the message after a fixed label, so a hybrid signature cannot
