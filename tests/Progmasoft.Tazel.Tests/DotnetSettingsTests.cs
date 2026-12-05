@@ -157,6 +157,7 @@ public sealed class DotnetSettingsTests
     [Fact]
     public async Task GetReadsThisProcessAndASettingDoesNotOutliveItsCommand()
     {
+        Assert.SkipWhen(OperatingSystem.IsMacOS(), "the GC of macOS takes a heap limit only when a process starts");
         using var module = new TemporaryModule();
         var (status, output) = await TazelProcess(module.Root, "dotnet", "get", "GCHeapHardLimit", "--dotnet-settings", "GCHeapHardLimit=512M");
         Assert.True(status == 0, output);
