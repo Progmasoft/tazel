@@ -112,7 +112,7 @@ internal static class FishPowerShellCompletions
         AppendFishValueOption(sb, "__fish_seen_subcommand_from license", "output", "text md markdown rst", "License format", shortOpt: "o");
         sb.AppendLine("complete -c tazel -n '__tazel_needs_subcmd shell-completion' -a 'bash zsh fish powershell'");
         sb.AppendLine("complete -c tazel -n '__tazel_needs_subcmd cache' -a 'keygen validate repair'");
-        AppendFishValueOption(sb, "__fish_seen_subcommand_from cache", "algorithm", "ed25519+ml-dsa-65 ml-dsa ml-dsa-65 ed25519", "Signing algorithm");
+        AppendFishValueOption(sb, "__fish_seen_subcommand_from cache", "algorithm", "ed25519+ml-dsa-65 ml-dsa ml-dsa-65 ed25519 ml-kem-768", "Signing algorithm");
         sb.AppendLine("complete -c tazel -n '__fish_seen_subcommand_from cache' -l remote -d 'Include remote cache'");
         sb.AppendLine("complete -c tazel -n '__tazel_needs_subcmd dotnet' -a 'get what-is daemon'");
         sb.AppendLine("complete -c tazel -n '__fish_seen_subcommand_from dotnet; and __fish_seen_subcommand_from daemon; and not __fish_seen_subcommand_from start restart terminate kill' -a 'start restart terminate kill'");
@@ -211,7 +211,7 @@ internal static class FishPowerShellCompletions
                 } elseif ($prev -eq '--mode') {
                     $candidates = @('debug', 'release')
                 } elseif ($prev -eq '--algorithm') {
-                    $candidates = @('ed25519+ml-dsa-65', 'ml-dsa', 'ml-dsa-65', 'ed25519')
+                    $candidates = @('ed25519+ml-dsa-65', 'ml-dsa', 'ml-dsa-65', 'ed25519', 'ml-kem-768')
                 } elseif (($prev -eq '--output' -or $prev -eq '-o') -and $cmd -eq 'license') {
                     $candidates = @('text', 'md', 'markdown', 'rst')
                 } elseif ($prev -eq '--output' -and ($cmd -eq 'query' -or $cmd -eq 'cquery' -or $cmd -eq 'aquery')) {

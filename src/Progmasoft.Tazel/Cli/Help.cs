@@ -220,7 +220,7 @@ internal static class Help
             Prints what Tazel can do, or what one command does; --short is brief, default is medium, --long says more.
             """),
         ["cache"] = new("tazel cache keygen|validate|repair: keys of a remote cache, and checks of the caches.", """
-            tazel cache keygen [--algorithm ed25519+ml-dsa-65|ml-dsa|ml-dsa-65|ed25519]
+            tazel cache keygen [--algorithm ed25519+ml-dsa-65|ml-dsa|ml-dsa-65|ed25519|ml-kem-768]
             tazel cache validate [--remote]
             tazel cache repair [--remote]
 
@@ -240,6 +240,9 @@ internal static class Help
 
               --algorithm <name>  the algorithm; default: ed25519+ml-dsa-65, which needs both Ed25519 and ML-DSA-65
                                   (FIPS 204) to verify. ml-dsa is ML-DSA-65 alone; ed25519 is Ed25519 alone.
+                                  ml-kem-768 prints an EncryptionKey and a DecryptionKey instead: writers seal
+                                  results with ML-KEM-768 (FIPS 203) and AES-256-GCM, and only the holders of the
+                                  DecryptionKey read them.
             """),
         ["ignore"] = new("tazel ignore create-from|validate|add|delete: the .tazelignore of this directory.", """
             tazel ignore create-from <path>

@@ -504,12 +504,17 @@ internal static class CommandMakers
 
         if (scanned.Positional is not ["keygen"])
         {
-            throw new CommandLineException("tazel cache takes keygen [--algorithm ed25519+ml-dsa-65|ml-dsa|ml-dsa-65|ed25519], validate [--remote] or repair [--remote]");
+            throw new CommandLineException("tazel cache takes keygen [--algorithm ed25519+ml-dsa-65|ml-dsa|ml-dsa-65|ed25519|ml-kem-768], validate [--remote] or repair [--remote]");
         }
 
         if (scanned.Has("remote"))
         {
             throw new CommandLineException("--remote is an option of tazel cache validate and repair");
+        }
+
+        if (scanned.Last("algorithm") == "ml-kem-768")
+        {
+            return new CacheKeygenCommand(output, Cache.SigningAlgorithm.Ed25519MlDsa65, Encryption: true);
         }
 
         var algorithm = scanned.Last("algorithm") switch

@@ -240,7 +240,7 @@ internal sealed record IdeCompdbCommand(
     OutputOptions Output, IReadOnlyList<string> Labels, BuildFlags Flags, string? OutputPath) : Command(Output);
 
 /// <summary><c>tazel cache keygen</c>: a key pair for signing the results of a remote cache.</summary>
-internal sealed record CacheKeygenCommand(OutputOptions Output, Cache.SigningAlgorithm Algorithm) : Command(Output);
+internal sealed record CacheKeygenCommand(OutputOptions Output, Cache.SigningAlgorithm Algorithm, bool Encryption = false) : Command(Output);
 
 internal enum OptionKind
 {
