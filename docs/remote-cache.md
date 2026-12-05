@@ -124,5 +124,7 @@ Remote = Remote.From("https://cache.example.com", new() {
 - Sealed files are new each time, so the cache keeps a copy per result and does not share identical files across
   results.
 - `tazel cache validate --remote` checks that the DecryptionKey opens what the EncryptionKey seals.
+- Sealing does not depend on the transport. A cache read without TLS still shows only ciphertext, with the paths,
+  the sizes and the action keys in the clear; for those to stay private too, read over TLS or SSH.
 
 The EncryptionKey may be public; the DecryptionKey is the secret of every machine that reads.
