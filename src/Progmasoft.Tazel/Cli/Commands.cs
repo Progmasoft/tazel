@@ -101,6 +101,15 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
                 return WhatIs(whatIs.Term);
             case CacheKeygenCommand keygen:
                 {
+                    if (keygen.Encryption)
+                    {
+                        var (encryptionKey, decryptionKey) = Cache.CacheEncryptionKey.Generate();
+                        reporter.Plain($"EncryptionKey: {encryptionKey}");
+                        reporter.Plain($"DecryptionKey: {decryptionKey}");
+                        reporter.Status("give the EncryptionKey to the machines that write; keep the DecryptionKey secret, for the machines that read");
+                        return 0;
+                    }
+
                     var (publicKey, signingKey) = Cache.CacheKey.Generate(keygen.Algorithm);
                     reporter.Plain($"PublicKey:  {publicKey}");
                     reporter.Plain($"SigningKey: {signingKey}");
@@ -693,11 +702,18 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
     private Cache.RemoteActions RemoteActionsOf(Cache.RemoteCache cache, Dsl.Module.Prelude.RemoteSettings settings, Digests digests)
     {
         Cache.CacheKey? trusted, signing;
+        Cache.CacheEncryptionKey? encrypting, decrypting;
         try
         {
             trusted = settings.PublicKey is { Length: > 0 } text ? Cache.CacheKey.ParsePublic(text, "the PublicKey of the remote cache") : null;
             signing = settings.SigningKey is { Length: > 0 } secret
                 ? Cache.CacheKey.ParseSigning(secret, "the SigningKey of the remote cache")
+                : null;
+            encrypting = settings.EncryptionKey is { Length: > 0 } sealing
+                ? Cache.CacheEncryptionKey.ParseEncryption(sealing, "the EncryptionKey of the remote cache")
+                : null;
+            decrypting = settings.DecryptionKey is { Length: > 0 } opening
+                ? Cache.CacheEncryptionKey.ParseDecryption(opening, "the DecryptionKey of the remote cache")
                 : null;
         }
         catch (FormatException error)
@@ -711,7 +727,14 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
                 "no one who trusts that key takes what this build writes");
         }
 
-        return new Cache.RemoteActions(cache, settings.Read, settings.Write, digests, reporter.Warning, trusted, signing);
+        if (settings.Write && decrypting is not null && encrypting is null)
+        {
+            reporter.Warning("MODULE.csx opens the remote cache with a DecryptionKey and writes to it without an EncryptionKey; " +
+                "no one who holds that key takes what this build writes");
+        }
+
+        return new Cache.RemoteActions(cache, settings.Read, settings.Write, digests, reporter.Warning, trusted, signing,
+            encrypting, decrypting);
     }
 
     private async Task<int> FinishTestsAsync(Built built, BuildKind kind, CancellationToken cancel)
