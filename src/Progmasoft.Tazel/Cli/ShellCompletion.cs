@@ -167,7 +167,7 @@ internal static class ShellCompletion
                     --algorithm=*|--algorithm:*)
                         local prefix="${cur%%[:=]*}"
                         local sep="${cur:${#prefix}:1}"
-                        COMPREPLY=( $(compgen -P "${prefix}${sep}" -W "ed25519 rsa-4096 ml-dsa" -- "${cur#*[:=]}") )
+                        COMPREPLY=( $(compgen -P "${prefix}${sep}" -W "ed25519+ml-dsa-65 ml-dsa ml-dsa-65 ed25519" -- "${cur#*[:=]}") )
                         return 0
                         ;;
                     --output=*|--output:*)
@@ -197,7 +197,7 @@ internal static class ShellCompletion
                         return 0
                         ;;
                     --algorithm)
-                        COMPREPLY=( $(compgen -W "ed25519 rsa-4096 ml-dsa" -- "$cur") )
+                        COMPREPLY=( $(compgen -W "ed25519+ml-dsa-65 ml-dsa ml-dsa-65 ed25519" -- "$cur") )
                         return 0
                         ;;
                     --output|-o)
@@ -398,7 +398,7 @@ internal static class ShellCompletion
         sb.AppendLine("                    _arguments $global_opts '1:shell:(bash zsh fish powershell)'");
         sb.AppendLine("                    ;;");
         sb.AppendLine("                cache)");
-        sb.AppendLine("                    _arguments $global_opts '1:action:(keygen validate repair)' '--algorithm[Signing algorithm]:algorithm:(ed25519 rsa-4096 ml-dsa)' '--remote[Include remote cache]'");
+        sb.AppendLine("                    _arguments $global_opts '1:action:(keygen validate repair)' '--algorithm[Signing algorithm]:algorithm:(ed25519+ml-dsa-65 ml-dsa ml-dsa-65 ed25519)' '--remote[Include remote cache]'");
         sb.AppendLine("                    ;;");
         sb.AppendLine("                dotnet)");
         sb.AppendLine("                    _arguments $global_opts '1:action:(get what-is daemon)' '2:subaction:(start restart terminate kill)'");
