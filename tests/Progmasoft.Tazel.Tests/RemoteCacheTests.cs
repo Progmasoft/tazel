@@ -256,19 +256,37 @@ public sealed class RemoteCacheTests
 /// </summary>
 internal sealed class FakeRemoteCache : IDisposable
 {
-    private readonly HttpListener _listener = new();
+    private readonly HttpListener _listener;
     private readonly CancellationTokenSource _stop = new();
 
     public FakeRemoteCache()
     {
-        using (var socket = new TcpListener(IPAddress.Loopback, 0))
+        // HttpListener cannot take port 0, so a free port is found first; another test may take it in between, and
+        // then a new port is tried.
+        var attempt = 0;
+        while (true)
         {
-            socket.Start();
-            Address = $"http://127.0.0.1:{((IPEndPoint)socket.LocalEndpoint).Port}";
+            attempt++;
+            using (var socket = new TcpListener(IPAddress.Loopback, 0))
+            {
+                socket.Start();
+                Address = $"http://127.0.0.1:{((IPEndPoint)socket.LocalEndpoint).Port}";
+            }
+
+            var listener = new HttpListener();
+            listener.Prefixes.Add(Address + "/");
+            try
+            {
+                listener.Start();
+                _listener = listener;
+                break;
+            }
+            catch (HttpListenerException) when (attempt < 10)
+            {
+                listener.Close();
+            }
         }
 
-        _listener.Prefixes.Add(Address + "/");
-        _listener.Start();
         _ = Task.Run(ServeAsync);
     }
 

@@ -178,14 +178,39 @@ public sealed class CacheCheckTests
         Assert.Contains("remote cache: MODULE.csx sets none", output, StringComparison.Ordinal);
     }
 
-    private static string WithRemote(string url, bool write, string? publicKey = null, string? signingKey = null) => $$"""
+    private static string WithRemote(string url, bool write, string? publicKey = null, string? signingKey = null,
+        string? encryptionKey = null, string? decryptionKey = null) => $$"""
         using Progmasoft.Tazel.Dsl.Module.Prelude;
         module = Module.Define(new() { Group = "com.example", Name = "sample", Version = "0.1.0" });
         cache = Cache.Define(new() {
             Remote = Remote.From("{{url}}", new() { Read = true, Write = {{(write ? "true" : "false")}}, Token = "secret",
-                PublicKey = {{(publicKey is null ? "null" : $"\"{publicKey}\"")}}, SigningKey = {{(signingKey is null ? "null" : $"\"{signingKey}\"")}} })
+                PublicKey = {{Quoted(publicKey)}}, SigningKey = {{Quoted(signingKey)}},
+                EncryptionKey = {{Quoted(encryptionKey)}}, DecryptionKey = {{Quoted(decryptionKey)}} })
         });
         """;
+
+    private static string Quoted(string? value) => value is null ? "null" : $"\"{value}\"";
+
+    [Fact]
+    public async Task TheSealingKeysMustBeAPair()
+    {
+        using var server = new FakeRemoteCache();
+        var (encryptionKey, decryptionKey) = CacheEncryptionKey.Generate();
+        using (var module = Sample(WithRemote(server.Address, write: true, encryptionKey: encryptionKey, decryptionKey: decryptionKey)))
+        {
+            var (status, output) = await Tazel(module, "cache", "validate", "--remote");
+            Assert.True(status == 0, output);
+            Assert.Contains("the DecryptionKey opens what the EncryptionKey seals (ml-kem-768+aes-256-gcm)", output, StringComparison.Ordinal);
+        }
+
+        using (var module = Sample(WithRemote(server.Address, write: true, encryptionKey: encryptionKey,
+            decryptionKey: CacheEncryptionKey.Generate().DecryptionKey)))
+        {
+            var (status, output) = await Tazel(module, "cache", "validate", "--remote");
+            Assert.Equal(1, status);
+            Assert.Contains("does not open what its EncryptionKey seals", output, StringComparison.Ordinal);
+        }
+    }
 
     [Fact]
     public async Task ARemoteThatCannotBeReachedIsAnError()
