@@ -139,15 +139,17 @@ internal sealed class CacheEncryptionKey
         var sealedChunk = new byte[ChunkLength + TagLength];
         var length = await FillAsync(source, plain, cancel).ConfigureAwait(false);
         var last = false;
-        for (long chunk = 0; !last;)
+        long chunk = 0;
+        while (!last)
         {
             // A chunk is the last when nothing follows it, so a file of a whole number of chunks needs one read ahead.
             var nextLength = length == ChunkLength ? await FillAsync(source, next, cancel).ConfigureAwait(false) : 0;
             last = nextLength == 0;
-            aes.Encrypt(Nonce(index, chunk++), plain.AsSpan(0, length), sealedChunk.AsSpan(0, length),
+            aes.Encrypt(Nonce(index, chunk), plain.AsSpan(0, length), sealedChunk.AsSpan(0, length),
                 sealedChunk.AsSpan(length, TagLength), AdditionalData(path, last));
             await destination.WriteAsync(sealedChunk.AsMemory(0, length + TagLength), cancel).ConfigureAwait(false);
             (plain, next, length) = (next, plain, nextLength);
+            chunk++;
         }
     }
 
@@ -165,7 +167,8 @@ internal sealed class CacheEncryptionKey
         var plain = new byte[ChunkLength];
         var length = await FillAsync(source, sealedChunk, cancel).ConfigureAwait(false);
         var last = false;
-        for (long chunk = 0; !last;)
+        long chunk = 0;
+        while (!last)
         {
             if (length < TagLength)
             {
@@ -177,7 +180,7 @@ internal sealed class CacheEncryptionKey
             var plainLength = length - TagLength;
             try
             {
-                aes.Decrypt(Nonce(index, chunk++), sealedChunk.AsSpan(0, plainLength), sealedChunk.AsSpan(plainLength, TagLength),
+                aes.Decrypt(Nonce(index, chunk), sealedChunk.AsSpan(0, plainLength), sealedChunk.AsSpan(plainLength, TagLength),
                     plain.AsSpan(0, plainLength), AdditionalData(path, last));
             }
             catch (AuthenticationTagMismatchException)
@@ -187,6 +190,7 @@ internal sealed class CacheEncryptionKey
 
             await destination.WriteAsync(plain.AsMemory(0, plainLength), cancel).ConfigureAwait(false);
             (sealedChunk, next, length) = (next, sealedChunk, nextLength);
+            chunk++;
         }
 
         return true;

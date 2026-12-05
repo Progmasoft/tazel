@@ -263,8 +263,10 @@ internal sealed class FakeRemoteCache : IDisposable
     {
         // HttpListener cannot take port 0, so a free port is found first; another test may take it in between, and
         // then a new port is tried.
-        for (var attempt = 1; ; attempt++)
+        var attempt = 0;
+        while (true)
         {
+            attempt++;
             using (var socket = new TcpListener(IPAddress.Loopback, 0))
             {
                 socket.Start();
