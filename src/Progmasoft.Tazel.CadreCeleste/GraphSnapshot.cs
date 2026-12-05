@@ -52,7 +52,7 @@ public sealed record GraphSnapshot(
     };
 
     private string FormatSummary() =>
-        $"revision: {Revision}\nnodes:    {Nodes.Count}\ngreen:    {GreenHits}\nred:      {RedEvaluations}\npruned:   {PrunedEvaluations}";
+        $"revision: {Revision}\nnodes:    {Nodes.Count}\ngreen:    {GreenHits} (in the last command)\nred:      {RedEvaluations} (in the last command)\npruned:   {PrunedEvaluations} (in the last command)";
 
     private string FormatCounts()
     {
