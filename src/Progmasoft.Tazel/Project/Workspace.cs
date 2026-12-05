@@ -262,18 +262,156 @@ internal sealed class Workspace
         using var registries = Portal.Registries.For(
             Main.Root, System.IO.Path.Combine(Main.Root, PortalDependencies.VendorDirectory), offline);
         var document = await LockedOrResolvedAsync(tazelVersion, registries, System.Threading.CancellationToken.None).ConfigureAwait(false);
-        foreach (var module in ModuleResolution.Portal(document))
+        foreach (var module in PortalOf(document))
         {
-            if (External.ContainsKey(module.Repository))
+            await FetchPortalModuleAsync(module, registries, offline, tazelVersion).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>The modules of Tazel Portal Modules a resolution chose, none of which may take a local module's name.</summary>
+    private List<ResolvedModule> PortalOf(Lock.LockDocument document)
+    {
+        var modules = ModuleResolution.Portal(document);
+        var clash = modules.FirstOrDefault(module => External.ContainsKey(module.Repository));
+        return clash is null
+            ? modules
+            : throw new ProjectException($"{clash.Key} would be @{clash.Repository}, the name of a local module; give it an Alias");
+    }
+
+    /// <summary>Fetches <paramref name="module"/> and runs its MODULE.csx.</summary>
+    private async Task<LoadedModule> FetchPortalModuleAsync(
+        ResolvedModule module, Portal.Registries registries, bool offline, Version tazelVersion)
+    {
+        var client = registries.Find(module.Registry) ?? registries.Clients[0];
+        var root = await PortalDependencies.FetchAsync(Main.Root, module, offline ? null : client,
+            System.Threading.CancellationToken.None).ConfigureAwait(false);
+        var loaded = await LoadModuleAsync(root, module.Repository, tazelVersion, Main.Root, _target).ConfigureAwait(false);
+        External[module.Repository] = loaded;
+        PortalModules.Add(module);
+        return loaded;
+    }
+
+    /// <summary>
+    /// Loads the module that <paramref name="directory"/> is in for <c>tazel fetch</c> with target patterns: as
+    /// <see cref="LoadAsync(string, BuildContext, Version, Action{string}, IReadOnlyList{string})"/>, except that a
+    /// module of Tazel Portal Modules is fetched only when the targets <paramref name="select"/> picks, a target they
+    /// depend on, or a toolchain the module registers, is in it. Local modules are loaded whole, since they are
+    /// already on disk. The targets are not checked as a build checks them; the build does that.
+    /// </summary>
+    /// <returns>The workspace, the targets selected, and the modules of Tazel Portal Modules left unfetched.</returns>
+    public static async Task<(Workspace Workspace, IReadOnlyList<ProjectTarget> Selected, IReadOnlyList<ResolvedModule> Unneeded)> LoadForFetchAsync(
+        string directory, BuildContext build, Version tazelVersion, Action<string>? status, IReadOnlyList<string> labels,
+        Func<Workspace, List<ProjectTarget>> select)
+    {
+        ArgumentNullException.ThrowIfNull(labels);
+        ArgumentNullException.ThrowIfNull(select);
+        var report = status ?? (_ => { });
+        var (workspace, here) = await LoadLocalAsync(directory, build, tazelVersion, report).ConfigureAwait(false);
+        if (workspace.PortalRequests.Count == 0)
+        {
+            await workspace.LoadNamedPackagesAsync(build, labels, here).ConfigureAwait(false);
+            return (workspace, select(workspace), []);
+        }
+
+        var main = workspace.Main;
+        using var registries = Portal.Registries.For(main.Root, Path.Combine(main.Root, PortalDependencies.VendorDirectory), offline: false);
+        var document = await workspace.LockedOrResolvedAsync(tazelVersion, registries, System.Threading.CancellationToken.None)
+            .ConfigureAwait(false);
+        var pending = workspace.PortalOf(document).ToDictionary(module => module.Repository, StringComparer.Ordinal);
+
+        async Task NeedAsync(string? repository)
+        {
+            if (repository is not null && pending.Remove(repository, out var module))
             {
-                throw new ProjectException($"{module.Key} would be @{module.Repository}, the name of a local module; give it an Alias");
+                report($"fetching {module.Key} {module.Version}");
+                var loaded = await workspace.FetchPortalModuleAsync(module, registries, offline: false, tazelVersion).ConfigureAwait(false);
+                await workspace.LoadPackagesAsync(loaded, build, report).ConfigureAwait(false);
+            }
+        }
+
+        // The repositories the command line and the registered toolchains name come first, so their patterns select.
+        foreach (var text in labels.Concat(main.Globals.toolchains?.Labels ?? []))
+        {
+            await NeedAsync(RepositoryOf(text, here, null)).ConfigureAwait(false);
+        }
+
+        await workspace.LoadNamedPackagesAsync(build, labels, here).ConfigureAwait(false);
+        var selected = select(workspace);
+        await workspace.WalkAsync(selected, NeedAsync, () => workspace.LoadNamedPackagesAsync(build, labels, here)).ConfigureAwait(false);
+        return (workspace, selected, pending.Values.OrderBy(module => module.Key, StringComparer.Ordinal).ToList());
+    }
+
+    /// <summary>The main module and its local modules with their packages, and the package of <paramref name="directory"/>.</summary>
+    private static async Task<(Workspace Workspace, PackageId Here)> LoadLocalAsync(
+        string directory, BuildContext build, Version tazelVersion, Action<string> report)
+    {
+        var root = ModuleFiles.FindRoot(directory);
+        var main = await LoadModuleAsync(root, null, tazelVersion, root, build.Platform).ConfigureAwait(false);
+        var workspace = new Workspace(main) { _target = build.Platform };
+        await workspace.LoadDependenciesAsync(main, tazelVersion).ConfigureAwait(false);
+        await workspace.LoadPackagesAsync(main, build, report).ConfigureAwait(false);
+        foreach (var module in workspace.External.Values.ToList())
+        {
+            await workspace.LoadPackagesAsync(module, build, report).ConfigureAwait(false);
+        }
+
+        var here = Path.GetRelativePath(root, Path.GetFullPath(directory)).Replace('\\', '/');
+        return (workspace, new PackageId(null, here == "." ? "" : here));
+    }
+
+    /// <summary>
+    /// Walks from <paramref name="selected"/> through what each target depends on, calling <paramref name="need"/>
+    /// with the repository of each dependency before it is looked up, and <paramref name="loadNamed"/> after.
+    /// </summary>
+    private async Task WalkAsync(IReadOnlyList<ProjectTarget> selected, Func<string?, Task> need, Func<Task> loadNamed)
+    {
+        var queue = new Queue<ProjectTarget>(selected);
+        var seen = new HashSet<ProjectTarget>(selected);
+        while (queue.TryDequeue(out var target))
+        {
+            var texts = target.Settings.Depends.Items.Select(reference => reference.Label)
+                .Concat(target.Settings is ZigModuleSettings zig ? zig.ModuleImports.Values : []).ToList();
+            foreach (var text in texts)
+            {
+                await need(RepositoryOf(text, target.Label.Package, target.Module.Repository)).ConfigureAwait(false);
             }
 
-            var client = registries.Find(module.Registry) ?? registries.Clients[0];
-            var root = await PortalDependencies.FetchAsync(Main.Root, module, offline ? null : client,
-                System.Threading.CancellationToken.None).ConfigureAwait(false);
-            External[module.Repository] = await LoadModuleAsync(root, module.Repository, tazelVersion, Main.Root, _target).ConfigureAwait(false);
-            PortalModules.Add(module);
+            await loadNamed().ConfigureAwait(false);
+            foreach (var next in texts.Select(text => TargetOf(text, target)).OfType<TargetLabel>()
+                .Select(label => Targets.GetValueOrDefault(label)).OfType<ProjectTarget>().Where(seen.Add))
+            {
+                queue.Enqueue(next);
+            }
+        }
+    }
+
+    // The repository a label names, or null for the main module and for text that is no single target's label.
+    private static string? RepositoryOf(string text, PackageId from, string? repository)
+    {
+        try
+        {
+            return Labels.Target(text, from).Package.Repository ?? repository;
+        }
+        catch (LabelException)
+        {
+            // A pattern of the main module, or text the build will refuse with its own message.
+            return text.StartsWith('@') && text.IndexOf("//", StringComparison.Ordinal) is > 1 and var slash ? text[1..slash] : null;
+        }
+    }
+
+    // The target a dependency of `from` names, with its repository when the label has none; null when it does not parse.
+    private static TargetLabel? TargetOf(string text, ProjectTarget from)
+    {
+        try
+        {
+            var label = Labels.Target(text, from.Label.Package);
+            return label.Package.Repository is null && from.Module.Repository is not null
+                ? label with { Package = label.Package with { Repository = from.Module.Repository } }
+                : label;
+        }
+        catch (LabelException)
+        {
+            return null;
         }
     }
 
