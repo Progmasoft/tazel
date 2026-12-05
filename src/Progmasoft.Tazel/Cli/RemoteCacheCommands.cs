@@ -74,6 +74,38 @@ internal sealed partial class Commands
         using var unused = new Cache.RemoteCache(new Uri("http://127.0.0.1/"), null);
         // RemoteActionsOf reads both keys and says which one it cannot.
         RemoteActionsOf(unused, settings, digests);
+        var signed = SigningKeysMatch(settings);
+        return EncryptionKeysMatch(settings) && signed;
+    }
+
+    private bool EncryptionKeysMatch(Dsl.Module.Prelude.RemoteSettings settings)
+    {
+        if (settings.EncryptionKey is not { Length: > 0 } encryptionText || settings.DecryptionKey is not { Length: > 0 } decryptionText)
+        {
+            reporter.Plain(settings.EncryptionKey is { Length: > 0 } || settings.DecryptionKey is { Length: > 0 }
+                ? "remote cache sealing: one key of the pair here; results are sealed or opened, as it says"
+                : "remote cache sealing: none; results are stored plain");
+            return true;
+        }
+
+        var encryptionKey = Cache.CacheEncryptionKey.ParseEncryption(encryptionText, "the EncryptionKey of the remote cache");
+        var decryptionKey = Cache.CacheEncryptionKey.ParseDecryption(decryptionText, "the DecryptionKey of the remote cache");
+        var (encapsulation, key) = encryptionKey.Encapsulate("tazel cache validate");
+        if (decryptionKey.Decapsulate(encapsulation, "tazel cache validate") is { } opened &&
+            CryptographicOperations.FixedTimeEquals(opened, key))
+        {
+            reporter.Plain($"remote cache sealing: the DecryptionKey opens what the EncryptionKey seals ({Cache.CacheEncryptionKey.Scheme})");
+            return true;
+        }
+
+        reporter.Error(ErrorCodes.CacheBroken, "the DecryptionKey of the remote cache does not open what its EncryptionKey seals; " +
+            "what this machine writes is not taken by those who hold that DecryptionKey",
+            "make a pair with tazel cache keygen --algorithm ml-kem-768 and use both halves");
+        return false;
+    }
+
+    private bool SigningKeysMatch(Dsl.Module.Prelude.RemoteSettings settings)
+    {
         if (settings.PublicKey is not { Length: > 0 } publicText || settings.SigningKey is not { Length: > 0 } signingText)
         {
             reporter.Plain(settings.PublicKey is { Length: > 0 }

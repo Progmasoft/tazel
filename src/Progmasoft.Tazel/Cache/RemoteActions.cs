@@ -37,18 +37,28 @@ namespace Progmasoft.Tazel.Cache;
 /// result signed with the algorithm of that key, and verified by it, is taken.
 /// </para>
 /// <para>
+/// With an <c>EncryptionKey</c>, each result written is sealed for the holders of its <c>DecryptionKey</c>
+/// (<see cref="CacheEncryptionKey"/>): ML-KEM-768 and AES-256-GCM, with the encapsulation as one more file named
+/// <see cref="Encryption"/>. A reader with a DecryptionKey takes only sealed results; a reader without one takes none.
+/// </para>
+/// <para>
 /// A cache that cannot be reached or answers with an error is said once, and the build goes on without it.
 /// </para>
 /// </remarks>
 internal sealed class RemoteActions(
     RemoteCache cache, bool read, bool write, Digests digests, Action<string> warn, CacheKey? trusted = null,
-    CacheKey? signing = null)
+    CacheKey? signing = null, CacheEncryptionKey? encrypting = null, CacheEncryptionKey? decrypting = null)
 {
     /// <summary>The name, in a result, of the list of the inputs the action found by itself.</summary>
     public const string DiscoveredInputs = "@tazel/discovered-inputs";
 
     /// <summary>The name, in a result, of its signature.</summary>
     public const string Signature = "@tazel/signature";
+
+    /// <summary>The name, in a result, of its encryption record: the scheme and the encapsulation of its secret.</summary>
+    public const string Encryption = "@tazel/encryption";
+
+    private int _sealedState;
 
     private int _unsigned;
 
@@ -132,7 +142,8 @@ internal sealed class RemoteActions(
 
         return await cache.GetActionAsync(key, cancel).ConfigureAwait(false) is { } message &&
             ActionResultMessage.Decode(message) is { } files &&
-            await IsTrustedAsync(key, files, cancel).ConfigureAwait(false);
+            await IsTrustedAsync(key, files, cancel).ConfigureAwait(false) &&
+            (await SealKeyAsync(key, files, cancel).ConfigureAwait(false)).Readable;
     }
 
     /// <summary>Gives the cache the outputs of <paramref name="action"/>, which just succeeded here.</summary>
@@ -168,17 +179,24 @@ internal sealed class RemoteActions(
             return false;
         }
 
+        var (readable, sealKey) = await SealKeyAsync(key, files, cancel).ConfigureAwait(false);
+        if (!readable)
+        {
+            SaySealed();
+            return false;
+        }
+
         var wanted = Wanted(action).Select(Portable).ToList();
         if (ByPath(files) is not { } byPath || !wanted.All(byPath.ContainsKey) ||
             !byPath.TryGetValue(DiscoveredInputs, out var list) ||
-            !await DiscoveredInputsHoldAsync(action, list, cancel).ConfigureAwait(false))
+            !await DiscoveredInputsHoldAsync(action, list, Sealing(sealKey, files, list), cancel).ConfigureAwait(false))
         {
             return false;
         }
 
         foreach (var path in wanted)
         {
-            if (!await DownloadAsync(action, byPath[path], cancel).ConfigureAwait(false))
+            if (!await DownloadAsync(action, byPath[path], Sealing(sealKey, files, byPath[path]), cancel).ConfigureAwait(false))
             {
                 return false;
             }
@@ -187,13 +205,65 @@ internal sealed class RemoteActions(
         return true;
     }
 
+    /// <summary>The AES-256 key and the index of <paramref name="file"/> in a sealed result; null in a plain one.</summary>
+    private static (byte[] Key, int Index)? Sealing(byte[]? sealKey, List<OutputFile> files, OutputFile file) =>
+        sealKey is null ? null : (sealKey, files.IndexOf(file));
+
+    /// <summary>
+    /// Whether this reader can read a result, and the AES-256 key of a sealed one: a reader with a DecryptionKey reads
+    /// only results sealed for it, and a reader without one only plain results.
+    /// </summary>
+    private async Task<(bool Readable, byte[]? Key)> SealKeyAsync(string key, List<OutputFile> files, CancellationToken cancel)
+    {
+        var records = files.Where(file => file.Path == Encryption).ToList();
+        if (records.Count == 0)
+        {
+            return (decrypting is null, null);
+        }
+
+        if (decrypting is null || records.Count > 1 || records[0].Size > 64 * 1024 ||
+            await cache.GetContentAsync(records[0].Hash, cancel).ConfigureAwait(false) is not { } record ||
+            Digests.Sha256(record) != records[0].Hash)
+        {
+            return (false, null);
+        }
+
+        var lines = Encoding.UTF8.GetString(record).Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        if (lines is not ["tazel encryption 1", $"scheme {CacheEncryptionKey.Scheme}", var line] ||
+            !line.StartsWith("encapsulation ", StringComparison.Ordinal))
+        {
+            return (false, null);
+        }
+
+        try
+        {
+            var sealKey = decrypting.Decapsulate(Convert.FromBase64String(line["encapsulation ".Length..]), key);
+            return (sealKey is not null, sealKey);
+        }
+        catch (FormatException)
+        {
+            return (false, null);
+        }
+    }
+
+    /// <summary>Says once that results are left in the cache because they are sealed, or not, unlike this reader wants.</summary>
+    private void SaySealed()
+    {
+        if (Interlocked.Exchange(ref _sealedState, 1) == 0)
+        {
+            warn(decrypting is null
+                ? $"the remote cache at {cache.Address.Host} holds sealed results and MODULE.csx has no DecryptionKey; they are not taken"
+                : $"the remote cache at {cache.Address.Host} holds results not sealed for the DecryptionKey; they are not taken");
+        }
+    }
+
     /// <summary>The files of a result by their paths; null when one of them would leave the action's directory.</summary>
     private static Dictionary<string, OutputFile>? ByPath(List<OutputFile> files)
     {
         var byPath = new Dictionary<string, OutputFile>(StringComparer.Ordinal);
         foreach (var file in files)
         {
-            if (file.Path is not (DiscoveredInputs or Signature) && !IsInside(file.Path))
+            if (file.Path is not (DiscoveredInputs or Signature or Encryption) && !IsInside(file.Path))
             {
                 return null;
             }
@@ -215,13 +285,28 @@ internal sealed class RemoteActions(
     }
 
     /// <summary>Whether every input the action found by itself there has here the digest it had there.</summary>
-    private async Task<bool> DiscoveredInputsHoldAsync(BuildAction action, OutputFile list, CancellationToken cancel)
+    private async Task<bool> DiscoveredInputsHoldAsync(BuildAction action, OutputFile list, (byte[] Key, int Index)? sealing,
+        CancellationToken cancel)
     {
-        if (list.Size > 16 * 1024 * 1024 ||
+        if (list.Size > CacheEncryptionKey.SealedLength(16 * 1024 * 1024) ||
             await cache.GetContentAsync(list.Hash, cancel).ConfigureAwait(false) is not { } bytes ||
             Digests.Sha256(bytes) != list.Hash)
         {
             return false;
+        }
+
+        if (sealing is var (sealKey, index))
+        {
+            using var opened = new MemoryStream();
+            using var source = new MemoryStream(bytes);
+            if (!await CacheEncryptionKey.OpenAsync(sealKey, index, list.Path, source, opened, cancel).ConfigureAwait(false))
+            {
+                // A wrong DecryptionKey gives a wrong secret rather than an error (ML-KEM), so this is where it shows.
+                SaySealed();
+                return false;
+            }
+
+            bytes = opened.ToArray();
         }
 
         foreach (var line in Encoding.UTF8.GetString(bytes).Split('\n', StringSplitOptions.RemoveEmptyEntries))
@@ -235,11 +320,13 @@ internal sealed class RemoteActions(
         return true;
     }
 
-    private async Task<bool> DownloadAsync(BuildAction action, OutputFile file, CancellationToken cancel)
+    private async Task<bool> DownloadAsync(BuildAction action, OutputFile file, (byte[] Key, int Index)? sealing,
+        CancellationToken cancel)
     {
         var destination = action.Full(file.Path);
         Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
         var partial = destination + ".remote";
+        var opened = destination + ".opened";
         try
         {
             var stream = new FileStream(partial, FileMode.Create, FileAccess.ReadWrite, FileShare.None);
@@ -255,6 +342,24 @@ internal sealed class RemoteActions(
                 {
                     return false;
                 }
+
+                if (sealing is var (sealKey, index))
+                {
+                    stream.Position = 0;
+                    var plain = new FileStream(opened, FileMode.Create, FileAccess.Write, FileShare.None);
+                    await using (plain.ConfigureAwait(false))
+                    {
+                        if (!await CacheEncryptionKey.OpenAsync(sealKey, index, file.Path, stream, plain, cancel).ConfigureAwait(false))
+                        {
+                            return false;
+                        }
+                    }
+                }
+            }
+
+            if (sealing is not null)
+            {
+                File.Move(opened, partial, overwrite: true);
             }
 
             if (file.IsExecutable && !OperatingSystem.IsWindows())
@@ -270,12 +375,14 @@ internal sealed class RemoteActions(
         finally
         {
             File.Delete(partial);
+            File.Delete(opened);
         }
     }
 
     private async Task StoreAsync(BuildAction action, string key, CancellationToken cancel)
     {
         var files = new List<OutputFile>();
+        var sealing = encrypting?.Encapsulate(key);
         foreach (var output in Wanted(action))
         {
             var full = action.Full(output);
@@ -287,6 +394,13 @@ internal sealed class RemoteActions(
 
             var executable = !OperatingSystem.IsWindows() &&
                 (File.GetUnixFileMode(full) & UnixFileMode.UserExecute) != 0;
+            if (sealing is { } secret)
+            {
+                files.Add(await StoreSealedAsync(full, Portable(output), secret.Key, files.Count, executable, cancel)
+                    .ConfigureAwait(false));
+                continue;
+            }
+
             files.Add(new OutputFile(Portable(output), hash, new FileInfo(full).Length, executable));
             if (!await cache.HasContentAsync(hash, cancel).ConfigureAwait(false))
             {
@@ -309,9 +423,25 @@ internal sealed class RemoteActions(
         }
 
         var bytes = Encoding.UTF8.GetBytes(list.ToString());
+        if (sealing is { } listSecret)
+        {
+            using var sealedList = new MemoryStream();
+            await CacheEncryptionKey.SealAsync(listSecret.Key, files.Count, DiscoveredInputs, new MemoryStream(bytes), sealedList, cancel)
+                .ConfigureAwait(false);
+            bytes = sealedList.ToArray();
+        }
+
         var listHash = Digests.Sha256(bytes);
         await cache.PutContentAsync(listHash, bytes, cancel).ConfigureAwait(false);
         files.Add(new OutputFile(DiscoveredInputs, listHash, bytes.Length, IsExecutable: false));
+        if (sealing is { } recordSecret)
+        {
+            var encryption = Encoding.UTF8.GetBytes($"tazel encryption 1\nscheme {CacheEncryptionKey.Scheme}\n" +
+                $"encapsulation {Convert.ToBase64String(recordSecret.Encapsulation)}\n");
+            var encryptionHash = Digests.Sha256(encryption);
+            await cache.PutContentAsync(encryptionHash, encryption, cancel).ConfigureAwait(false);
+            files.Add(new OutputFile(Encryption, encryptionHash, encryption.Length, IsExecutable: false));
+        }
         if (signing is not null)
         {
             var record = Encoding.UTF8.GetBytes(
@@ -323,6 +453,34 @@ internal sealed class RemoteActions(
         }
 
         await cache.PutActionAsync(key, ActionResultMessage.Encode(files), cancel).ConfigureAwait(false);
+    }
+
+    /// <summary>Seals the output <paramref name="full"/> as file <paramref name="index"/> of a result, and stores it.</summary>
+    private async Task<OutputFile> StoreSealedAsync(string full, string path, byte[] sealKey, int index, bool executable,
+        CancellationToken cancel)
+    {
+        var sealedPath = full + ".sealed";
+        try
+        {
+            var source = new FileStream(full, FileMode.Open, FileAccess.Read, FileShare.Read);
+            var destination = new FileStream(sealedPath, FileMode.Create, FileAccess.ReadWrite, FileShare.None);
+            string hash;
+            await using (source.ConfigureAwait(false))
+            await using (destination.ConfigureAwait(false))
+            {
+                await CacheEncryptionKey.SealAsync(sealKey, index, path, source, destination, cancel).ConfigureAwait(false);
+                destination.Position = 0;
+                hash = Convert.ToHexStringLower(await SHA256.HashDataAsync(destination, cancel).ConfigureAwait(false));
+            }
+
+            // A sealed file is new each time, under a secret of its own, so the cache cannot already hold it.
+            await cache.PutContentAsync(hash, sealedPath, cancel).ConfigureAwait(false);
+            return new OutputFile(path, hash, new FileInfo(sealedPath).Length, executable);
+        }
+        finally
+        {
+            File.Delete(sealedPath);
+        }
     }
 
     /// <summary>

@@ -5,6 +5,17 @@
 
 ## Unreleased
 
+- Sealed remote cache results. `EncryptionKey` and `DecryptionKey` of `Remote.From` (`ml-kem-768:`), made by
+  `tazel cache keygen --algorithm ml-kem-768`. A writer seals each result for the holders of the DecryptionKey:
+  - a fresh ML-KEM-768 (FIPS 203) secret per result, and an AES-256 key derived from it with HKDF-SHA-256, bound to the
+    action's key;
+  - every file sealed with AES-256-GCM in 64 KiB chunks, each bound to its file, its place and the end of the file;
+  - the encapsulation stored as `@tazel/encryption`, which the signature covers.
+
+  A reader with a DecryptionKey takes only results sealed for it, and a reader without one takes none; either is said
+  once. The cache sees paths and sizes, not contents or discovered inputs. `tazel cache validate --remote` checks the
+  pair.
+
 - Remote cache signing moves toward post-quantum algorithms. `tazel cache keygen` now makes an `ed25519+ml-dsa-65` pair
   by default, where it made `ed25519` before. A result signed this way is taken only when both its Ed25519 and its
   ML-DSA-65 (FIPS 204) signatures verify. Each half signs the message after a fixed label, so a hybrid signature cannot

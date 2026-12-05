@@ -179,6 +179,12 @@ public sealed class RemoteSettings
 
     /// <summary>The key that signs what is written.</summary>
     public string? SigningKey { get; init; }
+
+    /// <summary>The key (<c>ml-kem-768:</c>) that seals what is written, for the holders of the DecryptionKey.</summary>
+    public string? EncryptionKey { get; init; }
+
+    /// <summary>The key (<c>ml-kem-768:</c>) that opens what is read; with it, only sealed results are taken.</summary>
+    public string? DecryptionKey { get; init; }
 }
 
 /// <summary>A service at a URL.</summary>
