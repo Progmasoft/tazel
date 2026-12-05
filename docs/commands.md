@@ -21,7 +21,7 @@
 | `tazel doctor` | checks local compilers, runtime, git, Linux KVM/MicroVM, and daemon status without requiring a workspace |
 | `tazel dump [--cadre-celeste=...] [-o text\|json]` | inspects the running .NET daemon and Cadre Celeste state without starting a daemon |
 | `tazel ide compdb [labels] [-o <file>]` | writes a deterministic `compile_commands.json` for C/C++/ObjC targets (default `//...`) |
-| `tazel fetch` | downloads and checks the modules and plugins the module depends on, without building |
+| `tazel fetch [<target-pattern>...]` | downloads and checks the modules and plugins the module depends on, without building; with patterns, only the modules of Tazel Portal Modules those targets need |
 | `tazel vendor` | copies the modules of Tazel Portal Modules and their manifests into `vendor/` |
 | `tazel clean [--expunge] [--dry-run]` | removes the outputs, the test logs, zig's cache and the compiled project files; `--expunge` moves all of `.tazel` to the Trash (see `tazel trash`); `--dry-run` lists what would be removed or moved, and changes nothing |
 | `tazel trash list\|size\|restore <fingerprint>\|empty [--older-than <days>] [--dry-run]` | the caches `clean --expunge` moved to `$TAZEL_HOME/Projects/<key>/Trash/`: lists them (newest first), sums their size, moves one back to its module's `.tazel/` (refused while one exists; a fingerprint is given by at least 8 digits), or removes them, all or those older than `--older-than` days |

@@ -276,12 +276,32 @@ internal sealed partial class Commands
         }
 
         var (options, _) = TazelOptionsFile.Effective(workingDirectory);
-        var workspace = await Workspace.LoadAsync(workingDirectory,
-            new BuildContext(BuildMode.Debug, options.Platform ?? Host.Platform), TazelVersion, reporter.Status).ConfigureAwait(false);
-        var plugins = workspace.PluginsOf.Values.Sum(list => list.Count);
-        reporter.Success($"fetched {workspace.External.Count} module{(workspace.External.Count == 1 ? "" : "s")} " +
-            $"({workspace.PortalModules.Count} of Tazel Portal Modules) and {plugins} plugin{(plugins == 1 ? "" : "s")}");
+        var platform = options.Platform ?? Host.Platform;
+        var build = new BuildContext(BuildMode.Debug, platform);
+        if (command.Patterns.Count == 0)
+        {
+            var whole = await Workspace.LoadAsync(workingDirectory, build, TazelVersion, reporter.Status).ConfigureAwait(false);
+            reporter.Success(Fetched(whole));
+            return 0;
+        }
+
+        var (workspace, selected, unneeded) = await Workspace.LoadForFetchAsync(workingDirectory, build, TazelVersion,
+            reporter.Status, command.Patterns,
+            loaded => new Selector(loaded, platform).Select(command.Patterns, workingDirectory, _ => true, "a target"))
+            .ConfigureAwait(false);
+        var left = unneeded.Count == 0
+            ? ""
+            : $"; {unneeded.Count} module{(unneeded.Count == 1 ? "" : "s")} of Tazel Portal Modules not needed by them " +
+              $"({string.Join(", ", unneeded.Select(module => module.Key))})";
+        reporter.Success($"{Fetched(workspace)} for {selected.Count} target{(selected.Count == 1 ? "" : "s")}{left}");
         return 0;
+    }
+
+    private static string Fetched(Workspace workspace)
+    {
+        var plugins = workspace.PluginsOf.Values.Sum(list => list.Count);
+        return $"fetched {workspace.External.Count} module{(workspace.External.Count == 1 ? "" : "s")} " +
+            $"({workspace.PortalModules.Count} of Tazel Portal Modules) and {plugins} plugin{(plugins == 1 ? "" : "s")}";
     }
 
     private async Task<int> VendorAsync(CancellationToken cancel)

@@ -5,6 +5,11 @@
 
 ## Unreleased
 
+- `tazel fetch` takes target patterns, as `bazel fetch` does: `tazel fetch //...` or `tazel fetch //app:server` fetches
+  only the modules of Tazel Portal Modules that those targets, the targets they depend on and the registered
+  toolchains are in, and names the ones it left. Without patterns it fetches everything the module depends on, as
+  before. Local modules are on disk already and load whole.
+
 - Sealed remote cache results. `EncryptionKey` and `DecryptionKey` of `Remote.From` (`ml-kem-768:`), made by
   `tazel cache keygen --algorithm ml-kem-768`. A writer seals each result for the holders of the DecryptionKey:
   - a fresh ML-KEM-768 (FIPS 203) secret per result, and an AES-256 key derived from it with HKDF-SHA-256, bound to the

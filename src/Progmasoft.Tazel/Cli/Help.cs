@@ -123,10 +123,12 @@ internal static class Help
             {BuildOptions}
             """),
         ["fetch"] = new("tazel fetch: downloads and checks what the module depends on.", """
-            tazel fetch [--locked] [--frozen] [--offline]
+            tazel fetch [<target-pattern>...] [--locked] [--frozen] [--offline]
 
             Downloads and checks the modules of Tazel Portal Modules and the plugins the module depends on, and unpacks
-            its local modules and plugins, without building. It takes no arguments.
+            its local modules and plugins, without building. With target patterns, such as //... or //app:server, it
+            fetches only the modules of Tazel Portal Modules those targets, the targets they depend on and the
+            registered toolchains are in; without, everything the module depends on.
             """),
         ["modules"] = new("tazel modules <action>: manages dependency resolution and LOCK.sqlite3.", """
             tazel modules graph [--locked] [--all-features] [-d|--duplicates] [-i|--invert <module>] [--depth <n>]
