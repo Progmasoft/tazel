@@ -8,6 +8,7 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
 using Progmasoft.Tazel.Driver;
+using Progmasoft.Tazel.Dsl.Configuration;
 
 namespace Progmasoft.Tazel.Cli;
 
@@ -80,11 +81,12 @@ internal static class Tools
             return Chosen(chosen, workingDirectory);
         }
 
-        var here = Path.TrimEndingDirectorySeparator(Path.GetFullPath(workingDirectory));
+        // Links are followed on both sides: on macOS the working directory under /var is reported as /private/var.
+        var here = Path.TrimEndingDirectorySeparator(ConfigurationResolver.Canonical(workingDirectory));
         foreach (var entry in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator))
         {
             if (entry.Length == 0 || entry == "." || !Path.IsPathFullyQualified(entry) ||
-                string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(entry)), here, PathComparison))
+                string.Equals(Path.TrimEndingDirectorySeparator(ConfigurationResolver.Canonical(entry)), here, PathComparison))
             {
                 continue;
             }
