@@ -197,7 +197,7 @@ public sealed class SpdxLicenseList
     {
         using var licenses = JsonDocument.Parse(Resource("spdx.licenses.json"));
         using var exceptions = JsonDocument.Parse(Resource("spdx.exceptions.json"));
-        var version = licenses.RootElement.GetProperty("licenseListVersion").GetString() ?? "";
+        var version = licenses.RootElement.GetProperty("licenseListVersion").GetString()!;
         return new SpdxLicenseList(version, Table(licenses, "licenses", "licenseId"),
             Table(exceptions, "exceptions", "licenseExceptionId"));
     }
@@ -207,15 +207,15 @@ public sealed class SpdxLicenseList
         var table = new Dictionary<string, SpdxListEntry>(StringComparer.OrdinalIgnoreCase);
         foreach (var item in document.RootElement.GetProperty(list).EnumerateArray())
         {
-            var id = item.GetProperty(idProperty).GetString() ?? "";
-            table[id] = new SpdxListEntry(id, item.GetProperty("name").GetString() ?? id,
+            var id = item.GetProperty(idProperty).GetString()!;
+            table[id] = new SpdxListEntry(id, item.GetProperty("name").GetString()!,
                 item.GetProperty("isDeprecatedLicenseId").GetBoolean());
         }
 
         return table;
     }
 
-    private static Stream Resource(string name) =>
-        typeof(SpdxLicenseList).Assembly.GetManifestResourceStream(name)
-        ?? throw new InvalidOperationException($"the SPDX License List ({name}) is missing from Progmasoft.Tazel.Packaging");
+    // The two lists are embedded at build time from spdx/ and every field read here is in each entry, so neither a
+    // missing resource nor a missing field can reach a running Tazel.
+    private static Stream Resource(string name) => typeof(SpdxLicenseList).Assembly.GetManifestResourceStream(name)!;
 }
