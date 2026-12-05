@@ -11,6 +11,10 @@
   process starts) is now error E0506, which names the `DOTNET_` variable to set instead; before, the command went on
   without the limit.
 
+- The HTTP remote cache asks for HTTP/2, so one TLS connection carries many requests at once; a server that does
+  not offer HTTP/2 is still reached over HTTP/1.1. Another connection opens only when a server's limit of
+  concurrent streams is reached.
+
 - `tazel dump --cadre-celeste=<view>` shows the module's Cadre Celeste graph as the last build saved it, instead of a
   placeholder: its file, revision, node count, the green, red and pruned counts of the last command, the counts by kind,
   the dependencies, reverse dependencies and hashes, narrowed by `--filter`; in JSON too. `funcgraph` and the

@@ -186,6 +186,41 @@ public sealed class RemoteCacheTests
     }
 
     [Fact]
+    public async Task EveryRequestAsksForHttp2AndTakesHttp11()
+    {
+        var handler = new RecordingHandler();
+        using var cache = new RemoteCache(new Uri("https://cache.example.com"), token: null, handler);
+        var cancel = Xunit.TestContext.Current.CancellationToken;
+        var hash = Digests.Sha256([]);
+        Assert.Null(await cache.GetActionAsync(hash, cancel));
+        await cache.PutActionAsync(hash, [1], cancel);
+        Assert.False(await cache.HasContentAsync(hash, cancel));
+        Assert.False(await cache.GetContentAsync(hash, Stream.Null, cancel));
+        await cache.PutContentAsync(hash, [], cancel);
+
+        Assert.Equal(["GET", "PUT", "HEAD", "GET", "PUT"], handler.Requests.Select(request => request.Method));
+        Assert.All(handler.Requests, request =>
+        {
+            Assert.Equal(HttpVersion.Version20, request.Version);
+            Assert.Equal(System.Net.Http.HttpVersionPolicy.RequestVersionOrLower, request.Policy);
+        });
+    }
+
+    /// <summary>Answers every request without a network: 404 to reads, 200 to writes.</summary>
+    private sealed class RecordingHandler : System.Net.Http.HttpMessageHandler
+    {
+        public List<(string Method, Version Version, System.Net.Http.HttpVersionPolicy Policy)> Requests { get; } = [];
+
+        protected override Task<System.Net.Http.HttpResponseMessage> SendAsync(System.Net.Http.HttpRequestMessage request,
+            CancellationToken cancellationToken)
+        {
+            Requests.Add((request.Method.Method, request.Version, request.VersionPolicy));
+            return Task.FromResult(new System.Net.Http.HttpResponseMessage(
+                request.Method == System.Net.Http.HttpMethod.Put ? HttpStatusCode.OK : HttpStatusCode.NotFound));
+        }
+    }
+
+    [Fact]
     public async Task ContentThatIsNotWhatItsHashSaysIsRefused()
     {
         using var server = new FakeRemoteCache();
