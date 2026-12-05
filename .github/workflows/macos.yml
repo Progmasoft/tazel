@@ -270,6 +270,22 @@ jobs:
           dotnet test --project tests/Progmasoft.Tazel.Tests -c Release --no-build --output Detailed
           --filter-class Progmasoft.Tazel.Tests.CadreCelestePersistenceAndAbiTests
 
+      # Every test class without a step of its own above, so a new class runs on macOS too. The list comes from this file
+      # itself, so it cannot drift from the steps; give a class that needs watching its own step above.
+      - name: Test the remaining classes (macOS)
+        timeout-minutes: 20
+        shell: bash
+        run: |
+          # macOS has bash 3.2, which has no mapfile.
+          listed=()
+          while IFS= read -r class; do
+            listed+=("$class")
+          done < <(grep -o -- '--filter-class Progmasoft[A-Za-z0-9_.]*' .github/workflows/macos.yml |
+            awk '{print $2}' | grep -vx 'Progmasoft' | sort -u)
+          echo "${#listed[@]} classes have steps of their own"
+          dotnet test --project tests/Progmasoft.Tazel.Tests -c Release --no-build --output Detailed \
+            --filter-not-class "${listed[@]}"
+
       - name: Keep what a failed run left
         if: failure() || cancelled()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
