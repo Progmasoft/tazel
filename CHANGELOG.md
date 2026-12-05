@@ -10,6 +10,13 @@
   toolchains are in, and names the ones it left. Without patterns it fetches everything the module depends on, as
   before. Local modules are on disk already and load whole.
 
+- Remote cache signing moves toward post-quantum algorithms. `tazel cache keygen` now makes an `ed25519+ml-dsa-65` pair
+  by default, where it made `ed25519` before. A result signed this way is taken only when both its Ed25519 and its
+  ML-DSA-65 (FIPS 204) signatures verify. Each half signs the message after a fixed label, so a hybrid signature cannot
+  be cut down to one algorithm. `--algorithm` takes `ed25519+ml-dsa-65`, `ml-dsa` (or `ml-dsa-65`) and `ed25519`.
+- **Breaking:** RSA-4096 is removed. `rsa-4096:` keys in `Remote.From` stop the build with E0505, which says to make a
+  new pair. Results that a cache holds under an RSA signature are no longer taken.
+
 - On macOS, `tazel tool launch` skipped the working directory in `PATH` only when it was written exactly as the system
   reports it; `/var/...` and `/private/var/...` now count as one directory, as every name of a directory does.
 - A heap limit of `--dotnet-settings` that the GC ignores without a word (the GC of macOS sets its limit only when a

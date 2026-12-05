@@ -220,7 +220,7 @@ internal static class Help
             Prints what Tazel can do, or what one command does; --short is brief, default is medium, --long says more.
             """),
         ["cache"] = new("tazel cache keygen|validate|repair: keys of a remote cache, and checks of the caches.", """
-            tazel cache keygen [--algorithm ed25519|rsa-4096|ml-dsa]
+            tazel cache keygen [--algorithm ed25519+ml-dsa-65|ml-dsa|ml-dsa-65|ed25519]
             tazel cache validate [--remote]
             tazel cache repair [--remote]
 
@@ -238,7 +238,8 @@ internal static class Help
             in base64. The machines that write to the cache sign with the SigningKey; every machine that reads checks with
             the PublicKey and takes only results signed by it. Keep the SigningKey secret, as a secret of your CI.
 
-              --algorithm ed25519|rsa-4096|ml-dsa  the algorithm; default: ed25519. ml-dsa is ML-DSA-65 (FIPS 204).
+              --algorithm <name>  the algorithm; default: ed25519+ml-dsa-65, which needs both Ed25519 and ML-DSA-65
+                                  (FIPS 204) to verify. ml-dsa is ML-DSA-65 alone; ed25519 is Ed25519 alone.
             """),
         ["ignore"] = new("tazel ignore create-from|validate|add|delete: the .tazelignore of this directory.", """
             tazel ignore create-from <path>
