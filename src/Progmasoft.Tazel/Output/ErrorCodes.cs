@@ -342,10 +342,11 @@ internal static partial class ErrorCodes
             "microvm-network: true is refused, and builds, tests and plugins do not run in it, so a sandbox stops them.",
             "microvm-network: true;", "microvm-network: false;", "MODULE.csx, BUILD.csx and builds"),
         new(CacheKey, "a key of the remote cache Tazel cannot read",
-            "The PublicKey and the SigningKey of Remote.From in MODULE.csx name their algorithm: ed25519:, rsa-4096: or " +
-            "ml-dsa-65:, then the key in base64. A public key is 32 bytes for Ed25519, the SubjectPublicKeyInfo of a " +
-            "4096-bit key for RSA and 1952 bytes for ML-DSA-65; a signing key is a 32-byte seed for Ed25519 and " +
-            "ML-DSA-65 and a PKCS #8 key for RSA. tazel cache keygen makes a pair.",
+            "The PublicKey and the SigningKey of Remote.From in MODULE.csx name their algorithm: ed25519:, ml-dsa-65: " +
+            "or ed25519+ml-dsa-65:, then the key in base64. A public key is 32 bytes for Ed25519, 1952 bytes for " +
+            "ML-DSA-65 and both, Ed25519 first, for ed25519+ml-dsa-65; a signing key is a 32-byte seed for Ed25519 and " +
+            "ML-DSA-65 and both seeds for ed25519+ml-dsa-65. rsa-4096: keys are no longer taken. tazel cache keygen " +
+            "makes a pair, ed25519+ml-dsa-65 by default.",
             "PublicKey = \"AAECAwQF...\"", "PublicKey = \"ed25519:AAECAwQF...\"", "MODULE.csx"),
         new(RegistriesInvalid, "a tazel_registries.txt file Tazel cannot read",
             "tazel_registries.txt lists numbered module registries in priority order (names may use any casing, or be quoted " +

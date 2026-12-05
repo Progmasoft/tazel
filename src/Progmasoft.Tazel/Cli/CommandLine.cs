@@ -71,7 +71,7 @@ internal static class CommandLine
         new("expunge", OptionKind.Flag, null, "clean"),
         new("short", OptionKind.Flag, null, "help", "explain"),
         new("long", OptionKind.Flag, null, "help", "explain"),
-        new("algorithm", OptionKind.Value, ["ed25519", "rsa-4096", "ml-dsa"], "cache"),
+        new("algorithm", OptionKind.Value, ["ed25519+ml-dsa-65", "ml-dsa", "ml-dsa-65", "ed25519"], "cache"),
         new("cadre-celeste", OptionKind.Value, DumpCommands.CadreCelesteViews, "dump"),
         new("daemon", OptionKind.Value, ["true", "false"], "dump"),
         new("watcher", OptionKind.Value, ["true", "false"], "dump"),
