@@ -5,6 +5,10 @@
 
 ## Unreleased
 
+- The HTTP remote cache asks for HTTP/2, so one TLS connection carries many requests at once; a server that does
+  not offer HTTP/2 is still reached over HTTP/1.1. Another connection opens only when a server's limit of
+  concurrent streams is reached.
+
 - The Cadre Celeste graph is saved incrementally: in one transaction over the file it was loaded from, only the nodes
   that changed are written, and the dependency lists only of nodes whose dependencies changed; pruned nodes are deleted.
   The store's schema is 3 (nodes keyed by kind and name). Each save gives the file a new generation, and an incremental
