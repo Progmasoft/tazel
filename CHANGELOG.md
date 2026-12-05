@@ -9,6 +9,12 @@
   not offer HTTP/2 is still reached over HTTP/1.1. Another connection opens only when a server's limit of
   concurrent streams is reached.
 
+- `tazel dump --cadre-celeste=<view>` shows the module's Cadre Celeste graph as the last build saved it, instead of a
+  placeholder: its file, revision, node count, the green, red and pruned counts of the last command, the counts by kind,
+  the dependencies, reverse dependencies and hashes, narrowed by `--filter`; in JSON too. `funcgraph` and the
+  `active-dirs` views say that the graph of builds keeps no such nodes yet. A node recorded after work outside the
+  engine, such as an action that ran, now counts as red.
+
 - The Cadre Celeste graph is saved incrementally: in one transaction over the file it was loaded from, only the nodes
   that changed are written, and the dependency lists only of nodes whose dependencies changed; pruned nodes are deleted.
   The store's schema is 3 (nodes keyed by kind and name). Each save gives the file a new generation, and an incremental
