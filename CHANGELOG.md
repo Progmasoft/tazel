@@ -5,6 +5,11 @@
 
 ## Unreleased
 
+- `tazel fetch` takes target patterns, as `bazel fetch` does: `tazel fetch //...` or `tazel fetch //app:server` fetches
+  only the modules of Tazel Portal Modules that those targets, the targets they depend on and the registered
+  toolchains are in, and names the ones it left. Without patterns it fetches everything the module depends on, as
+  before. Local modules are on disk already and load whole.
+
 - The Cadre Celeste graph is saved incrementally: in one transaction over the file it was loaded from, only the nodes
   that changed are written, and the dependency lists only of nodes whose dependencies changed; pruned nodes are deleted.
   The store's schema is 3 (nodes keyed by kind and name). Each save gives the file a new generation, and an incremental

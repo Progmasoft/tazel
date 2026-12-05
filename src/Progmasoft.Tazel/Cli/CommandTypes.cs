@@ -132,7 +132,11 @@ internal enum QueryKind
 internal sealed record QueryCommand(OutputOptions Output, QueryKind Kind, string Expression, BuildFlags Flags, string Format)
     : Command(Output);
 
-internal sealed record FetchCommand(OutputOptions Output, bool Locked = false, bool Frozen = false, bool Offline = false) : Command(Output);
+internal sealed record FetchCommand(OutputOptions Output, bool Locked = false, bool Frozen = false, bool Offline = false) : Command(Output)
+{
+    /// <summary>The target patterns; none fetches everything the module depends on.</summary>
+    public IReadOnlyList<string> Patterns { get; init; } = [];
+}
 
 /// <summary>Subcommand of <c>tazel modules</c>.</summary>
 internal enum ModulesAction

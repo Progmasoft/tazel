@@ -32,11 +32,12 @@ internal static class CommandMakers
         ["modules"] = MakeModules,
         ["update"] = MakeUpdate,
         ["explain"] = (scanned, output) => Explain(output, scanned.Positional, scanned.Has("short"), scanned.Has("long")),
-        ["fetch"] = (scanned, output) => Bare(scanned, new FetchCommand(
+        ["fetch"] = (scanned, output) => new FetchCommand(
             output,
             scanned.Has("locked") || scanned.Has("frozen"),
             scanned.Has("frozen"),
-            scanned.Has("offline") || scanned.Has("frozen"))),
+            scanned.Has("offline") || scanned.Has("frozen"))
+        { Patterns = scanned.Positional },
         ["vendor"] = (scanned, output) => Bare(scanned, new VendorCommand(output)),
         ["clean"] = (scanned, output) => Bare(scanned, new CleanCommand(output, scanned.Has("expunge"), scanned.Has("dry-run"))),
         ["trash"] = MakeTrash,
