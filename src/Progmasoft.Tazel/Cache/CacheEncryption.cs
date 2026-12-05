@@ -138,19 +138,15 @@ internal sealed class CacheEncryptionKey
         var next = new byte[ChunkLength];
         var sealedChunk = new byte[ChunkLength + TagLength];
         var length = await FillAsync(source, plain, cancel).ConfigureAwait(false);
-        for (long chunk = 0; ; chunk++)
+        var last = false;
+        for (long chunk = 0; !last; chunk++)
         {
             // A chunk is the last when nothing follows it, so a file of a whole number of chunks needs one read ahead.
             var nextLength = length == ChunkLength ? await FillAsync(source, next, cancel).ConfigureAwait(false) : 0;
-            var last = nextLength == 0;
+            last = nextLength == 0;
             aes.Encrypt(Nonce(index, chunk), plain.AsSpan(0, length), sealedChunk.AsSpan(0, length),
                 sealedChunk.AsSpan(length, TagLength), AdditionalData(path, last));
             await destination.WriteAsync(sealedChunk.AsMemory(0, length + TagLength), cancel).ConfigureAwait(false);
-            if (last)
-            {
-                return;
-            }
-
             (plain, next, length) = (next, plain, nextLength);
         }
     }
@@ -168,7 +164,8 @@ internal sealed class CacheEncryptionKey
         var next = new byte[ChunkLength + TagLength];
         var plain = new byte[ChunkLength];
         var length = await FillAsync(source, sealedChunk, cancel).ConfigureAwait(false);
-        for (long chunk = 0; ; chunk++)
+        var last = false;
+        for (long chunk = 0; !last; chunk++)
         {
             if (length < TagLength)
             {
@@ -176,7 +173,7 @@ internal sealed class CacheEncryptionKey
             }
 
             var nextLength = length == sealedChunk.Length ? await FillAsync(source, next, cancel).ConfigureAwait(false) : 0;
-            var last = nextLength == 0;
+            last = nextLength == 0;
             var plainLength = length - TagLength;
             try
             {
@@ -189,13 +186,10 @@ internal sealed class CacheEncryptionKey
             }
 
             await destination.WriteAsync(plain.AsMemory(0, plainLength), cancel).ConfigureAwait(false);
-            if (last)
-            {
-                return true;
-            }
-
             (sealedChunk, next, length) = (next, sealedChunk, nextLength);
         }
+
+        return true;
     }
 
     private static long Chunks(long plainLength) => plainLength == 0 ? 1 : ((plainLength - 1) / ChunkLength) + 1;
