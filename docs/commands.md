@@ -238,7 +238,10 @@ identical object does not run. Where the graph does not know an action, the reco
 as before. `--no-cache` and a module without a local cache neither read nor write the graph, and `tazel clean`
 removes it. A graph of another Tazel, or one that does not open, is replaced by an empty one with a status line. An
 action that no command asked for in 30 days leaves the graph when it is saved, with its key and the files only it
-depended on, so the actions of other configurations and of removed targets do not pile up.
+depended on, so the actions of other configurations and of removed targets do not pile up. `tazel dump
+--cadre-celeste=summary|count|deps|rdeps|value` shows this graph as the last build saved it, narrowed by `--filter` to
+the node keys the expression matches (`action:`, `actionkey:`, `file:`); `funcgraph` and the `active-dirs` views say
+that the graph of builds does not keep such nodes yet.
 
 Before any action runs, the build checks its outputs. Two actions that write the same file, two outputs whose paths
 differ only in case (on every host, so a module builds alike everywhere), and an output inside another output are each
