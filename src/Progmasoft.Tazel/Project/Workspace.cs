@@ -305,25 +305,15 @@ internal sealed class Workspace
     {
         ArgumentNullException.ThrowIfNull(labels);
         ArgumentNullException.ThrowIfNull(select);
-        var root = ModuleFiles.FindRoot(directory);
-        var main = await LoadModuleAsync(root, null, tazelVersion, root, build.Platform).ConfigureAwait(false);
-        var workspace = new Workspace(main) { _target = build.Platform };
-        await workspace.LoadDependenciesAsync(main, tazelVersion).ConfigureAwait(false);
         var report = status ?? (_ => { });
-        await workspace.LoadPackagesAsync(main, build, report).ConfigureAwait(false);
-        foreach (var module in workspace.External.Values.ToList())
-        {
-            await workspace.LoadPackagesAsync(module, build, report).ConfigureAwait(false);
-        }
-
-        var here = Path.GetRelativePath(root, Path.GetFullPath(directory)).Replace('\\', '/');
-        var herePackage = new PackageId(null, here == "." ? "" : here);
+        var (workspace, here) = await LoadLocalAsync(directory, build, tazelVersion, report).ConfigureAwait(false);
         if (workspace.PortalRequests.Count == 0)
         {
-            await workspace.LoadNamedPackagesAsync(build, labels, herePackage).ConfigureAwait(false);
+            await workspace.LoadNamedPackagesAsync(build, labels, here).ConfigureAwait(false);
             return (workspace, select(workspace), []);
         }
 
+        var main = workspace.Main;
         using var registries = Portal.Registries.For(main.Root, Path.Combine(main.Root, PortalDependencies.VendorDirectory), offline: false);
         var document = await workspace.LockedOrResolvedAsync(tazelVersion, registries, System.Threading.CancellationToken.None)
             .ConfigureAwait(false);
@@ -342,11 +332,39 @@ internal sealed class Workspace
         // The repositories the command line and the registered toolchains name come first, so their patterns select.
         foreach (var text in labels.Concat(main.Globals.toolchains?.Labels ?? []))
         {
-            await NeedAsync(RepositoryOf(text, herePackage, null)).ConfigureAwait(false);
+            await NeedAsync(RepositoryOf(text, here, null)).ConfigureAwait(false);
         }
 
-        await workspace.LoadNamedPackagesAsync(build, labels, herePackage).ConfigureAwait(false);
+        await workspace.LoadNamedPackagesAsync(build, labels, here).ConfigureAwait(false);
         var selected = select(workspace);
+        await workspace.WalkAsync(selected, NeedAsync, () => workspace.LoadNamedPackagesAsync(build, labels, here)).ConfigureAwait(false);
+        return (workspace, selected, pending.Values.OrderBy(module => module.Key, StringComparer.Ordinal).ToList());
+    }
+
+    /// <summary>The main module and its local modules with their packages, and the package of <paramref name="directory"/>.</summary>
+    private static async Task<(Workspace Workspace, PackageId Here)> LoadLocalAsync(
+        string directory, BuildContext build, Version tazelVersion, Action<string> report)
+    {
+        var root = ModuleFiles.FindRoot(directory);
+        var main = await LoadModuleAsync(root, null, tazelVersion, root, build.Platform).ConfigureAwait(false);
+        var workspace = new Workspace(main) { _target = build.Platform };
+        await workspace.LoadDependenciesAsync(main, tazelVersion).ConfigureAwait(false);
+        await workspace.LoadPackagesAsync(main, build, report).ConfigureAwait(false);
+        foreach (var module in workspace.External.Values.ToList())
+        {
+            await workspace.LoadPackagesAsync(module, build, report).ConfigureAwait(false);
+        }
+
+        var here = Path.GetRelativePath(root, Path.GetFullPath(directory)).Replace('\\', '/');
+        return (workspace, new PackageId(null, here == "." ? "" : here));
+    }
+
+    /// <summary>
+    /// Walks from <paramref name="selected"/> through what each target depends on, calling <paramref name="need"/>
+    /// with the repository of each dependency before it is looked up, and <paramref name="loadNamed"/> after.
+    /// </summary>
+    private async Task WalkAsync(IReadOnlyList<ProjectTarget> selected, Func<string?, Task> need, Func<Task> loadNamed)
+    {
         var queue = new Queue<ProjectTarget>(selected);
         var seen = new HashSet<ProjectTarget>(selected);
         while (queue.TryDequeue(out var target))
@@ -355,20 +373,16 @@ internal sealed class Workspace
                 .Concat(target.Settings is ZigModuleSettings zig ? zig.ModuleImports.Values : []).ToList();
             foreach (var text in texts)
             {
-                await NeedAsync(RepositoryOf(text, target.Label.Package, target.Module.Repository)).ConfigureAwait(false);
+                await need(RepositoryOf(text, target.Label.Package, target.Module.Repository)).ConfigureAwait(false);
             }
 
-            await workspace.LoadNamedPackagesAsync(build, labels, herePackage).ConfigureAwait(false);
-            foreach (var text in texts)
+            await loadNamed().ConfigureAwait(false);
+            foreach (var next in texts.Select(text => TargetOf(text, target)).OfType<TargetLabel>()
+                .Select(label => Targets.GetValueOrDefault(label)).OfType<ProjectTarget>().Where(seen.Add))
             {
-                if (TargetOf(text, target) is { } found && workspace.Targets.TryGetValue(found, out var next) && seen.Add(next))
-                {
-                    queue.Enqueue(next);
-                }
+                queue.Enqueue(next);
             }
         }
-
-        return (workspace, selected, pending.Values.OrderBy(module => module.Key, StringComparer.Ordinal).ToList());
     }
 
     // The repository a label names, or null for the main module and for text that is no single target's label.
