@@ -5,6 +5,12 @@
 
 ## Unreleased
 
+- On macOS, `tazel tool launch` skipped the working directory in `PATH` only when it was written exactly as the system
+  reports it; `/var/...` and `/private/var/...` now count as one directory, as every name of a directory does.
+- A heap limit of `--dotnet-settings` that the GC ignores without a word (the GC of macOS sets its limit only when a
+  process starts) is now error E0506, which names the `DOTNET_` variable to set instead; before, the command went on
+  without the limit.
+
 - The HTTP remote cache asks for HTTP/2, so one TLS connection carries many requests at once; a server that does
   not offer HTTP/2 is still reached over HTTP/1.1. Another connection opens only when a server's limit of
   concurrent streams is reached.
