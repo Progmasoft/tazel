@@ -311,6 +311,41 @@ public sealed class CadreCelesteWiringTests
     }
 
     [Fact]
+    public async Task TazelDumpShowsTheGraphTheLastBuildSaved()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var module = new TemporaryModule();
+        module.Write("MODULE.csx", TemporaryModule.ModuleFile).Write("in.txt", "i").Write("out.txt", "o");
+        Assert.Equal(["not in a module, so there is no graph to show"],
+            Cli.DumpCommands.GraphLines(Path.GetTempPath(), "summary", null));
+        Assert.Contains("a build writes it", Assert.Single(Cli.DumpCommands.GraphLines(module.Root, "summary", null)), StringComparison.Ordinal);
+
+        var action = new BuildAction
+        {
+            Kind = Driver.ActionKind.Step, Target = "//:copy", Description = "Copying", Command = ["cp", "in.txt", "out.txt"],
+            Directory = module.Root, Inputs = ["in.txt"], Outputs = ["out.txt"],
+        };
+        var graph = ActionGraph.Open(Path.Combine(module.Root, ".tazel"), new Digests());
+        await graph.RecordAsync(action, token);
+        graph.Save();
+
+        var summary = Cli.DumpCommands.GraphLines(module.Root, "summary", null);
+        Assert.Contains(summary, line => line.StartsWith("graph: ", StringComparison.Ordinal) && line.EndsWith("graph.sqlite3", StringComparison.Ordinal));
+        Assert.Contains("nodes:    4", summary);
+        Assert.Contains("red:      1 (in the last command)", summary);
+
+        var counts = Cli.DumpCommands.GraphLines(module.Root, "count", null);
+        Assert.Equal(["action: 1", "actionkey: 1", "file: 2"], counts.Skip(1));
+
+        var deps = Cli.DumpCommands.GraphLines(module.Root, "deps", "^action:");
+        var line = Assert.Single(deps.Skip(1));
+        Assert.StartsWith(ActionGraph.NodeOf(action).ToString(), line, StringComparison.Ordinal);
+        Assert.Contains("in.txt", line, StringComparison.Ordinal);
+
+        Assert.Contains("not kept", Assert.Single(Cli.DumpCommands.GraphLines(module.Root, "funcgraph", null)), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void AGraphThatDoesNotOpenIsReplacedAndSaidSo()
     {
         using var module = new TemporaryModule();
