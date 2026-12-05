@@ -52,7 +52,7 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
             TrashCommand trash => Task.FromResult(new TrashCommands(reporter).Run(trash)),
             TraceCommand trace => Task.FromResult(new TraceCommands(reporter, workingDirectory).Run(trace)),
             DoctorCommand => new DoctorCommands(reporter, TazelVersion).RunAsync(cancel),
-            DumpCommand dump => new DumpCommands(reporter).RunAsync(dump, cancel),
+            DumpCommand dump => new DumpCommands(reporter, workingDirectory).RunAsync(dump, cancel),
             IdeCompdbCommand compdb => new IdeCommands(reporter, workingDirectory, TazelVersion).CompdbAsync(compdb),
             DaemonCommand daemon => DaemonAsync(daemon, cancel),
             CustomCommandLine custom => CustomAsync(custom, cancel),

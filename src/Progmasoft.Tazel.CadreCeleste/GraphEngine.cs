@@ -342,6 +342,8 @@ public sealed class GraphEngine
             _nodes.TryGetValue(id, out previous);
         }
 
+        // Recomputed outside the engine: red, and pruned when its hash comes out the same.
+        Interlocked.Increment(ref _redEvaluations);
         StoreEvaluatedRecord(id, previous is { IsInput: false } ? previous : null, revision, hash, null, hash, depIds);
     }
 
