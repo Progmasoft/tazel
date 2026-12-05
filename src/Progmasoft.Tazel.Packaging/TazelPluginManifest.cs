@@ -69,12 +69,12 @@ public sealed record TazelPluginManifest(string Group, string Name, string Versi
 
     private void CheckIdentity(string shown)
     {
-        if (string.IsNullOrEmpty(Group) || !TazelPackageIdentity.IsGroup(Group))
+        if (!TazelPackageIdentity.IsGroup(Group))
         {
             throw new TazelPackageException($"{shown}: the group '{Group}' of its manifest is not names joined by dots");
         }
 
-        if (string.IsNullOrEmpty(Name) || !TazelPackageIdentity.IsName(Name))
+        if (!TazelPackageIdentity.IsName(Name))
         {
             throw new TazelPackageException($"{shown}: the name '{Name}' of its manifest is not a name");
         }

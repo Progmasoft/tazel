@@ -129,11 +129,14 @@ public static class TazelPackageArchive
                         throw new TazelPackageException($"{shown}: '{entry.Name}' is not below {top}/");
                     }
 
-                    total += Extract(entry, Path.Combine(work, Path.Combine(parts)), shown);
+                    // The size is checked before the bytes are written, so a huge entry is refused unwritten.
+                    total += entry.Length;
                     if (total > MaxUnpackedBytes)
                     {
                         throw new TazelPackageException($"{shown} unpacks to more than {MaxUnpackedBytes} bytes");
                     }
+
+                    Extract(entry, Path.Combine(work, Path.Combine(parts)), shown);
                 }
             }
 
@@ -177,12 +180,12 @@ public static class TazelPackageArchive
             : parts;
     }
 
-    private static long Extract(TarEntry entry, string target, string shown)
+    private static void Extract(TarEntry entry, string target, string shown)
     {
         if (entry.EntryType == TarEntryType.Directory)
         {
             Directory.CreateDirectory(target);
-            return 0;
+            return;
         }
 
         if (entry.EntryType is not (TarEntryType.RegularFile or TarEntryType.V7RegularFile))
@@ -190,15 +193,8 @@ public static class TazelPackageArchive
             throw new TazelPackageException($"{shown}: '{entry.Name}' is a {entry.EntryType}; an archive holds only files");
         }
 
-        // The size is checked before the bytes are written, so a huge entry is refused unwritten.
-        if (entry.Length > MaxUnpackedBytes)
-        {
-            throw new TazelPackageException($"{shown} unpacks to more than {MaxUnpackedBytes} bytes");
-        }
-
         Directory.CreateDirectory(Path.GetDirectoryName(target)!);
         entry.ExtractToFile(target, overwrite: false);
-        return entry.Length;
     }
 
     private static bool IsExecutable(string file) =>
