@@ -346,7 +346,9 @@ internal static partial class ErrorCodes
             "or ed25519+ml-dsa-65:, then the key in base64. A public key is 32 bytes for Ed25519, 1952 bytes for " +
             "ML-DSA-65 and both, Ed25519 first, for ed25519+ml-dsa-65; a signing key is a 32-byte seed for Ed25519 and " +
             "ML-DSA-65 and both seeds for ed25519+ml-dsa-65. rsa-4096: keys are no longer taken. tazel cache keygen " +
-            "makes a pair, ed25519+ml-dsa-65 by default.",
+            "makes a pair, ed25519+ml-dsa-65 by default. The EncryptionKey and the DecryptionKey start with ml-kem-768: " +
+            "and are the 1184-byte encapsulation key and the 64-byte seed of ML-KEM-768; tazel cache keygen " +
+            "--algorithm ml-kem-768 makes that pair.",
             "PublicKey = \"AAECAwQF...\"", "PublicKey = \"ed25519:AAECAwQF...\"", "MODULE.csx"),
         new(RegistriesInvalid, "a tazel_registries.txt file Tazel cannot read",
             "tazel_registries.txt lists numbered module registries in priority order (names may use any casing, or be quoted " +

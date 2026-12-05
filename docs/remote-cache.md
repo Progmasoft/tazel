@@ -90,3 +90,41 @@ cache = Cache.Define(new() {
 
 The public key belongs in `MODULE.csx`. Keep the signing key as a secret of the machines that write, such as the CI of
 the default branch.
+
+## Sealed results
+
+Signing says who wrote a result; it does not hide it. With sealing keys, the cache, and anyone between it and you, see
+only ciphertext:
+
+```text
+tazel cache keygen --algorithm=ml-kem-768   # prints an EncryptionKey and a DecryptionKey
+```
+
+```cs
+Remote = Remote.From("https://cache.example.com", new() {
+    Write = Environment.GetEnvironmentVariable("CI") == "true",
+    EncryptionKey = "ml-kem-768:…",                                              // the writers
+    DecryptionKey = Environment.GetEnvironmentVariable("TAZEL_CACHE_DECRYPTION_KEY") // the readers only
+})
+```
+
+- A writer with an `EncryptionKey` gives each result a secret of its own:
+  - it encapsulates a fresh ML-KEM-768 (FIPS 203) secret to the key;
+  - it derives an AES-256 key from that secret with HKDF-SHA-256, bound to the action's key;
+  - it seals every file of the result with AES-256-GCM, in chunks of 64 KiB;
+  - it stores the encapsulation as one more file of the result.
+- A chunk is bound to its file, its place in the file and the end of the file. A sealed file therefore cannot be
+  changed, cut short, reordered, or passed off as another file of the result.
+- A reader with a `DecryptionKey` takes only results sealed for it; a reader without one takes no sealed result. Either
+  way, a result it cannot open is said once as a warning, and the actions run here.
+- The cache still sees the paths of the files and their exact sizes. It does not see their content, nor
+  the inputs the compiler found by itself.
+- Signing and sealing go together. A signature covers the encapsulation and the sealed files, so a reader who trusts
+  the `PublicKey` knows who sealed what it opens.
+- Sealed files are new each time, so the cache keeps a copy per result and does not share identical files across
+  results.
+- `tazel cache validate --remote` checks that the DecryptionKey opens what the EncryptionKey seals.
+- Sealing does not depend on the transport. A cache read without TLS still shows only ciphertext, with the paths,
+  the sizes and the action keys in the clear; for those to stay private too, read over TLS or SSH.
+
+The EncryptionKey may be public; the DecryptionKey is the secret of every machine that reads.
