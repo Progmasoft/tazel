@@ -147,12 +147,13 @@ internal sealed class CacheKey
         }
 
         var labelled = Labelled(message);
-        // Both halves are checked, the second even when the first fails, so the time says nothing of which.
+        // Both halves are checked, the second even when the first fails, so the time says nothing of which: each is
+        // computed on its own line before they are combined.
         var classical = VerifyEd25519(Bytes.AsSpan(0, Ed25519KeyLength).ToArray(), labelled,
             signature.AsSpan(0, Ed25519SignatureLength).ToArray());
         var postQuantum = VerifyMlDsa65(Bytes.AsSpan(Ed25519KeyLength).ToArray(), labelled,
             signature.AsSpan(Ed25519SignatureLength).ToArray());
-        return classical & postQuantum;
+        return classical && postQuantum;
     }
 
     private static (byte[] Public, byte[] Signing) GenerateEd25519()
