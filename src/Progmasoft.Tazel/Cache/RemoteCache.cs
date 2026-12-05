@@ -16,6 +16,11 @@ namespace Progmasoft.Tazel.Cache;
 /// results at <c>/ac/&lt;sha256&gt;</c> and file contents at <c>/cas/&lt;sha256&gt;</c>, read with GET and HEAD and written
 /// with PUT.
 /// </summary>
+/// <remarks>
+/// Requests ask for HTTP/2 and fall back to HTTP/1.1 when the server does not offer it in ALPN, so one TLS connection
+/// carries many requests at once. A plain <c>http://</c> loopback cache, as in tests, stays on HTTP/1.1, since HTTP/2
+/// without TLS is never tried.
+/// </remarks>
 internal sealed class RemoteCache : IDisposable
 {
     private readonly HttpClient _http;
@@ -35,8 +40,13 @@ internal sealed class RemoteCache : IDisposable
 
         Address = address;
         _base = address.ToString().TrimEnd('/');
-        _http = handler is null ? new HttpClient() : new HttpClient(handler);
-        _http.Timeout = TimeSpan.FromMinutes(5);
+        // More connections open only when a server's limit of concurrent streams is reached on the first one.
+        _http = new HttpClient(handler ?? new SocketsHttpHandler { EnableMultipleHttp2Connections = true })
+        {
+            Timeout = TimeSpan.FromMinutes(5),
+            DefaultRequestVersion = HttpVersion.Version20,
+            DefaultVersionPolicy = HttpVersionPolicy.RequestVersionOrLower,
+        };
         _http.DefaultRequestHeaders.UserAgent.ParseAdd($"tazel/{Cli.Commands.TazelVersion.ToString(3)}");
         if (token is { Length: > 0 })
         {
@@ -59,7 +69,11 @@ internal sealed class RemoteCache : IDisposable
     /// <summary>Whether the cache holds the content <paramref name="hash"/>.</summary>
     public async Task<bool> HasContentAsync(string hash, CancellationToken cancel)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Head, $"{_base}/cas/{hash}");
+        using var request = new HttpRequestMessage(HttpMethod.Head, $"{_base}/cas/{hash}")
+        {
+            Version = _http.DefaultRequestVersion,
+            VersionPolicy = _http.DefaultVersionPolicy,
+        };
         using var response = await _http.SendAsync(request, cancel).ConfigureAwait(false);
         if (response.StatusCode == HttpStatusCode.NotFound)
         {
