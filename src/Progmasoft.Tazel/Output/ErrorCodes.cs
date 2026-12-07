@@ -92,6 +92,7 @@ internal static partial class ErrorCodes
     public const string License = "E0509";
     public const string RegistriesInvalid = "E0510";
     public const string Trash = "E0511";
+    public const string RemoteRequired = "E0512";
     public const string Label = "E0600";
 
     private const string Lexer = "the text files: tazel_custom.txt, tazel_options.txt and tazel_envs.txt";
@@ -343,9 +344,11 @@ internal static partial class ErrorCodes
             "microvm-network: true;", "microvm-network: false;", "MODULE.csx, BUILD.csx and builds"),
         new(CacheKey, "a key of the remote cache Tazel cannot read",
             "The PublicKey and the SigningKey of Remote.From in MODULE.csx name their algorithm: ed25519:, ml-dsa-65: " +
-            "or ed25519+ml-dsa-65:, then the key in base64. A public key is 32 bytes for Ed25519, 1952 bytes for " +
-            "ML-DSA-65 and both, Ed25519 first, for ed25519+ml-dsa-65; a signing key is a 32-byte seed for Ed25519 and " +
-            "ML-DSA-65 and both seeds for ed25519+ml-dsa-65. rsa-4096: keys are no longer taken. tazel cache keygen " +
+            "ml-dsa-87:, ed25519+ml-dsa-65: or ecdsa-p384:, then the key in base64. A public key is 32 bytes for " +
+            "Ed25519, 1952 bytes for ML-DSA-65, 2592 bytes for ML-DSA-87 and both, Ed25519 first, for " +
+            "ed25519+ml-dsa-65; a signing key is a 32-byte seed for Ed25519 and ML-DSA and both seeds for " +
+            "ed25519+ml-dsa-65. An ecdsa-p384 public key is a DER SubjectPublicKeyInfo of the curve P-384 and its " +
+            "signing key an unencrypted DER PKCS#8 key. rsa-4096: and ecdsa-p256: keys are not taken. tazel cache keygen " +
             "makes a pair, ed25519+ml-dsa-65 by default. The EncryptionKey and the DecryptionKey start with ml-kem-768: " +
             "and are the 1184-byte encapsulation key and the 64-byte seed of ML-KEM-768; tazel cache keygen " +
             "--algorithm ml-kem-768 makes that pair.",
@@ -360,6 +363,14 @@ internal static partial class ErrorCodes
             "SHA-256 of its contents. An entry is never overwritten, a restore needs the module's .tazel/ to be gone, and " +
             "a fingerprint is given by at least 8 of its digits. A refused operation changes nothing.",
             "tazel trash restore 3fa", "tazel trash restore 3fa2c41b", "tazel trash"),
+        new(RemoteRequired, "an action would run on this machine under --remote-required",
+            "--remote-required means that nothing executes on this machine: every action that is not a cache hit runs on " +
+            "the remote executor (Execution.Remote in MODULE.csx, or --remote-executor). Only a hermetic action runs " +
+            "remotely: its program is one of its inputs, and its command names no path of this host. Actions of the host's " +
+            "own tools, steps of plugins, and actions whose remote run fails for a reason other than their exit status are " +
+            "refused before or during the build, each named with the reason.",
+            "tazel build --remote-required //app", "tazel build --remote-required --remote-executor=grpcs://build.example.com //app",
+            "MODULE.csx, BUILD.csx and builds"),
         new(Label, "a label Tazel cannot read",
             "A label names a target: //dir:name, //:name, :name in the current package, @dependency//dir:name; //dir/... " +
             "and //... are patterns of packages. Names hold letters, digits and _ + . -.",

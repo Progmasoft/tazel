@@ -60,6 +60,7 @@ internal static class CommandMakers
         ["custom-cmds"] = (scanned, output) => MakeValidate(scanned, output, ConfigurationKind.Custom),
         ["envs"] = (scanned, output) => MakeValidate(scanned, output, ConfigurationKind.Envs),
         ["cache"] = MakeCache,
+        ["toolchain"] = MakeToolchain,
     };
 
     /// <summary>Dispatches a scanned command to its typed maker, defaulting to <c>tazel help</c>.</summary>
@@ -504,7 +505,7 @@ internal static class CommandMakers
 
         if (scanned.Positional is not ["keygen"])
         {
-            throw new CommandLineException("tazel cache takes keygen [--algorithm ed25519+ml-dsa-65|ml-dsa|ml-dsa-65|ed25519|ml-kem-768], validate [--remote] or repair [--remote]");
+            throw new CommandLineException("tazel cache takes keygen [--algorithm ed25519+ml-dsa-65|ml-dsa|ml-dsa-65|ml-dsa-87|ed25519|ecdsa-p384|ml-kem-768], validate [--remote] or repair [--remote]");
         }
 
         if (scanned.Has("remote"))
@@ -521,6 +522,8 @@ internal static class CommandMakers
         {
             "ed25519" => Cache.SigningAlgorithm.Ed25519,
             "ml-dsa" or "ml-dsa-65" => Cache.SigningAlgorithm.MlDsa65,
+            "ml-dsa-87" => Cache.SigningAlgorithm.MlDsa87,
+            "ecdsa-p384" => Cache.SigningAlgorithm.EcdsaP384,
             _ => Cache.SigningAlgorithm.Ed25519MlDsa65,
         };
         return new CacheKeygenCommand(output, algorithm);
@@ -552,9 +555,39 @@ internal static class CommandMakers
                 : throw new CommandLineException($"--jobs takes a number from 1 to 4096, not '{jobsText}'");
         }
 
-        Platform? platform = scanned.Last("platform") is { } name && Platforms.TryParse(name, out var found) ? found : null;
+        int? remoteJobs = null;
+        if (scanned.Last("remote-jobs") is { } remoteJobsText)
+        {
+            remoteJobs = int.TryParse(remoteJobsText, NumberStyles.None, CultureInfo.InvariantCulture, out var parsed) && parsed is > 0 and <= 4096
+                ? parsed
+                : throw new CommandLineException($"--remote-jobs takes a number from 1 to 4096, not '{remoteJobsText}'");
+        }
+
+        if (scanned.Has("no-remote") && (scanned.Last("remote-cache") is not null || scanned.Last("remote-executor") is not null))
+        {
+            throw new CommandLineException("--no-remote cannot be used with --remote-cache or --remote-executor");
+        }
+
+        if (scanned.Has("no-remote") && scanned.Has("remote-required"))
+        {
+            throw new CommandLineException("--no-remote cannot be used with --remote-required, which needs a remote executor");
+        }
+
+        var (platform, platformName) = PlatformOf(scanned.Last("platform"));
         var flags = new BuildFlags
         {
+            RemoteCache = RemoteAddress(scanned.Last("remote-cache"), "--remote-cache"),
+            RemoteExecutor = RemoteAddress(scanned.Last("remote-executor"), "--remote-executor"),
+            NoRemote = scanned.Has("no-remote"),
+            RemoteDownload = scanned.Last("remote-download") switch
+            {
+                "all" => RemoteDownload.All,
+                "minimal" => throw new CommandLineException(
+                    "--remote-download=minimal arrives with on-demand downloads in a later Tazel; use all or toplevel"),
+                _ => RemoteDownload.TopLevel,
+            },
+            RemoteJobs = remoteJobs,
+            RemoteRequired = scanned.Has("remote-required"),
             Mode = scanned.Last("mode") switch
             {
                 "debug" => BuildMode.Debug,
@@ -562,6 +595,7 @@ internal static class CommandMakers
                 _ => null,
             },
             Platform = platform,
+            PlatformName = platformName,
             Jobs = jobs,
             KeepGoing = scanned.Has("keep-going"),
             Recompile = scanned.Has("recompile"),
@@ -579,6 +613,67 @@ internal static class CommandMakers
         flags.ZigCompilerOptions.AddRange(scanned.All("zig-compiler-options"));
         return flags;
     }
+
+    /// <summary>
+    /// What <c>--platform</c> names: a built-in platform, or the label or short name of one the module declares, which
+    /// is found once the module is loaded. Anything else is refused here, with the nearest built-in name.
+    /// </summary>
+    private static (Platform? Platform, string? Name) PlatformOf(string? text)
+    {
+        if (text is null)
+        {
+            return (null, null);
+        }
+
+        if (Platforms.TryParse(text, out var builtIn))
+        {
+            return (builtIn, null);
+        }
+
+        if (text.Contains("//", StringComparison.Ordinal) || Label.Labels.IsName(text))
+        {
+            return (null, text);
+        }
+
+        var near = Suggestions.Nearest(text, Platforms.Names);
+        throw new CommandLineException(
+            $"--platform takes a built-in platform ({string.Join(", ", Platforms.Names)}), the label of a platform of the " +
+            $"module or a name MODULE.csx gives one, not '{text}'{(near is null ? "" : $"; did you mean {near}?")}");
+    }
+
+    private static readonly string[] ToolchainActions = ["list", "which", "doctor"];
+
+    private static ToolchainCommand MakeToolchain(ScannedCommand scanned, OutputOptions output)
+    {
+        var word = scanned.Positional.Count > 0 ? scanned.Positional[0] : null;
+        var action = word switch
+        {
+            "list" => ToolchainAction.List,
+            "which" => ToolchainAction.Which,
+            "doctor" => ToolchainAction.Doctor,
+            _ => throw new CommandLineException(
+                $"tazel toolchain takes {string.Join(", ", ToolchainActions)}" +
+                (word is not null && Suggestions.Nearest(word, ToolchainActions) is { } near ? $"; did you mean {near}?" : "")),
+        };
+        if (scanned.Positional.Count > 1)
+        {
+            throw new CommandLineException($"tazel toolchain {word} takes no '{scanned.Positional[1]}'");
+        }
+
+        if (action != ToolchainAction.Which && scanned.Has("platform"))
+        {
+            throw new CommandLineException("--platform belongs to tazel toolchain which");
+        }
+
+        return new ToolchainCommand(output, action, Flags(scanned));
+    }
+
+    /// <summary>The address of <paramref name="option"/>: an absolute URL; what its scheme allows is checked with its settings.</summary>
+    private static Uri? RemoteAddress(string? text, string option) =>
+        text is null ? null
+        : Uri.TryCreate(text, UriKind.Absolute, out var address) && address.Scheme is "https" or "http" or "grpcs" or "grpc" or "grpc+unix"
+            ? address
+            : throw new CommandLineException($"{option} takes an https://, grpcs://, grpc:// or grpc+unix:// URL, not '{text}'");
 
     private static Command MakeShellCompletion(ScannedCommand scanned, OutputOptions output)
     {

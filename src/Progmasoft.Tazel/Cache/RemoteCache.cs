@@ -8,6 +8,7 @@ using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Threading;
 using System.Threading.Tasks;
+using Progmasoft.Tazel.Reapi;
 
 namespace Progmasoft.Tazel.Cache;
 
@@ -21,7 +22,7 @@ namespace Progmasoft.Tazel.Cache;
 /// carries many requests at once. A plain <c>http://</c> loopback cache, as in tests, stays on HTTP/1.1, since HTTP/2
 /// without TLS is never tried.
 /// </remarks>
-internal sealed class RemoteCache : IDisposable
+internal sealed class RemoteCache : IRemoteStore
 {
     private readonly HttpClient _http;
     private readonly string _base;
@@ -118,6 +119,27 @@ internal sealed class RemoteCache : IDisposable
     public Task<byte[]?> GetContentAsync(string hash, CancellationToken cancel) => GetAsync($"cas/{hash}", cancel);
 
     public void Dispose() => _http.Dispose();
+
+    string IRemoteStore.Host => Address.Host;
+
+    bool IRemoteStore.UsesActionDigests => false;
+
+    Task<byte[]?> IRemoteStore.GetActionAsync(Digest key, CancellationToken cancel) => GetActionAsync(key.Hash, cancel);
+
+    Task IRemoteStore.PutActionAsync(Digest key, byte[] message, CancellationToken cancel) => PutActionAsync(key.Hash, message, cancel);
+
+    Task<bool> IRemoteStore.HasContentAsync(Digest content, CancellationToken cancel) => HasContentAsync(content.Hash, cancel);
+
+    Task<bool> IRemoteStore.GetContentAsync(Digest content, Stream destination, CancellationToken cancel) =>
+        GetContentAsync(content.Hash, destination, cancel);
+
+    Task<byte[]?> IRemoteStore.GetContentAsync(Digest content, CancellationToken cancel) => GetContentAsync(content.Hash, cancel);
+
+    Task IRemoteStore.PutContentAsync(Digest content, string path, CancellationToken cancel) =>
+        PutContentAsync(content.Hash, path, cancel);
+
+    Task IRemoteStore.PutContentAsync(Digest content, byte[] bytes, CancellationToken cancel) =>
+        PutContentAsync(content.Hash, bytes, cancel);
 
     private async Task<byte[]?> GetAsync(string path, CancellationToken cancel)
     {

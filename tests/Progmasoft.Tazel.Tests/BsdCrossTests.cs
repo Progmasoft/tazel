@@ -35,7 +35,7 @@ public sealed class BsdCrossTests
                 using Progmasoft.Tazel.Dsl.Common;
                 Zig.Toolchain("zig", new()
                 {
-                    ExecutionPlatform = Platform.{{Host.Platform}},
+                    ExecutionPlatform = Platform.{{TemporaryModule.HostPlatformMember}},
                     TargetPlatform = Platform.{{member}},
                     Tools = new() { Zig = "zig" },
                 });
@@ -92,7 +92,7 @@ public sealed class BsdCrossTests
                 using Progmasoft.Tazel.Dsl.Common;
                 CC.Toolchain("bsd", new()
                 {
-                    ExecutionPlatform = Platform.{{Host.Platform}},
+                    ExecutionPlatform = Platform.{{TemporaryModule.HostPlatformMember}},
                     TargetPlatform = Platform.{{member}},
                     Tools = new() { CCompiler = "{{cc}}", CppCompiler = "{{cxx}}", Linker = "{{cxx}}", Archiver = "{{ar}}" },
                 });
@@ -112,6 +112,8 @@ public sealed class BsdCrossTests
     [Fact]
     public async Task ZigLinksNothingForDragonFlyAndSaysWhy()
     {
+        // The registered toolchain is resolved first, since its Sysroot is what lets zig link for DragonFly.
+        Assert.SkipWhen(Host.Which("zig") is null, "no zig on PATH");
         using var module = ZigModule("DragonFlyBSDAmd64", "Zig.Executable(\"app\", new() { RootSourceFile = \"main.zig\" });\n")
             .Write("main.zig", ZigProgram);
         var (status, output) = await module.TazelAsync(".", "build", "//:app", "--platform", "dragonfly-bsd-amd64");

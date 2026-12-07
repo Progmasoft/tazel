@@ -21,7 +21,7 @@ internal static class CommandLine
     /// <summary>The commands, as <c>tazel help</c> lists them.</summary>
     public static IReadOnlyList<string> Commands { get; } =
         ["build", "run", "test", "coverage", "query", "cquery", "aquery", "new", "init", "git", "log", "doctor", "dump", "ide", "modules", "update", "fetch", "vendor", "clean", "trash", "trace", "package", "custom",
-            "cache", "explain", "version", "help", "license", "shell-completion", "dotnet", "limited-time", "options", "custom-cmds", "envs", "tool", "ignore"];
+            "cache", "explain", "version", "help", "license", "shell-completion", "dotnet", "limited-time", "options", "custom-cmds", "envs", "tool", "ignore", "toolchain"];
 
     private static readonly string[] Building = ["build", "run", "test", "coverage", "cquery", "aquery", "ide"];
     private static readonly string[] LockScoped = ["build", "run", "test", "coverage", "fetch", "modules", "update"];
@@ -46,12 +46,19 @@ internal static class CommandLine
         new("verbose", OptionKind.Flag, null, "version"),
         new("message-format", OptionKind.Value, ["rich-stdio", "script-friendly-stdio", "jsonl", "xml"]),
         new("help", OptionKind.Flag, null),
-        new("platform", OptionKind.Value, Platforms.Names, Building),
+        // A built-in name, or a platform of the module: its label or a short name of MODULE.csx; CommandMakers checks it.
+        new("platform", OptionKind.Value, null, [.. Building, "toolchain"]),
         new("mode", OptionKind.Value, ["debug", "release"], Building),
         new("jobs", OptionKind.Value, null, Building),
         new("keep-going", OptionKind.Flag, null, Building),
         new("recompile", OptionKind.Flag, null, "build", "run", "test", "coverage"),
         new("no-cache", OptionKind.Flag, null, "build", "run", "test", "coverage"),
+        new("remote-cache", OptionKind.Value, null, "build", "run", "test", "coverage"),
+        new("remote-executor", OptionKind.Value, null, "build", "run", "test", "coverage"),
+        new("no-remote", OptionKind.Flag, null, "build", "run", "test", "coverage"),
+        new("remote-download", OptionKind.Value, ["all", "toplevel", "minimal"], "build", "run", "test", "coverage"),
+        new("remote-jobs", OptionKind.Value, null, "build", "run", "test", "coverage"),
+        new("remote-required", OptionKind.Flag, null, "build", "run", "test", "coverage"),
         new("locked", OptionKind.Flag, null, LockScoped),
         new("frozen", OptionKind.Flag, null, LockScoped),
         new("offline", OptionKind.Flag, null, LockScoped),
@@ -71,7 +78,7 @@ internal static class CommandLine
         new("expunge", OptionKind.Flag, null, "clean"),
         new("short", OptionKind.Flag, null, "help", "explain"),
         new("long", OptionKind.Flag, null, "help", "explain"),
-        new("algorithm", OptionKind.Value, ["ed25519+ml-dsa-65", "ml-dsa", "ml-dsa-65", "ed25519", "ml-kem-768"], "cache"),
+        new("algorithm", OptionKind.Value, ["ed25519+ml-dsa-65", "ml-dsa", "ml-dsa-65", "ml-dsa-87", "ed25519", "ecdsa-p384", "ml-kem-768"], "cache"),
         new("cadre-celeste", OptionKind.Value, DumpCommands.CadreCelesteViews, "dump"),
         new("daemon", OptionKind.Value, ["true", "false"], "dump"),
         new("watcher", OptionKind.Value, ["true", "false"], "dump"),

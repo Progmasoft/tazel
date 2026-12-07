@@ -120,8 +120,11 @@ public sealed class BuildContext
     /// <summary>The operating system of <see cref="Platform"/>.</summary>
     public OS OS => Platform.GetOS();
 
-    /// <summary>The architecture of <see cref="Platform"/>.</summary>
+    /// <summary>The architecture of <see cref="Platform"/>; a CPU a module declares has none: read <c>Platform.Cpu</c>.</summary>
     public Arch Arch => Platform.GetArch();
+
+    /// <summary>The C library of <see cref="Platform"/>.</summary>
+    public Abi Abi => Platform.Abi;
 }
 
 /// <summary>What a <c>BUILD.csx</c> sees beyond its imports.</summary>

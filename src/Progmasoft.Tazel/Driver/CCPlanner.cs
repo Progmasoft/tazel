@@ -48,6 +48,13 @@ internal sealed partial class Planner
     private TargetProducts PlanCC(ProjectTarget target)
     {
         var settings = (CCSettings)target.Settings;
+        if (Options.Platform.Cpu.Settings.ClangTriple is null)
+        {
+            throw new ProjectException(
+                $"{target.Place}: {target.Label} is C-family, and the CPU {Options.Platform.Cpu.Label} of " +
+                $"{Options.Platform.Name()} has no ClangTriple; set ClangTriple in its Cpu.Define");
+        }
+
         var toolchain = Toolchains.CC(target.Family);
         var products = new TargetProducts();
         var sources = FileSets.Resolve(settings.Sources, target.PackageDirectory, Layout.MainRoot, target.Place);
@@ -160,6 +167,7 @@ internal sealed partial class Planner
         var command = new List<string>(compiler.Command);
         command.AddRange(ModeFlags());
         command.AddRange(ReproducibleCompileFlags(compiler));
+        command.AddRange(PlatformFlags(compiler, context.Toolchain));
         command.AddRange(Flags(context.Features, ActionOf(language)));
         if (context.Pic)
         {
@@ -311,6 +319,12 @@ internal sealed partial class Planner
             {
                 command.Add($"-Wl,-soname,{soname}");
             }
+
+            if (IsMinGW)
+            {
+                // The MinGW linker writes the import library only when asked to.
+                command.Add($"-Wl,--out-implib,{linkWith}");
+            }
         }
 
         products.Library = linkWith;
@@ -340,6 +354,7 @@ internal sealed partial class Planner
         var command = new List<string>(toolchain.Linker.Command);
         command.AddRange(ModeFlags());
         command.AddRange(ReproducibleLinkFlags(toolchain.Linker));
+        command.AddRange(PlatformFlags(toolchain.Linker, toolchain));
         command.AddRange(Flags(features, shared ? CCAction.CppLinkSharedLibrary : CCAction.CppLinkExecutable));
         var (output, after) = shared
             ? SharedLibraryOutput(target, (CCSharedLibrarySettings)settings, products, directory, command)
@@ -455,7 +470,7 @@ internal sealed partial class Planner
         if (IsClang(linker))
         {
             // link.exe and lld-link take /Brepro; the MinGW driver links with ld, which has its own switch.
-            return TargetsMinGW(linker) ? ["-Wl,--no-insert-timestamp"] : ["-Wl,/Brepro"];
+            return IsMinGW || TargetsMinGW(linker) ? ["-Wl,--no-insert-timestamp"] : ["-Wl,/Brepro"];
         }
 
         var name = Path.GetFileNameWithoutExtension(linker.Program);
@@ -463,6 +478,57 @@ internal sealed partial class Planner
             ? ["-Wl,--no-insert-timestamp"]
             : [];
     }
+
+    /// <summary>
+    /// What compiling and linking take for the platform and the toolchain: for a CPU a module declares, the target
+    /// (<c>--target</c> for clang, <c>-target</c> for zig cc; a gcc is a cross compiler of its own) and the CPU's
+    /// CompilerOptions; then the toolchain's Sysroot. The toolchain's features come after, so they may override.
+    /// </summary>
+    private List<string> PlatformFlags(Tool tool, CCToolchain toolchain)
+    {
+        var flags = new List<string>();
+        var platform = Options.Platform;
+        if (!platform.Cpu.IsBuiltIn)
+        {
+            var arch = platform.Cpu.Settings.ClangTriple!;
+            if (IsZigCC(tool))
+            {
+                flags.AddRange(["-target", ZigStyleTriple(arch, platform)]);
+            }
+            else if (IsClang(tool))
+            {
+                flags.Add("--target=" + ClangTriple(arch, platform));
+            }
+
+            flags.AddRange(platform.Cpu.Settings.CompilerOptions);
+        }
+
+        if (toolchain.Sysroot is { } sysroot)
+        {
+            flags.Add("--sysroot=" + sysroot);
+        }
+
+        return flags;
+    }
+
+    /// <summary>The target triple clang takes for <paramref name="arch"/> on <paramref name="platform"/>, such as <c>riscv64-unknown-linux-musl</c>.</summary>
+    internal static string ClangTriple(string arch, Platform platform)
+    {
+        ArgumentNullException.ThrowIfNull(platform);
+        var system = platform.GetOS() switch
+        {
+            OS.Linux => "unknown-linux",
+            OS.Windows => "pc-windows",
+            OS.MacOS => "apple-macos",
+            OS.FreeBSD => "unknown-freebsd",
+            OS.OpenBSD => "unknown-openbsd",
+            _ => "unknown-dragonfly",
+        };
+        return $"{arch}-{system}{AbiSuffix(platform.Abi)}";
+    }
+
+    private static bool IsZigCC(Tool tool) =>
+        tool.Prefix.Count > 0 && Path.GetFileNameWithoutExtension(tool.Program).Equals("zig", StringComparison.Ordinal);
 
     private static bool IsClang(Tool tool) =>
         Path.GetFileNameWithoutExtension(tool.Program).Contains("clang", StringComparison.Ordinal);

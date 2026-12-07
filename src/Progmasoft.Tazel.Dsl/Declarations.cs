@@ -62,8 +62,17 @@ internal sealed record TargetDeclaration(
 internal sealed record ToolchainDeclaration(
     Family Family, string Name, string Label, object Settings, string File, int Line);
 
+/// <summary>
+/// A platform, CPU, constraint setting or constraint value as a project file declared it; <paramref name="Value"/> is
+/// the object its declaration returned.
+/// </summary>
+internal sealed record DefinitionDeclaration(string Name, object Value, string File, int Line);
+
 /// <summary>What one project file declares while it runs.</summary>
-internal sealed class DeclarationScope(string packagePath, string file)
+/// <param name="packagePath">The path of its package below the module root.</param>
+/// <param name="file">How messages name the file.</param>
+/// <param name="repository">The repository of its module; null for the main module.</param>
+internal sealed class DeclarationScope(string packagePath, string file, string? repository = null)
 {
     private readonly HashSet<string> _names = new(StringComparer.Ordinal);
 
@@ -71,11 +80,19 @@ internal sealed class DeclarationScope(string packagePath, string file)
 
     public string File { get; } = file;
 
+    public string? Repository { get; } = repository;
+
     public List<TargetDeclaration> Targets { get; } = [];
 
     public List<ToolchainDeclaration> Toolchains { get; } = [];
 
+    /// <summary>The platforms, CPUs and constraints the file declares, in order.</summary>
+    public List<DefinitionDeclaration> Definitions { get; } = [];
+
     public string LabelOf(string name) => PackagePath.Length == 0 ? $"//:{name}" : $"//{PackagePath}:{name}";
+
+    /// <summary>The label of <paramref name="name"/> with the repository of its module, the same in every module.</summary>
+    public string CanonicalLabelOf(string name) => Repository is null ? LabelOf(name) : $"@{Repository}{LabelOf(name)}";
 
     public string Claim(string name, int line)
     {
@@ -114,7 +131,7 @@ internal static class Declarations
     private static readonly AsyncLocal<DeclarationScope?> CurrentScope = new();
 
     public static DeclarationScope Current =>
-        CurrentScope.Value ?? throw new DslException("targets and toolchains are declared in a BUILD.csx");
+        CurrentScope.Value ?? throw new DslException("targets, toolchains, platforms and constraints are declared in a BUILD.csx");
 
     /// <summary>Makes <paramref name="scope"/> the file that is running until the result is disposed.</summary>
     public static IDisposable Enter(DeclarationScope scope)
@@ -147,6 +164,20 @@ internal static class Declarations
 
         var label = scope.Claim(name, line);
         scope.Toolchains.Add(new ToolchainDeclaration(family, name, label, settings, scope.File, line));
+    }
+
+    /// <summary>
+    /// Declares a platform, CPU or constraint named <paramref name="name"/> in the file that is running: claims the
+    /// name and makes the value from its canonical label.
+    /// </summary>
+    public static T Define<T>(string name, int line, Func<string, T> make)
+        where T : class
+    {
+        var scope = Current;
+        scope.Claim(name, line);
+        var value = make(scope.CanonicalLabelOf(name));
+        scope.Definitions.Add(new DefinitionDeclaration(name, value, scope.File, line));
+        return value;
     }
 
     private sealed class Restore(Action undo) : IDisposable

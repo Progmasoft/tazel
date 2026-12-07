@@ -16,15 +16,25 @@ namespace Progmasoft.Tazel.Driver;
 /// action starts unless <c>keepGoing</c> asks for it; those running are let finish, so no compiler is left writing
 /// behind the back of the command.
 /// </summary>
+/// <remarks>
+/// With remote <c>execution</c>, an action that may run remotely takes one of <c>remoteJobs</c> slots instead of a local
+/// one, since it does not use this machine's cores (Remote.md §4, "Scheduling"); if it comes back to run here, it waits
+/// for a local slot too.
+/// </remarks>
 internal sealed class Executor(
     int jobs, bool keepGoing, ActionCache cache, Reporter reporter, Cache.RemoteActions? remote = null,
     CachePolicy policy = CachePolicy.Normal, string? scratch = null, RebuildReasonLog? reasons = null, BuildTimeline? timeline = null,
-    ActionGraph? graph = null)
+    ActionGraph? graph = null, Cache.RemoteExecution? execution = null, int remoteJobs = 64)
 {
     private readonly System.Collections.Concurrent.ConcurrentDictionary<BuildAction, bool> _made = new();
     private int _done;
     private int _failed;
     private int _graphGreen;
+    private int _ranRemotely;
+    private SemaphoreSlim? _slots;
+
+    /// <summary>How many actions ran on the remote executor.</summary>
+    public int RanRemotely => _ranRemotely;
 
     /// <summary>How many actions the Cadre Celeste graph found current, without the action cache.</summary>
     public int GraphGreen => _graphGreen;
@@ -66,6 +76,8 @@ internal sealed class Executor(
         var total = all.Count;
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancel);
         using var slots = new SemaphoreSlim(Math.Max(1, jobs));
+        using var remoteSlots = new SemaphoreSlim(Math.Max(1, remoteJobs));
+        _slots = slots;
         var tasks = new Dictionary<BuildAction, Lazy<Task<bool>>>();
         foreach (var action in all)
         {
@@ -84,14 +96,16 @@ internal sealed class Executor(
                 return false;
             }
 
-            await slots.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+            var remotely = execution is not null && execution.WhyLocal(action) is null;
+            var gate = remotely ? remoteSlots : slots;
+            await gate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
             try
             {
-                return !stop.IsCancellationRequested && await MakeAsync(action, total, stop).ConfigureAwait(false);
+                return !stop.IsCancellationRequested && await MakeAsync(action, total, stop, remotely).ConfigureAwait(false);
             }
             finally
             {
-                slots.Release();
+                gate.Release();
             }
         }
     }
@@ -100,7 +114,7 @@ internal sealed class Executor(
     /// Makes <paramref name="action"/>: it is current here, or the remote cache has its outputs, or it runs, and then the
     /// caches record it.
     /// </summary>
-    private async Task<bool> MakeAsync(BuildAction action, int total, CancellationTokenSource stop)
+    private async Task<bool> MakeAsync(BuildAction action, int total, CancellationTokenSource stop, bool remotely)
     {
         var forced = Forced(action);
         // Cadre Celeste first: a green action is current without reading a file (CadreCeleste.md, "Wiring into builds").
@@ -133,7 +147,7 @@ internal sealed class Executor(
         var ok = false;
         try
         {
-            ok = await RunStaleAsync(action, total, stop, forced).ConfigureAwait(false);
+            ok = await RunStaleAsync(action, total, stop, forced, remotely).ConfigureAwait(false);
             return ok;
         }
         finally
@@ -143,7 +157,7 @@ internal sealed class Executor(
     }
 
     /// <summary>Runs <paramref name="action"/>, found not current, or takes its outputs from the remote cache.</summary>
-    private async Task<bool> RunStaleAsync(BuildAction action, int total, CancellationTokenSource stop, bool forced)
+    private async Task<bool> RunStaleAsync(BuildAction action, int total, CancellationTokenSource stop, bool forced, bool remotely)
     {
         foreach (var output in action.Outputs)
         {
@@ -176,7 +190,34 @@ internal sealed class Executor(
             return true;
         }
 
-        var result = await RunAsync(action, forced, stop.Token).ConfigureAwait(false);
+        if (execution is { Required: true } && !remotely)
+        {
+            await FailedAsync(action, new ProcessResult(1,
+                $"it must run remotely under --remote-required, and cannot: {execution.WhyLocal(action)}\n"), stop).ConfigureAwait(false);
+            return false;
+        }
+
+        ProcessResult? result = null;
+        if (remotely)
+        {
+            try
+            {
+                result = (await execution!.RunAsync(action, forced, stop.Token).ConfigureAwait(false)).Result;
+            }
+            catch (Cache.RemoteRequiredException error)
+            {
+                await FailedAsync(action, new ProcessResult(1, error.Message + "\n"), stop).ConfigureAwait(false);
+                return false;
+            }
+            catch (OperationCanceledException) when (stop.IsCancellationRequested)
+            {
+                return false;
+            }
+        }
+
+        var ranRemotely = result is not null;
+        result ??= remotely ? await RunWithLocalSlotAsync(action, forced, stop.Token).ConfigureAwait(false)
+            : await RunAsync(action, forced, stop.Token).ConfigureAwait(false);
         if (action.LogFile is { } log && !result.Canceled)
         {
             await WriteLogAsync(action, action.Full(log), result).ConfigureAwait(false);
@@ -197,9 +238,29 @@ internal sealed class Executor(
             await remote.StoreAsync(action, stop.Token).ConfigureAwait(false);
         }
 
-        Made(action, total, action.Description, result.Output, record: false);
+        if (ranRemotely)
+        {
+            Interlocked.Increment(ref _ranRemotely);
+        }
+
+        Made(action, total, ranRemotely ? $"{action.Description} (remote, sandbox: server's own)" : action.Description,
+            result.Output, record: false);
         await RecordInGraphAsync(action, writes, CancellationToken.None).ConfigureAwait(false);
         return true;
+    }
+
+    /// <summary>Runs here an action that held a remote slot, once a local one is free.</summary>
+    private async Task<ProcessResult> RunWithLocalSlotAsync(BuildAction action, bool forced, CancellationToken cancel)
+    {
+        await _slots!.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+        try
+        {
+            return await RunAsync(action, forced, cancel).ConfigureAwait(false);
+        }
+        finally
+        {
+            _slots.Release();
+        }
     }
 
     /// <summary>

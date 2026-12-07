@@ -38,7 +38,14 @@ internal sealed record BuildFlags
 {
     public BuildMode? Mode { get; init; }
 
+    /// <summary>The built-in platform <c>--platform</c> names, or null.</summary>
     public Platform? Platform { get; init; }
+
+    /// <summary>
+    /// What <c>--platform</c> names when it is not a built-in platform: the label of a platform a BUILD.csx declares, or
+    /// a short name MODULE.csx gives one; the module finds it.
+    /// </summary>
+    public string? PlatformName { get; init; }
 
     public int? Jobs { get; init; }
 
@@ -49,6 +56,24 @@ internal sealed record BuildFlags
 
     /// <summary><c>--no-cache</c>: every action and test runs, and no cache is read or written.</summary>
     public bool NoCache { get; init; }
+
+    /// <summary><c>--remote-cache=&lt;url&gt;</c>: the remote cache of this command, in place of MODULE.csx's.</summary>
+    public Uri? RemoteCache { get; init; }
+
+    /// <summary><c>--remote-executor=&lt;url&gt;</c>: the remote executor of this command, in place of MODULE.csx's.</summary>
+    public Uri? RemoteExecutor { get; init; }
+
+    /// <summary><c>--no-remote</c>: neither a remote cache nor a remote executor, for this command.</summary>
+    public bool NoRemote { get; init; }
+
+    /// <summary><c>--remote-download</c>: which outputs of remote actions come to this machine.</summary>
+    public RemoteDownload RemoteDownload { get; init; } = RemoteDownload.TopLevel;
+
+    /// <summary><c>--remote-jobs</c>: how many actions run remotely at once; default 64.</summary>
+    public int? RemoteJobs { get; init; }
+
+    /// <summary><c>--remote-required</c>: nothing executes on this machine (Remote.md §14).</summary>
+    public bool RemoteRequired { get; init; }
 
     /// <summary><c>--locked</c>: require <c>LOCK.sqlite3</c> to exist and match <c>MODULE.csx</c>.</summary>
     public bool Locked { get; init; }
@@ -72,6 +97,16 @@ internal sealed record BuildFlags
     public List<string> LinkerOptions { get; } = [];
 
     public List<string> ZigCompilerOptions { get; } = [];
+}
+
+/// <summary>Which outputs of remote actions a build downloads (Remote.md §5).</summary>
+internal enum RemoteDownload
+{
+    /// <summary>Every output.</summary>
+    All,
+
+    /// <summary>The outputs of the requested targets, and what a local action needs.</summary>
+    TopLevel,
 }
 
 /// <summary>A command line, read into what it asks for; later stages do not look at its text again.</summary>
@@ -238,6 +273,22 @@ internal sealed record DumpCommand(
 /// <summary><c>tazel ide compdb</c>: writes <c>compile_commands.json</c> for C/C++/ObjC tools.</summary>
 internal sealed record IdeCompdbCommand(
     OutputOptions Output, IReadOnlyList<string> Labels, BuildFlags Flags, string? OutputPath) : Command(Output);
+
+/// <summary>Subcommand of <c>tazel toolchain</c>.</summary>
+internal enum ToolchainAction
+{
+    /// <summary>The registered toolchains and what each matches.</summary>
+    List,
+
+    /// <summary>The toolchain of each family a command would pick for a platform, and why.</summary>
+    Which,
+
+    /// <summary>The toolchains of this machine: versions, system roots, missing pieces.</summary>
+    Doctor,
+}
+
+/// <summary><c>tazel toolchain list|which|doctor</c>: what toolchains there are and which a build takes.</summary>
+internal sealed record ToolchainCommand(OutputOptions Output, ToolchainAction Action, BuildFlags Flags) : Command(Output);
 
 /// <summary><c>tazel cache keygen</c>: a key pair for signing the results of a remote cache.</summary>
 internal sealed record CacheKeygenCommand(OutputOptions Output, Cache.SigningAlgorithm Algorithm, bool Encryption = false) : Command(Output);

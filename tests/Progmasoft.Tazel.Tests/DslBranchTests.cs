@@ -65,8 +65,8 @@ public sealed class DslBranchTests
     }
 
     [Fact]
-    public void ANumberThatIsNoPlatformIsRefused() =>
-        Assert.Throws<ArgumentOutOfRangeException>(() => ((Platform)int.MaxValue).Name());
+    public void ANullPlatformIsRefused() =>
+        Assert.Throws<ArgumentNullException>(() => ((Platform)null!).Name());
 
     [Theory]
     [InlineData("https://cache.example.com", true)]
