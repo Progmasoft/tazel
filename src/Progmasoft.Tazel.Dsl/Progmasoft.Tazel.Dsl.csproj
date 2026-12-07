@@ -13,5 +13,6 @@
     <InternalsVisibleTo Include="tazel" />
     <InternalsVisibleTo Include="Progmasoft.Tazel.Tests" />
     <InternalsVisibleTo Include="Progmasoft.Tazel.PluginApi" />
+    <InternalsVisibleTo Include="tazel-plugin-host" />
   </ItemGroup>
 </Project>

@@ -204,17 +204,20 @@ internal sealed class Agent(IReadOnlyList<Share> shares)
                 switch (message?.Kind)
                 {
                     case MessageKind.Hello:
-                        await MicroVMProtocol.WriteAsync(stream, MessageKind.Ready, Encoding.UTF8.GetBytes(Version), CancellationToken.None)
+                        await MicroVMProtocol.WriteAsync(stream, MessageKind.Ready, Encoding.UTF8.GetBytes(MicroVMProtocol.ReadyText(Version)), CancellationToken.None)
                             .ConfigureAwait(false);
                         break;
                     case MessageKind.Run:
-                        await RunAsync(stream, MicroVMProtocol.DecodeRun(message.Value.Payload)).ConfigureAwait(false);
+                        await RunAsync(stream, MicroVMProtocol.DecodeRun(message.Value.Payload), interactive: false).ConfigureAwait(false);
+                        break;
+                    case MessageKind.Open:
+                        await RunAsync(stream, MicroVMProtocol.DecodeRun(message.Value.Payload), interactive: true).ConfigureAwait(false);
                         break;
                     case MessageKind.PowerOff:
                         off.Set();
                         break;
                     default:
-                        // A connection opens with Hello, Run or PowerOff; anything else is closed unanswered.
+                        // A connection opens with Hello, Run, Open or PowerOff; anything else is closed unanswered.
                         break;
                 }
             }
@@ -226,7 +229,7 @@ internal sealed class Agent(IReadOnlyList<Share> shares)
     }
 
     [System.Runtime.Versioning.SupportedOSPlatform("linux")]
-    private async Task RunAsync(VsockStream stream, RunRequest request)
+    private async Task RunAsync(VsockStream stream, RunRequest request, bool interactive)
     {
         if (request.Arguments.Count == 0)
         {
@@ -277,13 +280,17 @@ internal sealed class Agent(IReadOnlyList<Share> shares)
             return;
         }
 
-        process.StandardInput.Close();
+        if (!interactive)
+        {
+            process.StandardInput.Close();
+        }
+
         var stop = Task.Run(async () =>
         {
-            // The host sends Stop, or goes away, while the command runs.
+            // The host sends Stop, or goes away, while the command runs; an open command also gets its input.
             try
             {
-                await MicroVMProtocol.ReadAsync(stream, CancellationToken.None).ConfigureAwait(false);
+                await ForwardAsync(stream, interactive ? process.StandardInput.BaseStream : null).ConfigureAwait(false);
             }
             catch (Exception error) when (error is IOException or InvalidDataException or EndOfStreamException)
             {
@@ -303,6 +310,39 @@ internal sealed class Agent(IReadOnlyList<Share> shares)
         await MicroVMProtocol.WriteAsync(stream, MessageKind.Exit, MicroVMProtocol.EncodeStatus(process.ExitCode), CancellationToken.None)
             .ConfigureAwait(false);
         _ = stop;
+    }
+
+    /// <summary>
+    /// Reads what the host sends while a command runs, until it stops the command: Input goes to the command's standard
+    /// input and CloseInput ends it, for an open command; Stop, the end of the connection or anything else stops it.
+    /// </summary>
+    internal static async Task ForwardAsync(Stream from, Stream? input)
+    {
+        while (true)
+        {
+            var message = await MicroVMProtocol.ReadAsync(from, CancellationToken.None).ConfigureAwait(false);
+            switch (message?.Kind)
+            {
+                case MessageKind.Input when input is not null:
+                    try
+                    {
+                        await input.WriteAsync(message.Value.Payload).ConfigureAwait(false);
+                        await input.FlushAsync().ConfigureAwait(false);
+                    }
+                    catch (IOException)
+                    {
+                        // The command closed its input; what follows is dropped, as a pipe would.
+                    }
+
+                    break;
+                case MessageKind.CloseInput when input is not null:
+                    input.Close();
+                    input = null;
+                    break;
+                default:
+                    return;
+            }
+        }
     }
 
     [System.Runtime.Versioning.SupportedOSPlatform("linux")]

@@ -20,6 +20,12 @@ namespace Progmasoft.Tazel.MicroVM;
 /// <param name="Virtiofsd">The virtio-fs daemon of the host.</param>
 internal sealed record MicroVMFiles(string Kernel, string Initramfs, string Monitor, string Virtiofsd)
 {
+    /// <summary>
+    /// The identity of the guest: the SHA-256 of the image's SHA256SUMS and the monitor's release, so an action run
+    /// inside is not taken as current once either changes.
+    /// </summary>
+    public string Identity { get; init; } = "";
+
     /// <summary>The Cloud Hypervisor release Tazel runs, and the SHA-256 of its static x86_64 program.</summary>
     public const string MonitorVersion = "v55.0";
 
@@ -61,7 +67,18 @@ internal sealed record MicroVMFiles(string Kernel, string Initramfs, string Moni
             : new[] { "/usr/libexec/virtiofsd", "/usr/lib/virtiofsd", "/usr/lib/qemu/virtiofsd" }.FirstOrDefault(File.Exists)
               ?? Host.Which("virtiofsd")
               ?? throw new MicroVMException("virtiofsd is not installed; the MicroVM shares the module through it (the package is virtiofsd)");
-        return new MicroVMFiles(Path.Combine(image, "vmlinux"), Path.Combine(image, "initramfs.cpio.gz"), monitor, virtiofsd);
+        return new MicroVMFiles(Path.Combine(image, "vmlinux"), Path.Combine(image, "initramfs.cpio.gz"), monitor, virtiofsd)
+        {
+            Identity = IdentityOf(image),
+        };
+    }
+
+    /// <summary>The identity of the image in <paramref name="directory"/> with this Tazel's monitor; see <see cref="Identity"/>.</summary>
+    public static string IdentityOf(string directory)
+    {
+        var sums = File.ReadAllBytes(Path.Combine(directory, "SHA256SUMS"));
+        var monitor = System.Text.Encoding.UTF8.GetBytes($"\ncloud-hypervisor {MonitorVersion} {MonitorSha256}\n");
+        return Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData([.. sums, .. monitor]));
     }
 
     /// <summary>Checks that every file of an image matches its <c>SHA256SUMS</c>.</summary>

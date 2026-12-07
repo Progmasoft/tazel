@@ -12,6 +12,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Progmasoft.Tazel.Driver;
+using Progmasoft.Tazel.PluginHost;
 
 namespace Progmasoft.Tazel.MicroVM;
 
@@ -47,6 +48,7 @@ internal sealed class Sandbox : IAsyncDisposable
     private readonly Process _monitor;
     private readonly string _vsock;
     private readonly string _console;
+    private int _protocol = 1;
 
     private Sandbox(string runtime, Process monitor, string vsock, string console)
     {
@@ -131,8 +133,17 @@ internal sealed class Sandbox : IAsyncDisposable
     /// Runs <paramref name="arguments"/> in <paramref name="directory"/> inside, with <see cref="Environment"/>; what it
     /// prints goes to <paramref name="output"/> and <paramref name="errors"/>. Returns its exit status.
     /// </summary>
+    public Task<int> RunAsync(
+        IReadOnlyList<string> arguments, string directory, Stream output, Stream errors, CancellationToken cancel) =>
+        RunAsync(arguments, Environment, directory, output, errors, cancel);
+
+    /// <summary>
+    /// Runs <paramref name="arguments"/> in <paramref name="directory"/> inside, with exactly <paramref name="environment"/>;
+    /// what it prints goes to <paramref name="output"/> and <paramref name="errors"/>. Returns its exit status.
+    /// </summary>
     public async Task<int> RunAsync(
-        IReadOnlyList<string> arguments, string directory, Stream output, Stream errors, CancellationToken cancel)
+        IReadOnlyList<string> arguments, IReadOnlyDictionary<string, string> environment, string directory, Stream output, Stream errors,
+        CancellationToken cancel)
     {
         ArgumentNullException.ThrowIfNull(output);
         ArgumentNullException.ThrowIfNull(errors);
@@ -141,7 +152,7 @@ internal sealed class Sandbox : IAsyncDisposable
         await using (stream.ConfigureAwait(false))
         {
             await MicroVMProtocol.WriteAsync(stream, MessageKind.Run,
-                MicroVMProtocol.Encode(new RunRequest(arguments, Environment, directory)), cancel).ConfigureAwait(false);
+                MicroVMProtocol.Encode(new RunRequest(arguments, environment, directory)), cancel).ConfigureAwait(false);
             using var stop = cancel.Register(() => connection.Shutdown(SocketShutdown.Both));
             while (true)
             {
@@ -164,6 +175,34 @@ internal sealed class Sandbox : IAsyncDisposable
                         throw new MicroVMException($"the agent sent a message of the kind {message.Value.Kind}");
                 }
             }
+        }
+    }
+
+    /// <summary>
+    /// Starts <paramref name="arguments"/> inside with its standard input open, for the plugin host: what the session's
+    /// input stream is given goes to the command, its standard output comes out of the session's output stream, and its
+    /// standard error is kept as diagnostics. The agent must speak protocol 2.
+    /// </summary>
+    public async Task<IGuestSession> OpenAsync(
+        IReadOnlyList<string> arguments, IReadOnlyDictionary<string, string> environment, string directory, CancellationToken cancel)
+    {
+        if (_protocol < 2)
+        {
+            throw new MicroVMException("the guest image is older than this Tazel and cannot keep a command's input open; fetch or build the image again");
+        }
+
+        var connection = await ConnectAsync(cancel).ConfigureAwait(false);
+        try
+        {
+            var stream = new NetworkStream(connection, ownsSocket: true);
+            await MicroVMProtocol.WriteAsync(stream, MessageKind.Open,
+                MicroVMProtocol.Encode(new RunRequest(arguments, environment, directory)), cancel).ConfigureAwait(false);
+            return new GuestSession(stream, arguments[0], ConsoleTail);
+        }
+        catch
+        {
+            connection.Dispose();
+            throw;
         }
     }
 
@@ -278,8 +317,9 @@ internal sealed class Sandbox : IAsyncDisposable
                 await using (stream.ConfigureAwait(false))
                 {
                     await MicroVMProtocol.WriteAsync(stream, MessageKind.Hello, ReadOnlyMemory<byte>.Empty, cancel).ConfigureAwait(false);
-                    if (await MicroVMProtocol.ReadAsync(stream, cancel).ConfigureAwait(false) is { Kind: MessageKind.Ready })
+                    if (await MicroVMProtocol.ReadAsync(stream, cancel).ConfigureAwait(false) is { Kind: MessageKind.Ready } ready)
                     {
+                        _protocol = MicroVMProtocol.ProtocolOf(Encoding.UTF8.GetString(ready.Payload));
                         return;
                     }
                 }
@@ -360,5 +400,152 @@ internal sealed class Sandbox : IAsyncDisposable
         {
             // It ended by itself.
         }
+    }
+}
+
+/// <summary>One open command inside: the vsock connection of its session, read and written as streams.</summary>
+internal sealed class GuestSession : IGuestSession
+{
+    private readonly NetworkStream _stream;
+    private readonly string _program;
+    private readonly Func<string> _console;
+    private readonly ChunkReadStream _output = new();
+    private readonly PluginHost.BoundedTail _errors = new(64 * 1024);
+    private readonly SemaphoreSlim _write = new(1, 1);
+    private readonly StringBuilder _partial = new();
+
+    public GuestSession(NetworkStream stream, string program, Func<string> console)
+    {
+        _stream = stream;
+        _program = program;
+        _console = console;
+        Input = new MessageWriteStream(SendInputAsync);
+        Exited = ReadAsync();
+    }
+
+    public Stream Input { get; }
+
+    public Stream Output => _output;
+
+    public Task<int> Exited { get; }
+
+    public string Diagnostics => _errors.ToString();
+
+    public void Kill()
+    {
+        try
+        {
+            _stream.Socket.Shutdown(SocketShutdown.Both);
+        }
+        catch (Exception error) when (error is SocketException or ObjectDisposedException)
+        {
+            // Gone already.
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            await SendAsync(MessageKind.CloseInput, ReadOnlyMemory<byte>.Empty, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception error) when (error is IOException or SocketException or ObjectDisposedException)
+        {
+            // Gone already.
+        }
+
+        if (await Task.WhenAny(Exited, Task.Delay(TimeSpan.FromSeconds(5))).ConfigureAwait(false) != Exited)
+        {
+            Kill();
+        }
+
+        try
+        {
+            await Exited.ConfigureAwait(false);
+        }
+        catch (MicroVMException)
+        {
+            // It was stopped.
+        }
+
+        await _stream.DisposeAsync().ConfigureAwait(false);
+        _write.Dispose();
+    }
+
+    private Task SendInputAsync(ReadOnlyMemory<byte> data, CancellationToken cancel) => SendAsync(MessageKind.Input, data, cancel);
+
+    private async Task SendAsync(MessageKind kind, ReadOnlyMemory<byte> data, CancellationToken cancel)
+    {
+        await _write.WaitAsync(cancel).ConfigureAwait(false);
+        try
+        {
+            // A large write goes out in pieces, each within the agent's limit.
+            var offset = 0;
+            do
+            {
+                var count = Math.Min(data.Length - offset, MicroVMProtocol.MaxPayload);
+                await MicroVMProtocol.WriteAsync(_stream, kind, data.Slice(offset, count), cancel).ConfigureAwait(false);
+                offset += count;
+            }
+            while (offset < data.Length);
+        }
+        finally
+        {
+            _write.Release();
+        }
+    }
+
+    private async Task<int> ReadAsync()
+    {
+        try
+        {
+            while (true)
+            {
+                var message = await MicroVMProtocol.ReadAsync(_stream, CancellationToken.None).ConfigureAwait(false);
+                switch (message?.Kind)
+                {
+                    case MessageKind.Output when message.Value.Payload.Length > 0 && message.Value.Payload[0] == 1:
+                        _output.Add(message.Value.Payload.AsMemory(1));
+                        break;
+                    case MessageKind.Output when message.Value.Payload.Length > 0 && message.Value.Payload[0] == 2:
+                        Errors(message.Value.Payload.AsSpan(1));
+                        break;
+                    case MessageKind.Exit:
+                        return MicroVMProtocol.DecodeStatus(message.Value.Payload);
+                    case MessageKind.Error:
+                        throw new MicroVMException(Encoding.UTF8.GetString(message.Value.Payload));
+                    case null:
+                        throw new MicroVMException($"the MicroVM stopped answering while {_program} ran{_console()}");
+                    default:
+                        throw new MicroVMException($"the agent sent a message of the kind {message.Value.Kind}");
+                }
+            }
+        }
+        catch (Exception error) when (error is IOException or SocketException or InvalidDataException or EndOfStreamException or ObjectDisposedException)
+        {
+            throw new MicroVMException($"the connection to {_program} inside the MicroVM broke: {error.Message}", error);
+        }
+        finally
+        {
+            _output.Complete();
+        }
+    }
+
+    private void Errors(ReadOnlySpan<byte> bytes)
+    {
+        _partial.Append(Encoding.UTF8.GetString(bytes));
+        var text = _partial.ToString();
+        var end = text.LastIndexOf('\n');
+        if (end < 0)
+        {
+            return;
+        }
+
+        foreach (var line in text[..end].Split('\n'))
+        {
+            _errors.Add(line);
+        }
+
+        _partial.Clear().Append(text[(end + 1)..]);
     }
 }
