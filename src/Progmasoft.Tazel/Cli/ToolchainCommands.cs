@@ -80,11 +80,8 @@ internal sealed class ToolchainCommands(Reporter reporter, string workingDirecto
         return 0;
     }
 
-    private static string? SysrootOf(ProjectToolchain toolchain) => toolchain.Settings switch
-    {
-        CCToolchainSettings cc => cc.Sysroot,
-        _ => ((ZigToolchainSettings)toolchain.Settings).Sysroot,
-    };
+    private static string? SysrootOf(ProjectToolchain toolchain) =>
+        toolchain.Settings is CCToolchainSettings cc ? cc.Sysroot : ((ZigToolchainSettings)toolchain.Settings).Sysroot;
 
     private async Task<int> WhichAsync(BuildFlags flags)
     {
