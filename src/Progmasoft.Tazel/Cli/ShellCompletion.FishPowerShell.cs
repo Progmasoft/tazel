@@ -126,6 +126,10 @@ internal static class FishPowerShellCompletions
         sb.AppendLine("complete -c tazel -n '__tazel_needs_subcmd tool' -a 'launch create-wrapper'");
         AppendFishValueOption(sb, "__fish_seen_subcommand_from tool", "output-dir", null, "Output directory", shortOpt: "o", requireFiles: true);
         sb.AppendLine("complete -c tazel -n '__tazel_needs_subcmd ignore' -a 'create-from validate add delete del'");
+        sb.AppendLine($"complete -c tazel -n '__tazel_needs_subcmd doc' -a '{ShellCompletion.DocSubjects}'");
+        sb.AppendLine($"complete -c tazel -n '__fish_seen_subcommand_from doc; and __fish_seen_subcommand_from cli' -a '{string.Join(' ', CommandLine.Commands)}'");
+        sb.AppendLine("complete -c tazel -n '__fish_seen_subcommand_from doc' -l short -d 'Title and summary'");
+        sb.AppendLine("complete -c tazel -n '__fish_seen_subcommand_from doc' -l long -d 'The whole document'");
         sb.AppendLine("complete -c tazel -n '__tazel_needs_subcmd plugins' -a 'trust untrust trusted'");
         sb.AppendLine("complete -c tazel -n '__fish_seen_subcommand_from plugins; and __fish_seen_subcommand_from trust' -l allow-programs -d 'Let its steps run programs'");
         sb.AppendLine("complete -c tazel -n '__tazel_needs_subcmd toolchain' -a 'list which doctor'");
@@ -152,6 +156,8 @@ internal static class FishPowerShellCompletions
 
     internal static string PowerShell()
     {
+        var docSubjects = string.Join(", ", ShellCompletion.DocSubjects.Split(' ').Select(subject => $"'{subject}'"));
+        var psCommands = string.Join(", ", CommandLine.Commands.Select(command => $"'{command}'"));
         // Strictly compatible with Windows PowerShell 5.1 and later (no PowerShell 7-only syntax).
         var commandList = string.Join(", ", CommandLine.Commands.Select(c => $"'{c}'"));
         var globalList = string.Join(", ", ShellCompletion.GlobalFlags.Select(f => $"'{f}'"));
@@ -247,6 +253,7 @@ internal static class FishPowerShellCompletions
                         'ignore'           { if ($null -eq $subcmd) { $candidates += @('create-from', 'validate', 'add', 'delete', 'del') } }
                         'toolchain'        { if ($null -eq $subcmd) { $candidates += @('list', 'which', 'doctor') } elseif ($subcmd -eq 'which') { $candidates += @('--platform', '--mode') } }
                         'plugins'          { if ($null -eq $subcmd) { $candidates += @('trust', 'untrust', 'trusted') } elseif ($subcmd -eq 'trust') { $candidates += @('--allow-programs') } }
+                        'doc'              { $candidates += @('--short', '--long'); if ($null -eq $subcmd) { $candidates += @({{docSubjects}}) } elseif ($subcmd -eq 'cli') { $candidates += @({{psCommands}}) } }
                         'modules'          { $candidates += @('--locked', '--frozen', '--offline', '--all-features', '--duplicates', '-d', '--invert', '-i', '--depth', '--path', '--format'); if ($null -eq $subcmd) { $candidates += @('graph', 'deps', 'explain', 'tidy', 'resolve', 'diff', 'merge', 'export', 'verify') } }
                         'update'           { $candidates += @('--locked', '--frozen', '--offline') }
                         'fetch'            { $candidates += @('--locked', '--frozen', '--offline') }

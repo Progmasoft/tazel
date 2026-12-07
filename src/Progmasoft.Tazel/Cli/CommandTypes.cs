@@ -293,6 +293,9 @@ internal sealed record ToolchainCommand(OutputOptions Output, ToolchainAction Ac
 /// <summary><c>tazel plugins trust [--allow-programs] &lt;archive&gt;</c>, <c>untrust &lt;id|sha256&gt;</c> or <c>trusted</c>.</summary>
 internal sealed record PluginsCommand(OutputOptions Output, string Action, string? Argument, bool AllowPrograms) : Command(Output);
 
+/// <summary><c>tazel doc [&lt;subject&gt; [&lt;subtopic&gt;...]] [--short|--long]</c>.</summary>
+internal sealed record DocCommand(OutputOptions Output, string? Subject, IReadOnlyList<string> Path, HelpLength Length) : Command(Output);
+
 /// <summary><c>tazel cache keygen</c>: a key pair for signing the results of a remote cache.</summary>
 internal sealed record CacheKeygenCommand(OutputOptions Output, Cache.SigningAlgorithm Algorithm, bool Encryption = false) : Command(Output);
 

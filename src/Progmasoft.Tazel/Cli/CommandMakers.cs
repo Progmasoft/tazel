@@ -62,6 +62,7 @@ internal static class CommandMakers
         ["cache"] = MakeCache,
         ["toolchain"] = MakeToolchain,
         ["plugins"] = MakePlugins,
+        ["doc"] = MakeDoc,
     };
 
     /// <summary>Dispatches a scanned command to its typed maker, defaulting to <c>tazel help</c>.</summary>
@@ -640,6 +641,21 @@ internal static class CommandMakers
         throw new CommandLineException(
             $"--platform takes a built-in platform ({string.Join(", ", Platforms.Names)}), the label of a platform of the " +
             $"module or a name MODULE.csx gives one, not '{text}'{(near is null ? "" : $"; did you mean {near}?")}");
+    }
+
+    private static DocCommand MakeDoc(ScannedCommand scanned, OutputOptions output)
+    {
+        if (scanned.Has("short") && scanned.Has("long"))
+        {
+            throw new CommandLineException("--short and --long cannot be used together");
+        }
+
+        var length = scanned.Has("short") ? HelpLength.Short : scanned.Has("long") ? HelpLength.Long : HelpLength.Medium;
+        var subject = scanned.Positional.Count > 0 ? scanned.Positional[0] : null;
+        var path = scanned.Positional.Skip(1).ToList();
+        // Unknown subjects fail here, before anything is written to standard output.
+        _ = Documentation.Render(subject, path, length);
+        return new DocCommand(output, subject, path, length);
     }
 
     private static readonly string[] PluginsActions = ["trust", "untrust", "trusted"];

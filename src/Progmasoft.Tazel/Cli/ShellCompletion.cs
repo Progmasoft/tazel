@@ -100,6 +100,7 @@ internal static class ShellCompletion
         ("ignore", "Manage .tazelignore"),
         ("toolchain", "List toolchains, show which one a platform takes, and check this machine's"),
         ("plugins", "Trust, untrust and list the plugins that may run"),
+        ("doc", "Print the documentation as Markdown, offline"),
     ];
 
     /// <summary>Parses a shell name, case-sensitively.</summary>
@@ -124,6 +125,9 @@ internal static class ShellCompletion
                 return false;
         }
     }
+
+    /// <summary>The subjects of tazel doc, for completion: cli and the embedded documents.</summary>
+    internal static string DocSubjects => string.Join(' ', [Documentation.CliSubject, .. Documentation.Subjects]);
 
     /// <summary>Returns the completion script for <paramref name="shell"/>.</summary>
     public static string Generate(ShellKind shell) => shell switch
@@ -318,6 +322,10 @@ internal static class ShellCompletion
                     plugins)
                         if [[ -z "$subcmd" ]]; then words="$words trust untrust trusted"; elif [[ "$subcmd" == "trust" ]]; then words="$words --allow-programs"; fi
                         ;;
+                    doc)
+                        words="$words --short --long"
+                        if [[ -z "$subcmd" ]]; then words="$words {{DocSubjects}}"; elif [[ "$subcmd" == "cli" ]]; then words="$words {{commands}}"; fi
+                        ;;
                     limited-time)
                         if [[ -z "$subcmd" ]]; then words="$words C#"; fi
                         ;;
@@ -428,6 +436,9 @@ internal static class ShellCompletion
         sb.AppendLine("                    ;;");
         sb.AppendLine("                ignore)");
         sb.AppendLine("                    _arguments $global_opts '1:action:(create-from validate add delete del)'");
+        sb.AppendLine("                    ;;");
+        sb.AppendLine("                doc)");
+        sb.AppendLine($"                    _arguments $global_opts '--short[Title and summary]' '--long[The whole document]' '1:subject:({DocSubjects})' '*:command:({string.Join(' ', CommandLine.Commands)})'");
         sb.AppendLine("                    ;;");
         sb.AppendLine("                plugins)");
         sb.AppendLine("                    _arguments $global_opts '1:action:(trust untrust trusted)' '--allow-programs[Let its steps run programs]' '2:archive:_files'");
