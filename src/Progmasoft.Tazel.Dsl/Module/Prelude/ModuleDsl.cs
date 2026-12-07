@@ -136,8 +136,8 @@ public sealed class Dependencies
     }
 }
 
-/// <summary>Whether and how the module goes to Tazel Portal Modules.</summary>
-public sealed class PortalModulesSettings
+/// <summary>What <c>tazel package</c> writes and <c>tazel push</c> sends to Tazel Portal Modules.</summary>
+public sealed class ModuleArchiveSettings
 {
     /// <summary>Whether <c>tazel push</c> may push it; default: false.</summary>
     public bool Push { get; init; }
@@ -146,19 +146,19 @@ public sealed class PortalModulesSettings
     public Files Exclude { get; init; } = Files.None;
 }
 
-/// <summary>Whether and how the module goes to Tazel Portal Modules.</summary>
-public sealed class PortalModules
+/// <summary>What <c>tazel package</c> writes and <c>tazel push</c> sends to Tazel Portal Modules.</summary>
+public sealed class ModuleArchive
 {
-    private PortalModules(PortalModulesSettings settings) => Settings = settings;
+    private ModuleArchive(ModuleArchiveSettings settings) => Settings = settings;
 
     /// <summary>The settings.</summary>
-    public PortalModulesSettings Settings { get; }
+    public ModuleArchiveSettings Settings { get; }
 
-    /// <summary>The settings of this module.</summary>
-    public static PortalModules Define(PortalModulesSettings settings)
+    /// <summary>The settings of this module's archive.</summary>
+    public static ModuleArchive Define(ModuleArchiveSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
-        return new PortalModules(settings);
+        return new ModuleArchive(settings);
     }
 }
 
@@ -401,8 +401,8 @@ public sealed class ModuleGlobals
     /// <summary>The modules it depends on.</summary>
     public Dependencies? dependencies { get; set; }
 
-    /// <summary>Its settings for Tazel Portal Modules.</summary>
-    public PortalModules? portalModules { get; set; }
+    /// <summary>The archive <c>tazel package</c> writes and <c>tazel push</c> sends.</summary>
+    public ModuleArchive? moduleArchive { get; set; }
 
     /// <summary>Its cache.</summary>
     public Cache? cache { get; set; }

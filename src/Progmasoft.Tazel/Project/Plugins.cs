@@ -8,6 +8,7 @@ using System.Linq;
 using System.Text;
 using Progmasoft.Tazel.Archive;
 using Progmasoft.Tazel.Dsl.Module.Prelude;
+using ModuleArchive = Progmasoft.Tazel.Archive.ModuleArchive;
 using Progmasoft.Tazel.Packaging;
 using Progmasoft.Tazel.PluginApi;
 using Progmasoft.Tazel.PluginHost;
