@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Progmasoft.Tazel.Dsl.Common;
 
 namespace Progmasoft.Tazel.Dsl.Module.Prelude;
@@ -376,19 +377,114 @@ public sealed class Plugins
     }
 }
 
+/// <summary>The binary toolchain families Tazel fetches by itself (Platforms.md §3).</summary>
+public enum ToolchainKind
+{
+    /// <summary>Zig, which cross-compiles C, C++ and Zig for every built-in target.</summary>
+    Zig,
+
+    /// <summary>Progmasoft's LLVM builds (clang, lld, libc++).</summary>
+    Llvm,
+}
+
+/// <summary>A binary toolchain Tazel fetches by exact version and pins in <c>LOCK.sqlite3</c>.</summary>
+/// <param name="Kind">The toolchain family.</param>
+/// <param name="Version">The exact toolchain version, such as <c>0.15.2</c>.</param>
+public sealed record ToolchainFetch(ToolchainKind Kind, string Version);
+
+/// <summary>Declares toolchains Tazel fetches itself in <c>MODULE.csx</c>.</summary>
+public static class Toolchain
+{
+    /// <summary>Requests <paramref name="kind"/> at exact version <paramref name="version"/>.</summary>
+    public static ToolchainFetch Fetch(ToolchainKind kind, string version)
+    {
+        ArgumentNullException.ThrowIfNull(version);
+        if (!Enum.IsDefined(kind))
+        {
+            throw new DslException($"Toolchain.Fetch: unsupported toolchain kind '{kind}'");
+        }
+
+        if (version.Length == 0 || !version.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-' or '_' or '+'))
+        {
+            throw new DslException($"Toolchain.Fetch takes an exact version such as \"0.15.2\", not '{version}'");
+        }
+
+        return new ToolchainFetch(kind, version);
+    }
+}
+
+/// <summary>One item passed to <see cref="Toolchains.Define(ToolchainEntry[])"/>: a toolchain label or a <see cref="ToolchainFetch"/>.</summary>
+public sealed class ToolchainEntry
+{
+    private ToolchainEntry(string? label, ToolchainFetch? fetch)
+    {
+        Label = label;
+        Fetch = fetch;
+    }
+
+    /// <summary>The toolchain label when registered from a <c>BUILD.csx</c>, or null.</summary>
+    public string? Label { get; }
+
+    /// <summary>The fetched toolchain request when declared with <see cref="Toolchain.Fetch"/>, or null.</summary>
+    public ToolchainFetch? Fetch { get; }
+
+    /// <summary>Wraps a toolchain target label.</summary>
+    public static implicit operator ToolchainEntry(string label)
+    {
+        ArgumentNullException.ThrowIfNull(label);
+        return new ToolchainEntry(label, null);
+    }
+
+    /// <summary>Wraps a <see cref="Toolchain.Fetch"/> request.</summary>
+    public static implicit operator ToolchainEntry(ToolchainFetch fetch)
+    {
+        ArgumentNullException.ThrowIfNull(fetch);
+        return new ToolchainEntry(null, fetch);
+    }
+}
+
 /// <summary>The toolchains a module registers, in the order they are tried.</summary>
 public sealed class Toolchains
 {
-    private Toolchains(IReadOnlyList<string> labels) => Labels = labels;
+    private Toolchains(IReadOnlyList<string> labels, IReadOnlyList<ToolchainFetch> fetched)
+    {
+        Labels = labels;
+        Fetched = fetched;
+    }
 
     /// <summary>The labels of the toolchains.</summary>
     public IReadOnlyList<string> Labels { get; }
+
+    /// <summary>The toolchains Tazel fetches itself, in declaration order.</summary>
+    public IReadOnlyList<ToolchainFetch> Fetched { get; }
 
     /// <summary>Registers toolchains by label.</summary>
     public static Toolchains Define(params string[] labels)
     {
         ArgumentNullException.ThrowIfNull(labels);
-        return new Toolchains(labels);
+        return new Toolchains(labels, []);
+    }
+
+    /// <summary>Registers toolchains by label and/or <see cref="Toolchain.Fetch"/> requests.</summary>
+    public static Toolchains Define(params ToolchainEntry[] entries)
+    {
+        ArgumentNullException.ThrowIfNull(entries);
+        var labels = new List<string>();
+        var fetched = new List<ToolchainFetch>();
+        foreach (var entry in entries)
+        {
+            ArgumentNullException.ThrowIfNull(entry);
+            if (entry.Label is not null)
+            {
+                labels.Add(entry.Label);
+            }
+            else if (entry.Fetch is not null)
+            {
+                fetched.Add(entry.Fetch);
+            }
+        }
+
+        return new Toolchains(labels, fetched);
     }
 }
 

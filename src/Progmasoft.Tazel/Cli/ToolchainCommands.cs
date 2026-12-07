@@ -44,7 +44,7 @@ internal sealed class ToolchainCommands(Reporter reporter, string workingDirecto
         {
             ToolchainAction.List => ListAsync(),
             ToolchainAction.Which => WhichAsync(command.Flags),
-            ToolchainAction.Fetch => FetchAsync(),
+            ToolchainAction.Fetch => FetchAsync(cancel),
             _ => DoctorAsync(cancel),
         };
     }
@@ -62,7 +62,7 @@ internal sealed class ToolchainCommands(Reporter reporter, string workingDirecto
         return values.Where(ToolchainArchives.IsReference).Select(value => value!).Distinct(StringComparer.Ordinal);
     }
 
-    private async Task<int> FetchAsync()
+    private async Task<int> FetchAsync(CancellationToken cancel)
     {
         var workspace = await Workspace.LoadAsync(workingDirectory, new BuildContext(BuildMode.Debug, Host.Platform),
             tazelVersion, reporter.Status, []).ConfigureAwait(false);
@@ -75,6 +75,17 @@ internal sealed class ToolchainCommands(Reporter reporter, string workingDirecto
                 reporter.Status($"{toolchain.Label}: {path}");
                 fetched++;
             }
+        }
+
+        var declaredFetches = workspace.Main.Globals.toolchains?.Fetched ?? [];
+        foreach (var request in declaredFetches)
+        {
+            var result = await ToolchainFetcher.FetchAsync(request, workspace, Host.Platform, tazelVersion, cancel)
+                .ConfigureAwait(false);
+            reporter.Status(
+                $"Toolchain.Fetch({request.Kind}, {request.Version}): {result.BinaryPath} " +
+                $"({(result.FromLockfile ? "LOCK.sqlite3" : "pinned in LOCK.sqlite3")})");
+            fetched++;
         }
 
         reporter.Success(fetched == 0
@@ -91,7 +102,8 @@ internal sealed class ToolchainCommands(Reporter reporter, string workingDirecto
     {
         var workspace = await Workspace.LoadAsync(workingDirectory, new BuildContext(BuildMode.Debug, Host.Platform),
             tazelVersion, reporter.Status, []).ConfigureAwait(false);
-        if (workspace.Registered.Count == 0)
+        var declaredFetches = workspace.Main.Globals.toolchains?.Fetched ?? [];
+        if (workspace.Registered.Count == 0 && declaredFetches.Count == 0)
         {
             reporter.Plain($"MODULE.csx registers no toolchain: a build for this machine, {Host.Platform.Name()}, takes its own " +
                 "tools (tazel toolchain doctor lists them), and a build for any other platform needs a registered one");
@@ -109,8 +121,25 @@ internal sealed class ToolchainCommands(Reporter reporter, string workingDirecto
                 Describe(target), SysrootOf(toolchain) ?? "the compiler's own", here]);
         }
 
+        var lockPath = Path.Combine(workspace.Main.Root, Lock.Lockfile.FileName);
+        var lockDoc = File.Exists(lockPath) ? Lock.Lockfile.Read(lockPath) : null;
+        var hostKey = ToolchainFetcher.ZigHostKey(Host.Platform);
+        foreach (var fetch in declaredFetches)
+        {
+            var kind = fetch.Kind.ToString().ToLowerInvariant();
+            var pinned = hostKey is not null && (lockDoc?.PinnedToolchains.Any(t =>
+                string.Equals(t.Kind, kind, StringComparison.Ordinal) &&
+                string.Equals(t.Version, fetch.Version, StringComparison.Ordinal) &&
+                string.Equals(t.Host, hostKey, StringComparison.Ordinal)) ?? false);
+            var status = fetch.Kind == Dsl.Module.Prelude.ToolchainKind.Llvm
+                ? "not published yet"
+                : pinned ? "pinned in LOCK.sqlite3" : "not fetched yet (run tazel toolchain fetch)";
+            rows.Add([$"Toolchain.Fetch({fetch.Kind}, {fetch.Version})", fetch.Kind.ToString(), Describe(Host.Platform),
+                "all built-in targets", "bundled", status]);
+        }
+
         reporter.Table(["Toolchain", "Family", "Runs on", "Builds for", "Sysroot", "Runs here"], rows);
-        reporter.Status($"{rows.Count} registered toolchain{(rows.Count == 1 ? "" : "s")}, tried in this order; " +
+        reporter.Status($"{rows.Count} toolchain{(rows.Count == 1 ? "" : "s")}, tried in this order; " +
             "a toolchain matches a platform that has every constraint value of its Builds for");
         return 0;
     }
