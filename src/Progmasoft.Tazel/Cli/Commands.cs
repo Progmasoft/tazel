@@ -185,11 +185,6 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
     /// <summary>Says which settings of MODULE.csx this Tazel reads but does not act on, so none is taken for granted.</summary>
     private void WarnAboutWhatThisTazelDoesNotDo(Dsl.Module.Prelude.ModuleGlobals globals)
     {
-        if (globals.execution?.Settings.Remote is { } remote)
-        {
-            reporter.Warning($"MODULE.csx names the remote execution {remote.Url}; this Tazel runs every action on this machine");
-        }
-
         if (globals.execution?.Settings.Memory is not null)
         {
             reporter.Warning("MODULE.csx sets Execution.Memory; this Tazel limits the actions by Jobs only");
@@ -563,7 +558,7 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
         WarnAboutWhatThisTazelDoesNotDo(workspace.Main.Globals);
         var buildOptions = OptionsOf(flags, workspace.Main.Globals.execution?.Settings, kind, platform, mode);
         var selected = Select(new Selector(workspace, platform), labels, kind, platform);
-        var built = await RunBuildAsync(workspace, buildOptions, selected, kind, cancel).ConfigureAwait(false);
+        var built = await RunBuildAsync(workspace, buildOptions, flags, selected, kind, cancel).ConfigureAwait(false);
         return kind switch
         {
             BuildKind.Test or BuildKind.Coverage => await FinishTestsAsync(built, kind, cancel).ConfigureAwait(false),
@@ -617,7 +612,8 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
     }
 
     private async Task<Built> RunBuildAsync(
-        Workspace workspace, BuildOptions buildOptions, List<ProjectTarget> selected, BuildKind kind, CancellationToken cancel)
+        Workspace workspace, BuildOptions buildOptions, BuildFlags flags, List<ProjectTarget> selected, BuildKind kind,
+        CancellationToken cancel)
     {
         var chooser = new ToolchainChooser(workspace, buildOptions.Platform);
         var planner = new Planner(workspace, buildOptions, chooser);
@@ -632,10 +628,15 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
         reporter.Status($"building {selected.Count} target{(selected.Count == 1 ? "" : "s")}");
         var cacheSettings = workspace.Main.Globals.cache?.Settings;
         var digests = new Digests();
-        using var remoteCache = cacheSettings?.Remote is { } remote
-            ? new Cache.RemoteCache(remote.Url, remote.Settings.Token)
-            : null;
-        var remoteActions = remoteCache is null ? null : RemoteActionsOf(remoteCache, cacheSettings!.Remote!.Settings, digests);
+        var cacheRemote = RemoteOf(flags.NoRemote, flags.RemoteCache, cacheSettings?.Remote, "--remote-cache");
+        var executorRemote = RemoteOf(flags.NoRemote, flags.RemoteExecutor, workspace.Main.Globals.execution?.Settings.Remote,
+            "--remote-executor");
+        using var remoteCache = cacheRemote is null ? null : Cache.RemoteServices.OpenStore(cacheRemote);
+        var remoteActions = remoteCache is null ? null : RemoteActionsOf(remoteCache, cacheRemote!.Settings, digests);
+        using var executorClient = executorRemote is null ? null : Cache.RemoteServices.OpenReapi(executorRemote);
+        var execution = executorClient is null
+            ? null
+            : new Cache.RemoteExecution(executorClient, digests, reporter.Warning, flags.RemoteRequired, Host.Platform);
         var reasons = new RebuildReasonLog();
         var timeline = new BuildTimeline();
         using var store = ActionStore.Open(planner.Layout.Full(ModuleFiles.StateDirectory), reporter.Status);
@@ -644,9 +645,16 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
         var graph = localCache && buildOptions.CachePolicy != CachePolicy.NoCache
             ? ActionGraph.Open(planner.Layout.Full(ModuleFiles.StateDirectory), digests, reporter.Status)
             : null;
+        var actionCache = new ActionCache(digests, store, enabled: localCache);
+        if (flags.RemoteRequired)
+        {
+            CheckRemoteRequired(goals, execution, actionCache);
+        }
+
         var executor = new Executor(buildOptions.Jobs, buildOptions.KeepGoing || kind is BuildKind.Test or BuildKind.Coverage,
-            new ActionCache(digests, store, enabled: localCache), reporter, remoteActions, buildOptions.CachePolicy,
-            planner.Layout.Full($"{ModuleFiles.StateDirectory}/forced"), reasons, timeline, graph);
+            actionCache, reporter, remoteActions, buildOptions.CachePolicy,
+            planner.Layout.Full($"{ModuleFiles.StateDirectory}/forced"), reasons, timeline, graph, execution,
+            flags.RemoteJobs ?? 64);
         bool succeeded;
         try
         {
@@ -657,6 +665,11 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
             // What ran is worth explaining whether the build passed, failed or was stopped.
             WriteReasons(planner.Layout.Full(ModuleFiles.StateDirectory), reasons, timeline);
             SaveGraph(graph);
+        }
+
+        if (executor.RanRemotely > 0)
+        {
+            reporter.Status($"{executor.RanRemotely} action{(executor.RanRemotely == 1 ? "" : "s")} ran on the executor at {execution!.Host}");
         }
 
         if (executor.GraphGreen > 0)
@@ -698,8 +711,65 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
         }
     }
 
+    /// <summary>
+    /// The remote of a build: none with --no-remote, the address of <paramref name="option"/> when it is given, with the
+    /// keys of MODULE.csx's remote, else MODULE.csx's own.
+    /// </summary>
+    private static Dsl.Module.Prelude.Remote? RemoteOf(bool none, Uri? given, Dsl.Module.Prelude.Remote? module, string option)
+    {
+        if (none)
+        {
+            return null;
+        }
+
+        if (given is null)
+        {
+            return module;
+        }
+
+        try
+        {
+            return Dsl.Module.Prelude.Remote.From(given.OriginalString, Cache.RemoteServices.Retarget(given, module));
+        }
+        catch (DslException error)
+        {
+            throw new CommandLineException($"{option}: {error.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Under --remote-required, refuses a build that would run an action on this machine (Remote.md §14): there is no
+    /// executor, or an action that is not current here cannot run remotely. Every such action is named.
+    /// </summary>
+    private static void CheckRemoteRequired(IEnumerable<BuildAction> goals, Cache.RemoteExecution? execution, ActionCache actionCache)
+    {
+        if (execution is null)
+        {
+            throw new Cache.RemoteRequiredException(
+                "--remote-required needs a remote executor: Execution.Remote in MODULE.csx, or --remote-executor");
+        }
+
+        var all = new HashSet<BuildAction>();
+        foreach (var goal in goals)
+        {
+            Collect(goal, all);
+        }
+
+        var local = all.Where(action => actionCache.Why(action) is not null)
+            .Select(action => (action.Description, Why: execution.WhyLocal(action)))
+            .Where(entry => entry.Why is not null)
+            .OrderBy(entry => entry.Description, StringComparer.Ordinal)
+            .ToList();
+        if (local.Count > 0)
+        {
+            throw new Cache.RemoteRequiredException(
+                $"{local.Count} action{(local.Count == 1 ? "" : "s")} would run on this machine under --remote-required:\n  " +
+                string.Join("\n  ", local.Select(entry => $"{entry.Description}: {entry.Why}")));
+        }
+    }
+
     /// <summary>The remote cache as MODULE.csx sets it up, with its keys read.</summary>
-    private Cache.RemoteActions RemoteActionsOf(Cache.RemoteCache cache, Dsl.Module.Prelude.RemoteSettings settings, Digests digests)
+    private Cache.RemoteActions RemoteActionsOf(Cache.IRemoteStore cache, Dsl.Module.Prelude.RemoteSettings settings, Digests digests)
     {
         Cache.CacheKey? trusted, signing;
         Cache.CacheEncryptionKey? encrypting, decrypting;

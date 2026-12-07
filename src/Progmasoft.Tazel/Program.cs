@@ -87,6 +87,13 @@ internal static class Program
                 "A key with no name on it opens nothing, least of all a cache.");
             return 1;
         }
+        catch (Cache.RemoteRequiredException error)
+        {
+            reporter.Error(ErrorCodes.RemoteRequired, error.Message,
+                "tazel explain E0512 says what may run remotely; without --remote-required these actions run here",
+                "Tazel was told to keep its hands off this machine, and did.");
+            return 1;
+        }
         catch (LicenseException error)
         {
             reporter.Error(ErrorCodes.License, error.Message, "tazel explain E0509 says what an SPDX expression may hold",

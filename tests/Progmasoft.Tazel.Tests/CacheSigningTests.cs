@@ -129,7 +129,7 @@ public sealed class CacheSigningTests
         var (status, output) = await module.TazelAsync(".", "build", "//:app");
         Assert.Equal(1, status);
         Assert.Contains("error[E0505]", output, StringComparison.Ordinal);
-        Assert.Contains("does not start with ed25519:, ml-dsa-65: or ed25519+ml-dsa-65:", output, StringComparison.Ordinal);
+        Assert.Contains($"does not start with {CacheKey.Names}", output, StringComparison.Ordinal);
     }
 
     [Fact]

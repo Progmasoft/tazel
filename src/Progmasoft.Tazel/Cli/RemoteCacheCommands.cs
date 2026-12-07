@@ -33,29 +33,40 @@ internal sealed partial class Commands
 
     /// <summary>
     /// Whether the remote cache of MODULE.csx answers and its keys hold: a request for a key no action has, which a
-    /// cache that is reached and lets us in answers with 404; and the SigningKey, when there is one with a PublicKey,
-    /// signing what the PublicKey verifies. With <paramref name="repair"/>, results of this machine's valid records
-    /// that the cache lacks, or holds without a signature the PublicKey takes, are stored again.
+    /// cache that is reached and lets us in answers with 404; for a REAPI cache, its capabilities first (SHA-256, writes,
+    /// compression); and the SigningKey, when there is one with a PublicKey, signing what the PublicKey verifies. A
+    /// remote executor is asked whether it runs actions with SHA-256 digests. With <paramref name="repair"/>, results of
+    /// this machine's valid records that the cache lacks, or holds without a signature the PublicKey takes, are stored
+    /// again.
     /// </summary>
     private async Task<bool> RemoteCheckAsync(bool repair, CancellationToken cancel)
     {
         var main = await Workspace.LoadMainModuleAsync(workingDirectory, TazelVersion).ConfigureAwait(false);
+        var executorAnswers = main.Globals.execution?.Settings.Remote is not { } executor ||
+            await ExecutorCheckAsync(executor, cancel).ConfigureAwait(false);
         if (main.Globals.cache?.Settings.Remote is not { } remote)
         {
             reporter.Plain("remote cache: MODULE.csx sets none");
-            return true;
+            return executorAnswers;
         }
 
-        using var cache = new Cache.RemoteCache(remote.Url, remote.Settings.Token);
+        using var cache = Cache.RemoteServices.OpenStore(remote);
         try
         {
+            if (cache is Cache.ReapiStore reapi && !CacheCapabilitiesHold(reapi.Client,
+                    await reapi.Client.CapabilitiesAsync(cancel).ConfigureAwait(false), remote.Settings.Write))
+            {
+                return false;
+            }
+
             var probe = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
-            await cache.GetActionAsync(probe, cancel).ConfigureAwait(false);
-            reporter.Plain($"remote cache: {remote.Url.Host} answers and lets this machine in");
+            await cache.GetActionAsync(new Reapi.Digest(probe, 142), cancel).ConfigureAwait(false);
+            reporter.Plain($"remote cache: {cache.Host} answers and lets this machine in");
         }
-        catch (Exception error) when (error is Cache.RemoteCacheException or HttpRequestException or TaskCanceledException && !cancel.IsCancellationRequested)
+        catch (Exception error) when (error is Cache.RemoteCacheException or Reapi.GrpcException or HttpRequestException or
+                                          TaskCanceledException && !cancel.IsCancellationRequested)
         {
-            reporter.Error(ErrorCodes.CacheBroken, $"the remote cache at {remote.Url.Host} cannot be used: {error.Message}",
+            reporter.Error(ErrorCodes.CacheBroken, $"the remote cache at {cache.Host} cannot be used: {error.Message}",
                 "check its address, and the Token of Remote.From in MODULE.csx");
             return false;
         }
@@ -65,7 +76,57 @@ internal sealed partial class Commands
             return false;
         }
 
-        return !repair || await StoreMissingAsync(cache, remote.Settings, cancel).ConfigureAwait(false);
+        return (!repair || await StoreMissingAsync(cache, remote.Settings, cancel).ConfigureAwait(false)) && executorAnswers;
+    }
+
+    /// <summary>Says what a REAPI cache offers; false when it cannot serve Tazel, or a writer cannot write to it.</summary>
+    private bool CacheCapabilitiesHold(Reapi.ReapiClient client, Reapi.ServerCapabilities capabilities, bool write)
+    {
+        var api = capabilities.HighApi.Length > 0 ? $"REAPI {capabilities.LowApi} to {capabilities.HighApi}" : "REAPI";
+        reporter.Plain($"remote cache: {client.Host} speaks {api}; SHA-256: {(capabilities.CacheTakesSha256 ? "yes" : "no")}; " +
+            $"action cache writes: {(capabilities.UpdateEnabled ? "taken" : "refused")}; zstd: " +
+            $"{(capabilities.Compressors.Contains(Reapi.ServerCapabilities.Zstd) ? "offered, not used by this Tazel" : "not offered")}; " +
+            $"execution: {(capabilities.ExecEnabled ? "enabled" : "disabled")}");
+        if (!capabilities.HasCache || !capabilities.CacheTakesSha256)
+        {
+            reporter.Error(ErrorCodes.CacheBroken, $"the REAPI server at {client.Host} has no cache that takes SHA-256 digests",
+                "Tazel digests with SHA-256 only; point Remote.From at a cache that takes it");
+            return false;
+        }
+
+        if (write && !capabilities.UpdateEnabled)
+        {
+            reporter.Error(ErrorCodes.CacheBroken, $"Remote.From writes to {client.Host}, which does not let clients write its action cache",
+                "set Write = false, or let this client write on the server");
+            return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>Whether the remote executor of MODULE.csx answers and runs actions with SHA-256 digests.</summary>
+    private async Task<bool> ExecutorCheckAsync(Dsl.Module.Prelude.Remote executor, CancellationToken cancel)
+    {
+        try
+        {
+            using var client = Cache.RemoteServices.OpenReapi(executor);
+            var capabilities = await client.CapabilitiesAsync(cancel).ConfigureAwait(false);
+            if (capabilities is { HasExecution: true, ExecEnabled: true, ExecutionTakesSha256: true })
+            {
+                reporter.Plain($"remote executor: {client.Host} runs actions with SHA-256 digests");
+                return true;
+            }
+
+            reporter.Error(ErrorCodes.CacheBroken, $"the remote executor at {client.Host} does not run actions with SHA-256 digests",
+                "point Execution.Remote at a REAPI server whose execution is enabled");
+        }
+        catch (Exception error) when (error is Reapi.GrpcException or ProjectException)
+        {
+            reporter.Error(ErrorCodes.CacheBroken, $"the remote executor at {executor.Url} cannot be used: {error.Message}",
+                "check its address, and the Token of Execution.Remote in MODULE.csx");
+        }
+
+        return false;
     }
 
     private bool KeysMatch(Dsl.Module.Prelude.RemoteSettings settings)
@@ -129,7 +190,7 @@ internal sealed partial class Commands
     }
 
     // The valid local results of the module's targets for this machine, stored again where the cache lacks them.
-    private async Task<bool> StoreMissingAsync(Cache.RemoteCache cache, Dsl.Module.Prelude.RemoteSettings settings, CancellationToken cancel)
+    private async Task<bool> StoreMissingAsync(Cache.IRemoteStore cache, Dsl.Module.Prelude.RemoteSettings settings, CancellationToken cancel)
     {
         if (!settings.Write)
         {

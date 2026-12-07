@@ -25,6 +25,13 @@ internal static class Help
           --linker-options <option>     for every link
           --zig-compiler-options <opt>  for every zig command
         A list of values goes after = or : without spaces (--feature=asan,lto); \, is a comma of a value.
+        Remote options of build, run, test and coverage:
+          --remote-cache <url>          the remote cache of this command: https:// (HTTP) or grpcs:// (REAPI)
+          --remote-executor <url>       the REAPI executor of this command: grpcs://, grpc:// or grpc+unix://
+          --no-remote                   neither a remote cache nor a remote executor
+          --remote-download all|toplevel  which outputs of remote actions come here; default: toplevel
+          --remote-jobs <n>             how many actions run remotely at once; default: 64
+          --remote-required             nothing runs on this machine; an action that would is an error (E0512)
         """;
 
     private const string Labels = """
@@ -220,7 +227,7 @@ internal static class Help
             Prints what Tazel can do, or what one command does; --short is brief, default is medium, --long says more.
             """),
         ["cache"] = new("tazel cache keygen|validate|repair: keys of a remote cache, and checks of the caches.", """
-            tazel cache keygen [--algorithm ed25519+ml-dsa-65|ml-dsa|ml-dsa-65|ed25519|ml-kem-768]
+            tazel cache keygen [--algorithm ed25519+ml-dsa-65|ml-dsa|ml-dsa-65|ml-dsa-87|ed25519|ecdsa-p384|ml-kem-768]
             tazel cache validate [--remote]
             tazel cache repair [--remote]
 
@@ -228,7 +235,8 @@ internal static class Help
             the next build runs the action) or broken (unreadable, or the output gone or changed while its inputs are as
             recorded); test results are broken without their log; compiled project files when their metadata does not
             read. With --remote it reads MODULE.csx, asks the remote cache for a key no action has, and checks that the
-            SigningKey signs what the PublicKey verifies. repair removes what is broken and what writes left half done,
+            SigningKey signs what the PublicKey verifies; a REAPI cache or executor (grpcs://) is asked its capabilities:
+            SHA-256, action cache writes, compression and execution. repair removes what is broken and what writes left half done,
             never a stale record or an output; with --remote, and a cache that takes writes, it stores again the results
             of this machine's valid records, for its platform in debug, that the cache lacks or holds unsigned. repair
             takes the module's state lock, so it waits for a build that is running.
@@ -239,7 +247,9 @@ internal static class Help
             the PublicKey and takes only results signed by it. Keep the SigningKey secret, as a secret of your CI.
 
               --algorithm <name>  the algorithm; default: ed25519+ml-dsa-65, which needs both Ed25519 and ML-DSA-65
-                                  (FIPS 204) to verify. ml-dsa is ML-DSA-65 alone; ed25519 is Ed25519 alone.
+                                  (FIPS 204) to verify. ml-dsa is ML-DSA-65 alone; ml-dsa-87 is ML-DSA-87,
+                                  its highest category; ed25519 is Ed25519 alone; ecdsa-p384 is ECDSA on
+                                  P-384 with SHA-384 (FIPS 186-5).
                                   ml-kem-768 prints an EncryptionKey and a DecryptionKey instead: writers seal
                                   results with ML-KEM-768 (FIPS 203) and AES-256-GCM, and only the holders of the
                                   DecryptionKey read them.
