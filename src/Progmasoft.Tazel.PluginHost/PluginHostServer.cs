@@ -283,13 +283,15 @@ internal sealed class PluginHostServer(Stream input, Stream output, TextWriter d
         var (platform, mode) = BuildOf(request.Platform, request.Mode);
         var scope = new DeclarationScope(request.PackagePath, request.ShownPath);
         var module = new ModuleGlobals();
+        var settingsRegistry = new BuildSettingsRegistry(preResolvedWire: BuildSettingsRegistry.ParseWireEntries(request.Settings));
         try
         {
             var entry = Entry(request.Image, plugins);
             using (Declarations.Enter(scope))
+            using (settingsRegistry.Enter())
             using (EnvironmentValues.Enter(new RemoteEnvironment(this, id)))
             {
-                object globals = request.Kind == ScriptKind.Module ? module : new BuildGlobals(new BuildContext(mode, platform));
+                object globals = request.Kind == ScriptKind.Module ? module : new BuildGlobals(new BuildContext(mode, platform, settingsRegistry));
                 await entry([globals, null]).ConfigureAwait(false);
             }
         }

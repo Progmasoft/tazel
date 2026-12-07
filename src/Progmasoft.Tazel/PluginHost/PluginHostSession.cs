@@ -182,7 +182,7 @@ internal sealed class PluginHostSession : IScriptWorker, IAsyncDisposable
         ArgumentNullException.ThrowIfNull(scope);
         ArgumentNullException.ThrowIfNull(build);
         var request = new EvaluateRequest(ScriptKind.Build, shown, scope.PackagePath, image, PlatformWire.Encode(build.Platform), (int)build.Mode,
-            Plugins.Select(plugin => plugin.Id).ToList());
+            Plugins.Select(plugin => plugin.Id).ToList(), build.SettingsRegistry.AllWireEntries());
         var reply = await EvaluateAsync(request, environment, cancel).ConfigureAwait(false);
         if (reply.ModuleGlobals.Length != 0)
         {

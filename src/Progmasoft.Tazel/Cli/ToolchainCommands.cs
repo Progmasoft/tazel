@@ -89,7 +89,8 @@ internal sealed class ToolchainCommands(Reporter reporter, string workingDirecto
         var mode = flags.Mode ?? BuildMode.Debug;
         var platform = await PlatformChoice.ResolveAsync(flags, options.Platform, workingDirectory, mode, tazelVersion)
             .ConfigureAwait(false);
-        var workspace = await Workspace.LoadAsync(workingDirectory, new BuildContext(mode, platform), tazelVersion,
+        var settingsRegistry = new Dsl.Build.Prelude.BuildSettingsRegistry(flags.BuildSettings);
+        var workspace = await Workspace.LoadAsync(workingDirectory, new BuildContext(mode, platform, settingsRegistry), tazelVersion,
             reporter.Status, []).ConfigureAwait(false);
         var chooser = new ToolchainChooser(workspace, platform);
         reporter.Plain($"platform:     {Describe(platform)}");

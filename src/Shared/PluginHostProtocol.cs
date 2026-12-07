@@ -150,7 +150,8 @@ internal sealed record AppliedReply(IReadOnlyList<string> Imports);
 
 /// <summary>Runs a project file Tazel compiled, against the plugins named.</summary>
 internal sealed record EvaluateRequest(
-    ScriptKind Kind, string ShownPath, string PackagePath, byte[] Image, string Platform, int Mode, IReadOnlyList<string> PluginIds);
+    ScriptKind Kind, string ShownPath, string PackagePath, byte[] Image, string Platform, int Mode,
+    IReadOnlyList<string> PluginIds, IReadOnlyList<string>? Settings = null);
 
 /// <summary>A target a project file declared; <see cref="StepHandle"/> is non-zero for a step whose work stays in the worker.</summary>
 internal sealed record DeclaredTarget(int Family, int Kind, string Name, int Line, uint StepHandle, byte[] Settings);
@@ -164,7 +165,8 @@ internal sealed record EvaluatedReply(IReadOnlyList<DeclaredTarget> Targets, IRe
 /// <summary>Runs a step whose work stays in the worker.</summary>
 internal sealed record RunStepRequest(
     uint StepHandle, string Label, string ModuleRoot, string PackageDirectory, string OutputDirectory,
-    IReadOnlyList<string> Inputs, IReadOnlyDictionary<string, string> Dependencies, string Platform, int Mode);
+    IReadOnlyList<string> Inputs, IReadOnlyDictionary<string, string> Dependencies, string Platform, int Mode,
+    IReadOnlyList<string>? Settings = null);
 
 /// <summary>How a step ended, and what to say when it failed.</summary>
 internal sealed record StepDoneReply(StepOutcome Outcome, string Message);
@@ -417,6 +419,7 @@ internal static class PluginHostProtocol
         writer.String(request.Platform);
         writer.Int(request.Mode);
         writer.Strings(request.PluginIds);
+        writer.Strings(request.Settings ?? []);
         return writer.ToArray();
     }
 
@@ -431,7 +434,8 @@ internal static class PluginHostProtocol
         }
 
         var request = new EvaluateRequest(
-            (ScriptKind)kind, reader.String(), reader.String(), reader.Bytes(), reader.String(), reader.Int(), reader.Strings());
+            (ScriptKind)kind, reader.String(), reader.String(), reader.Bytes(), reader.String(), reader.Int(),
+            reader.Strings(), reader.Strings());
         reader.End();
         return request;
     }
@@ -502,6 +506,7 @@ internal static class PluginHostProtocol
         writer.Map(request.Dependencies);
         writer.String(request.Platform);
         writer.Int(request.Mode);
+        writer.Strings(request.Settings ?? []);
         return writer.ToArray();
     }
 
@@ -510,7 +515,7 @@ internal static class PluginHostProtocol
     {
         var reader = new PayloadReader(body);
         var request = new RunStepRequest(reader.UInt(), reader.String(), reader.String(), reader.String(), reader.String(),
-            reader.Strings(), reader.Map(), reader.String(), reader.Int());
+            reader.Strings(), reader.Map(), reader.String(), reader.Int(), reader.Strings());
         reader.End();
         return request;
     }

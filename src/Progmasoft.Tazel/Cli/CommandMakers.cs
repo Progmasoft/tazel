@@ -613,6 +613,7 @@ internal static class CommandMakers
         flags.CppCompilerOptions.AddRange(scanned.All("cpp-compiler-options"));
         flags.LinkerOptions.AddRange(scanned.All("linker-options"));
         flags.ZigCompilerOptions.AddRange(scanned.All("zig-compiler-options"));
+        flags.BuildSettings.AddRange(scanned.Settings);
         return flags;
     }
 
@@ -708,9 +709,12 @@ internal static class CommandMakers
             throw new CommandLineException($"tazel toolchain {word} takes no '{scanned.Positional[1]}'");
         }
 
-        if (action != ToolchainAction.Which && scanned.Has("platform"))
+        if (action != ToolchainAction.Which && (scanned.Has("platform") || scanned.Settings.Count > 0))
         {
-            throw new CommandLineException("--platform belongs to tazel toolchain which");
+            throw new CommandLineException(
+                scanned.Settings.Count > 0
+                    ? $"{scanned.Settings[0].Written} belongs to tazel toolchain which"
+                    : "--platform belongs to tazel toolchain which");
         }
 
         return new ToolchainCommand(output, action, Flags(scanned));

@@ -114,6 +114,12 @@ internal sealed class Workspace
     /// <summary>The toolchains the main module registers, in its order.</summary>
     public List<ProjectToolchain> Registered { get; } = [];
 
+    /// <summary>The build settings declared across loaded modules and their effective values.</summary>
+    public BuildSettingsRegistry SettingsRegistry { get; private set; } = BuildSettingsRegistry.Empty;
+
+    /// <summary>Non-default effective build settings sorted by canonical label as <c>label=value</c>.</summary>
+    public IReadOnlyList<string> NonDefaultBuildSettings => SettingsRegistry.NonDefaultWireEntries();
+
     /// <summary>Loads the module that <paramref name="directory"/> is in, with the modules it depends on.</summary>
     public static Task<Workspace> LoadAsync(
         string directory, BuildContext build, Version tazelVersion, Action<string>? status = null) =>
@@ -128,17 +134,27 @@ internal sealed class Workspace
     {
         var root = ModuleFiles.FindRoot(directory);
         var main = await LoadModuleAsync(root, null, tazelVersion, root, build.Platform).ConfigureAwait(false);
-        var workspace = new Workspace(main) { _target = build.Platform };
+        var workspace = new Workspace(main) { _target = build.Platform, SettingsRegistry = build.SettingsRegistry };
         await workspace.LoadDependenciesAsync(main, tazelVersion).ConfigureAwait(false);
         await workspace.LoadPortalModulesAsync(tazelVersion, offline: false).ConfigureAwait(false);
-        await workspace.LoadPackagesAsync(main, build, status ?? (_ => { })).ConfigureAwait(false);
         foreach (var module in workspace.External.Values)
         {
             await workspace.LoadPackagesAsync(module, build, status ?? (_ => { })).ConfigureAwait(false);
         }
 
+        await workspace.LoadPackagesAsync(main, build, status ?? (_ => { })).ConfigureAwait(false);
+
         var here = Path.GetRelativePath(root, Path.GetFullPath(directory)).Replace('\\', '/');
         await workspace.LoadNamedPackagesAsync(build, labels, new PackageId(null, here == "." ? "" : here)).ConfigureAwait(false);
+        try
+        {
+            build.SettingsRegistry.ValidateAllOverrides();
+        }
+        catch (BuildSettingCliException error)
+        {
+            throw new Cli.CommandLineException(error.Message, error);
+        }
+
         workspace.Resolve();
         return workspace;
     }
@@ -628,7 +644,29 @@ internal sealed class Workspace
 
     private async Task LoadPackageListAsync(LoadedModule module, IReadOnlyList<(string Path, string File)> packages, BuildContext build)
     {
+        // Evaluate the module root package first when present so root-level settings (//:name) are declared before subpackages read them.
+        var rootPackages = packages.Where(p => p.Path.Length == 0).ToList();
+        var otherPackages = packages.Where(p => p.Path.Length > 0).ToList();
+        if (rootPackages.Count > 0)
+        {
+            await LoadPackageBatchAsync(module, rootPackages, build).ConfigureAwait(false);
+        }
+
+        if (otherPackages.Count > 0)
+        {
+            await LoadPackageBatchAsync(module, otherPackages, build).ConfigureAwait(false);
+        }
+    }
+
+    private static string SettingsCacheKey(BuildSettingsRegistry registry) =>
+        registry.Overrides.Count == 0
+            ? ""
+            : string.Join('\n', registry.Overrides.Select(o => $"{o.Label}={(o.IsNegated ? "!false" : o.RawValue ?? "!true")}"));
+
+    private async Task LoadPackageBatchAsync(LoadedModule module, IReadOnlyList<(string Path, string File)> packages, BuildContext build)
+    {
         var worker = _workers.GetValueOrDefault(module.Repository ?? "");
+        var settingsKey = SettingsCacheKey(build.SettingsRegistry);
         var scopes = await Task.WhenAll(packages.Select(package => Task.Run(async () =>
         {
             var shown = module.Shown(FileSets.ToRoot(package.File, module.Root));
@@ -638,7 +676,7 @@ internal sealed class Workspace
             {
                 // Tazel compiles against the plugins' assemblies without loading them; the worker runs the image.
                 var image = ScriptHost.CompileForWorker(code, shown, typeof(BuildGlobals), worker.References, worker.Imports,
-                    worker.Identity, Main.Root);
+                    worker.Identity, Main.Root, settingsKey);
                 try
                 {
                     await worker.RunBuildAsync(shown, scope, image, build, module.Environment, System.Threading.CancellationToken.None)
@@ -652,9 +690,18 @@ internal sealed class Workspace
             else
             {
                 using (Declarations.Enter(scope))
+                using (build.SettingsRegistry.Enter())
                 using (Dsl.Environment.EnvironmentValues.Enter(module.Environment))
                 {
-                    await ScriptHost.RunAsync(code, shown, new BuildGlobals(build), Main.Root).ConfigureAwait(false);
+                    try
+                    {
+                        await ScriptHost.RunAsync(code, shown, new BuildGlobals(build), Main.Root, settingsKey: settingsKey)
+                            .ConfigureAwait(false);
+                    }
+                    catch (BuildSettingCliException error)
+                    {
+                        throw new Cli.CommandLineException(error.Message, error);
+                    }
                 }
             }
 
