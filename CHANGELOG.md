@@ -5,6 +5,43 @@
 
 ## Unreleased
 
+## 0.7.0 - 2026-12-07
+
+- Remote execution and remote caches over the Remote Execution API v2. A `Remote.From` address with `grpcs://`
+  (TLS), `grpc://` (plaintext, local networks only, no token or client certificate) or `grpc+unix://` is a REAPI
+  server such as bazel-remote, Buildbarn, NativeLink or BuildBuddy:
+  - as a cache, results go to its ActionCache under the digest of their `Action`, contents to its CAS (batched up to
+    the server's limit, ByteStream for large files); a server without a SHA-256 cache, or that refuses action cache
+    writes, is said once and the build goes on without it;
+  - as an executor (`Execution.Remote` in MODULE.csx, or `--remote-executor`), a hermetic action runs on the server:
+    its inputs are uploaded, the outputs are checked against their digests before they replace local files, and a
+    transient failure is retried twice and then runs here. An action that reads host tools, names host paths or has a
+    secret-looking environment variable stays local, and `log what-ran` says why.
+  - Built on Grpc.Net.Client and Google.Protobuf, with the REAPI `.proto` files vendored unmodified.
+- New options for `build`, `run`, `test` and `coverage`: `--remote-cache <url>`, `--remote-executor <url>`,
+  `--no-remote`, `--remote-download all|toplevel`, `--remote-jobs <n>` (64 by default) and `--remote-required`
+  (nothing runs on this machine; an action that would is `error[E0512]`).
+- `tazel cache keygen` and the cache keys add `ml-dsa-87` (FIPS 204) and `ecdsa-p384`; `ecdsa-p256` keys are refused
+  with a message saying so. `tazel cache validate --remote` asks a REAPI server for its capabilities and checks the
+  remote executor.
+- Platforms are constraint values. A platform is a value for each setting: `Os`, `Cpu`, `Abi` (`Gnu`, `Musl`, `Msvc`,
+  `Mingw`, `None`) and the settings a module adds with `Constraint.Setting` and `Constraint.Value`. Its identity is its
+  values, so two names for the same values share outputs and caches.
+  - A module declares its own CPUs (`Cpu.Define`, with pointer size, endianness, clang and zig triples and default
+    options) and platforms (`Platform.Define`, with `ExecProperties` for remote execution) in a BUILD.csx, as targets
+    with labels; `platforms = Platforms.Define(("board", "//platforms:board"))` in MODULE.csx gives short names, and
+    `--platform` takes built-in names, labels and short names.
+  - `TargetConstraints` take constraint values as well as platforms, and conditions ask `Build.Platform.Has(value)`.
+  - New built-in platforms: `linux-musl-amd64`, `linux-musl-aarch64`, `windows-gnu-x64`, `windows-gnu-arm64` (MinGW
+    names static libraries `lib<name>.a` and import libraries `lib<name>.dll.a`).
+  - A declared platform's setting values and `ExecProperties` are REAPI platform properties.
+- **Breaking:** `Platform` is a class, no longer an enum. Project files that name `Platform.LinuxAmd64` and the other
+  built-in platforms are unchanged; code that switched over the enum or cast it to a number does not compile. The
+  configuration fingerprint now holds the platform's values, so outputs move to new action directories once.
+- `tazel toolchain list|which|doctor`: the toolchains MODULE.csx registers; the toolchain each language family would
+  take for `--platform` and why; this machine's own compilers and tools with their versions. A toolchain fits when its
+  execution platform is this machine's and its target platform has every value of the platform built for.
+
 ## 0.6.0 - 2026-12-05
 
 - `tazel fetch` takes target patterns, as `bazel fetch` does: `tazel fetch //...` or `tazel fetch //app:server` fetches
