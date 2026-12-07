@@ -404,7 +404,7 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
     {
         RefuseWithoutSandbox();
         var module = await Workspace.LoadMainModuleAsync(workingDirectory, TazelVersion).ConfigureAwait(false);
-        var exclude = module.Globals.portalModules?.Settings.Exclude ?? Files.None;
+        var exclude = module.Globals.moduleArchive?.Settings.Exclude ?? Files.None;
         var files = ModuleArchive.Files(module.Root, relative => exclude.Items.Any(item =>
             item.Path is { } path ? path == relative : FileSets.Matches(item.Glob!.Pattern, relative) &&
                 !item.Glob.Exclude.Any(pattern => FileSets.Matches(pattern, relative))));

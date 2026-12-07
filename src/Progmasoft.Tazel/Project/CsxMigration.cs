@@ -47,6 +47,11 @@ internal static class CsxMigration
             {
                 plans.Add(plan);
             }
+
+            if (PlanModuleOf(packageDirectory) is { } modulePlan)
+            {
+                plans.Add(modulePlan);
+            }
         }
 
         if (problems.Count == 0 && write)
@@ -105,6 +110,49 @@ internal static class CsxMigration
 
         problems.Add($"{shown}: {legacy[0]} and BUILD.csx are both here; keep one, and run this again");
         return null;
+    }
+
+    // Renames legacy portalModules = PortalModules.Define(...) to moduleArchive = ModuleArchive.Define(...) in MODULE.csx.
+    private static Plan? PlanModuleOf(string directory)
+    {
+        var moduleFile = Path.Combine(directory, ModuleFiles.ModuleFile);
+        if (!File.Exists(moduleFile))
+        {
+            return null;
+        }
+
+        var text = File.ReadAllText(moduleFile);
+        var tree = CSharpSyntaxTree.ParseText(text, CSharpParseOptions.Default.WithKind(SourceCodeKind.Script));
+        var root = tree.GetRoot();
+        var replacements = new List<(TextSpan Span, string Replacement)>();
+        foreach (var token in root.DescendantTokens())
+        {
+            if (!token.IsKind(SyntaxKind.IdentifierToken))
+            {
+                continue;
+            }
+
+            var updated = token.Text switch
+            {
+                "portalModules" => "moduleArchive",
+                "PortalModules" => "ModuleArchive",
+                "PortalModulesSettings" => "ModuleArchiveSettings",
+                _ => null,
+            };
+            if (updated is not null)
+            {
+                replacements.Add((token.Span, updated));
+            }
+        }
+
+        if (replacements.Count == 0)
+        {
+            return null;
+        }
+
+        var sourceText = SourceText.From(text);
+        var rewritten = sourceText.WithChanges(replacements.Select(r => new TextChange(r.Span, r.Replacement))).ToString();
+        return rewritten == text ? null : new Plan(null, moduleFile, rewritten, Changed: true);
     }
 
     private static void Apply(Plan plan)

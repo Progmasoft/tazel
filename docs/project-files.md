@@ -37,7 +37,7 @@ dependencies = Dependencies.Define(
     })
 );
 
-portalModules = PortalModules.Define(new() {
+moduleArchive = ModuleArchive.Define(new() {
     Push = false,
     Exclude = [new Glob("docs/**"), "legacy/code.cpp"] // left out of the archive of tazel package
 });

@@ -169,6 +169,27 @@ public sealed class MigrationTests
     }
 
     [Fact]
+    public void RenamesPortalModulesToModuleArchiveInModuleCsx()
+    {
+        using var module = Module().Write("MODULE.csx", """
+            using Progmasoft.Tazel.Dsl.Module.Prelude;
+            module = Module.Define(new() { Group = "com.example", Name = "app", Version = "1.0.0", Description = "portalModules" });
+            portalModules = PortalModules.Define(new PortalModulesSettings { Push = false });
+            """);
+        var result = CsxMigration.Run(module.Root);
+        Assert.Empty(result.Problems);
+        Assert.Equal(["MODULE.csx"], result.Rewritten);
+        var rewritten = Read(module, "MODULE.csx");
+        Assert.Contains("moduleArchive = ModuleArchive.Define(new ModuleArchiveSettings { Push = false });", rewritten, StringComparison.Ordinal);
+        Assert.Contains("Description = \"portalModules\"", rewritten, StringComparison.Ordinal);
+
+        // Second run finds nothing to change.
+        var again = CsxMigration.Run(module.Root);
+        Assert.Empty(again.Rewritten);
+        Assert.Empty(again.Problems);
+    }
+
+    [Fact]
     public async Task TheCommandMigratesAndThenFindsNothing()
     {
         using var module = Module().Write("BUILD", Prelude + "var a = CC.StaticLibrary(\"a\", new());\nCC.Executable(\"b\", new() { Depends = [a] });\n");

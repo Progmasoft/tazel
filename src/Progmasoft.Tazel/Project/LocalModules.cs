@@ -5,6 +5,7 @@ using System;
 using System.IO;
 using Progmasoft.Tazel.Archive;
 using Progmasoft.Tazel.Dsl.Module.Prelude;
+using ModuleArchive = Progmasoft.Tazel.Archive.ModuleArchive;
 
 namespace Progmasoft.Tazel.Project;
 

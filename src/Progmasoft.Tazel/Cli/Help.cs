@@ -179,7 +179,7 @@ internal static class Help
 
             Writes .tazel/package/$group.$module-$version.tazel.tar.xz and its .sha256sums. The archive is the same
             bytes for the same files: sorted, owned by no one, dated at the epoch. Files starting with a dot, the
-            directories of other modules and what PortalModules' Exclude names are left out.
+            directories of other modules and what ModuleArchive's Exclude names are left out.
             """),
         ["custom"] = new("tazel custom <name> [arguments]: runs a command of tazel_custom.txt.", """
             tazel custom <name> [arguments]
