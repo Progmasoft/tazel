@@ -166,7 +166,7 @@ internal sealed class PluginHostSession : IScriptWorker, IAsyncDisposable
 
     public async Task<ModuleGlobals> RunModuleAsync(string shown, byte[] image, IEnvironmentValues? environment, CancellationToken cancel)
     {
-        var request = new EvaluateRequest(ScriptKind.Module, shown, "", image, (int)_build.Platform, (int)_build.Mode, []);
+        var request = new EvaluateRequest(ScriptKind.Module, shown, "", image, PlatformWire.Encode(_build.Platform), (int)_build.Mode, []);
         var reply = await EvaluateAsync(request, environment, cancel).ConfigureAwait(false);
         if (reply.Targets.Count != 0 || reply.Toolchains.Count != 0)
         {
@@ -181,7 +181,7 @@ internal sealed class PluginHostSession : IScriptWorker, IAsyncDisposable
     {
         ArgumentNullException.ThrowIfNull(scope);
         ArgumentNullException.ThrowIfNull(build);
-        var request = new EvaluateRequest(ScriptKind.Build, shown, scope.PackagePath, image, (int)build.Platform, (int)build.Mode,
+        var request = new EvaluateRequest(ScriptKind.Build, shown, scope.PackagePath, image, PlatformWire.Encode(build.Platform), (int)build.Mode,
             Plugins.Select(plugin => plugin.Id).ToList());
         var reply = await EvaluateAsync(request, environment, cancel).ConfigureAwait(false);
         if (reply.ModuleGlobals.Length != 0)
@@ -269,7 +269,7 @@ internal sealed class PluginHostSession : IScriptWorker, IAsyncDisposable
         var connection = await CurrentAsync(cancel).ConfigureAwait(false);
         var handle = evaluation.Steps[name].Handle;
         var request = new RunStepRequest(handle, context.Label, context.ModuleRoot, context.PackageDirectory, context.OutputDirectory,
-            context.Inputs, context.Dependencies, (int)context.Platform, (int)context.Mode);
+            context.Inputs, context.Dependencies, PlatformWire.Encode(context.Platform), (int)context.Mode);
         byte[] body;
         try
         {
@@ -404,7 +404,7 @@ internal sealed class PluginHostSession : IScriptWorker, IAsyncDisposable
             foreach (var plugin in Plugins)
             {
                 var body = await Ask(connection, PluginHostMessageKind.ApplyPlugin, PluginHostProtocol.Encode(new ApplyPluginRequest(
-                    plugin.Id, (int)_build.Platform, (int)_build.Mode, _moduleRoot)), PluginHostMessageKind.Applied,
+                    plugin.Id, PlatformWire.Encode(_build.Platform), (int)_build.Mode, _moduleRoot)), PluginHostMessageKind.Applied,
                     new ApplyObserver(plugin.Id, status), plugin.Shown, cancel).ConfigureAwait(false);
                 foreach (var import in PluginHostProtocol.DecodeApplied(body).Imports)
                 {

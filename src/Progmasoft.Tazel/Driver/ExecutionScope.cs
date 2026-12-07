@@ -82,7 +82,7 @@ internal sealed class GuestCommandRunner(MicroVmInstance instance, Stream? termi
     public static Dictionary<string, string> GuestEnvironment(IReadOnlyDictionary<string, string> environment)
     {
         ArgumentNullException.ThrowIfNull(environment);
-        var guest = new Dictionary<string, string>(Sandbox.Environment, StringComparer.Ordinal);
+        var guest = new Dictionary<string, string>(MicroVM.GuestDefaults.Environment, StringComparer.Ordinal);
         foreach (var (name, value) in environment)
         {
             if (!HostOnly.Contains(name, StringComparer.Ordinal))

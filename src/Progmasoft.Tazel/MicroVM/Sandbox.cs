@@ -31,8 +31,8 @@ internal sealed record MicroVMSize(int MemoryMiB, int Processors);
 /// of them ends the commands inside with an error and never Tazel. Commands reach the agent over vsock: Tazel connects
 /// to the Unix socket of the monitor and asks for the agent's port.
 /// </summary>
-[System.Runtime.Versioning.SupportedOSPlatform("linux")]
-internal sealed class Sandbox : IAsyncDisposable
+/// <summary>What the guest gives every command, whatever host runs the MicroVM: the guest is always Linux.</summary>
+internal static class GuestDefaults
 {
     /// <summary>The environment every command inside gets, and nothing of the host's.</summary>
     public static readonly IReadOnlyDictionary<string, string> Environment = new Dictionary<string, string>(StringComparer.Ordinal)
@@ -42,6 +42,13 @@ internal sealed class Sandbox : IAsyncDisposable
         ["TMPDIR"] = "/tmp",
         ["LANG"] = "C.UTF-8",
     };
+}
+
+[System.Runtime.Versioning.SupportedOSPlatform("linux")]
+internal sealed class Sandbox : IAsyncDisposable
+{
+    /// <summary>The environment every command inside gets, and nothing of the host's.</summary>
+    public static IReadOnlyDictionary<string, string> Environment => GuestDefaults.Environment;
 
     private readonly string _runtime;
     private readonly List<Process> _daemons = [];

@@ -153,8 +153,9 @@ internal sealed class PluginHostConnection : IAsyncDisposable
         {
             await SendAsync(kind, id, body).ConfigureAwait(false);
             using var stopping = cancel.Register(() => _ = CancelAsync(id));
+            var seconds = timeout?.TotalSeconds ?? 0;
             using var limit = timeout is { } span ? new CancellationTokenSource(span) : null;
-            using var expired = limit?.Token.Register(() => Break($"tazel-plugin-host did not answer {kind} within {span.TotalSeconds} seconds"));
+            using var expired = limit?.Token.Register(() => Break($"tazel-plugin-host did not answer {kind} within {seconds} seconds"));
             var reply = await pending.Reply.Task.ConfigureAwait(false);
             if (reply.Kind == PluginHostMessageKind.Failed)
             {

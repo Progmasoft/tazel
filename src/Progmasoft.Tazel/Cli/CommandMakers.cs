@@ -61,6 +61,7 @@ internal static class CommandMakers
         ["envs"] = (scanned, output) => MakeValidate(scanned, output, ConfigurationKind.Envs),
         ["cache"] = MakeCache,
         ["toolchain"] = MakeToolchain,
+        ["plugins"] = MakePlugins,
     };
 
     /// <summary>Dispatches a scanned command to its typed maker, defaulting to <c>tazel help</c>.</summary>
@@ -639,6 +640,37 @@ internal static class CommandMakers
         throw new CommandLineException(
             $"--platform takes a built-in platform ({string.Join(", ", Platforms.Names)}), the label of a platform of the " +
             $"module or a name MODULE.csx gives one, not '{text}'{(near is null ? "" : $"; did you mean {near}?")}");
+    }
+
+    private static readonly string[] PluginsActions = ["trust", "untrust", "trusted"];
+
+    private static PluginsCommand MakePlugins(ScannedCommand scanned, OutputOptions output)
+    {
+        var word = scanned.Positional.Count > 0 ? scanned.Positional[0] : null;
+        if (word is null || !PluginsActions.Contains(word, StringComparer.Ordinal))
+        {
+            throw new CommandLineException(
+                $"tazel plugins takes {string.Join(", ", PluginsActions)}" +
+                (word is not null && Suggestions.Nearest(word, PluginsActions) is { } near ? $"; did you mean {near}?" : ""));
+        }
+
+        var wanted = word == "trusted" ? 1 : 2;
+        if (scanned.Positional.Count != wanted)
+        {
+            throw new CommandLineException(word switch
+            {
+                "trust" => "tazel plugins trust takes the path of one plugin archive",
+                "untrust" => "tazel plugins untrust takes the id (group.name) or the SHA-256 of one trusted plugin",
+                _ => "tazel plugins trusted takes nothing",
+            });
+        }
+
+        if (word != "trust" && scanned.Has("allow-programs"))
+        {
+            throw new CommandLineException("--allow-programs belongs to tazel plugins trust");
+        }
+
+        return new PluginsCommand(output, word, wanted == 2 ? scanned.Positional[1] : null, scanned.Has("allow-programs"));
     }
 
     private static readonly string[] ToolchainActions = ["list", "which", "doctor"];

@@ -88,7 +88,7 @@ internal static class PluginPackages
     /// <summary>The manifest and SHA-256 of a plugin archive, read without running anything; for <c>tazel plugins trust</c>.</summary>
     public static (TazelPluginManifest Manifest, string Sha256) Inspect(string archive, string shown)
     {
-        var sha = Sha256Sums.Sha256(archive);
+        var sha = Archive.Sha256Sums.Sha256(archive);
         var staging = Path.Combine(Path.GetTempPath(), $"tazel-plugin-{Guid.NewGuid():N}");
         try
         {
@@ -122,7 +122,7 @@ internal static class PluginPackages
             throw new ProjectException($"{place}: the plugin '{path}' is not a file of this module");
         }
 
-        var sha = Sha256Sums.Sha256(archive);
+        var sha = Archive.Sha256Sums.Sha256(archive);
         var (directory, files) = Unpacked(mainRoot, archive, sha);
         var manifest = ReadManifest(Path.Combine(directory, ManifestFile), path);
         CheckApi(manifest, path);
@@ -196,7 +196,7 @@ internal static class PluginPackages
 
             if (info.Exists)
             {
-                files.Add(new PluginFile(Path.GetRelativePath(directory, file).Replace(Path.DirectorySeparatorChar, '/'), Sha256Sums.Sha256(file)));
+                files.Add(new PluginFile(Path.GetRelativePath(directory, file).Replace(Path.DirectorySeparatorChar, '/'), Archive.Sha256Sums.Sha256(file)));
             }
         }
 

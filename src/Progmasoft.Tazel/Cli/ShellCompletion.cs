@@ -99,6 +99,7 @@ internal static class ShellCompletion
         ("tool", "Launch or wrap external tazel tools"),
         ("ignore", "Manage .tazelignore"),
         ("toolchain", "List toolchains, show which one a platform takes, and check this machine's"),
+        ("plugins", "Trust, untrust and list the plugins that may run"),
     ];
 
     /// <summary>Parses a shell name, case-sensitively.</summary>
@@ -314,6 +315,9 @@ internal static class ShellCompletion
                     toolchain)
                         if [[ -z "$subcmd" ]]; then words="$words list which doctor"; elif [[ "$subcmd" == "which" ]]; then words="$words --platform --mode"; fi
                         ;;
+                    plugins)
+                        if [[ -z "$subcmd" ]]; then words="$words trust untrust trusted"; elif [[ "$subcmd" == "trust" ]]; then words="$words --allow-programs"; fi
+                        ;;
                     limited-time)
                         if [[ -z "$subcmd" ]]; then words="$words C#"; fi
                         ;;
@@ -424,6 +428,9 @@ internal static class ShellCompletion
         sb.AppendLine("                    ;;");
         sb.AppendLine("                ignore)");
         sb.AppendLine("                    _arguments $global_opts '1:action:(create-from validate add delete del)'");
+        sb.AppendLine("                    ;;");
+        sb.AppendLine("                plugins)");
+        sb.AppendLine("                    _arguments $global_opts '1:action:(trust untrust trusted)' '--allow-programs[Let its steps run programs]' '2:archive:_files'");
         sb.AppendLine("                    ;;");
         sb.AppendLine("                toolchain)");
         sb.AppendLine("                    _arguments $global_opts '1:action:(list which doctor)' '--platform[Target platform]:platform:' '--mode[Build mode]:mode:(debug release)'");

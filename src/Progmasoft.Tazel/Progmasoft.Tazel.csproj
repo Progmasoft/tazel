@@ -15,6 +15,8 @@
     <ProjectReference Include="../Progmasoft.Tazel.CadreCeleste/Progmasoft.Tazel.CadreCeleste.csproj" />
     <ProjectReference Include="../Progmasoft.Tazel.Dsl/Progmasoft.Tazel.Dsl.csproj" />
     <ProjectReference Include="../Progmasoft.Tazel.PluginApi/Progmasoft.Tazel.PluginApi.csproj" />
+    <!-- tazel-plugin-host ships beside tazel, which starts it; Tazel never references its types. -->
+    <ProjectReference Include="../Progmasoft.Tazel.PluginHost/Progmasoft.Tazel.PluginHost.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../Shared/*.cs" LinkBase="Shared" />

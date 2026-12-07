@@ -406,10 +406,22 @@ internal sealed class PluginHostServer(Stream input, Stream output, TextWriter d
     }
 
     /// <summary>The platform and mode of a request, which must be ones Tazel has.</summary>
-    private static (Platform Platform, BuildMode Mode) BuildOf(int platform, int mode) =>
-        Enum.IsDefined((Platform)platform) && Enum.IsDefined((BuildMode)mode)
-            ? ((Platform)platform, (BuildMode)mode)
-            : throw new PluginHostProtocolException($"a request names the platform {platform} and the mode {mode}");
+    private static (Platform Platform, BuildMode Mode) BuildOf(string platform, int mode)
+    {
+        if (!Enum.IsDefined((BuildMode)mode))
+        {
+            throw new PluginHostProtocolException($"a request names the mode {mode}");
+        }
+
+        try
+        {
+            return (PlatformWire.Decode(platform), (BuildMode)mode);
+        }
+        catch (FormatException error)
+        {
+            throw new PluginHostProtocolException($"a request names a platform that does not parse: {error.Message}", error);
+        }
+    }
 
     /// <summary>
     /// The entry of a compiled project file, loaded into a context of its own whose references to plugins resolve to
@@ -483,7 +495,8 @@ internal sealed class PluginHostServer(Stream input, Stream output, TextWriter d
     }
 
     /// <summary>Where compiled project files load: a reference to a plugin's assembly resolves to the loaded one.</summary>
-    private sealed class ScriptContext(IReadOnlyList<LoadedPlugin> plugins) : AssemblyLoadContext("tazel-project-file")
+    // Collectible like the plugins' own contexts: a non-collectible assembly may not reference a collectible one.
+    private sealed class ScriptContext(IReadOnlyList<LoadedPlugin> plugins) : AssemblyLoadContext("tazel-project-file", isCollectible: true)
     {
         protected override Assembly? Load(AssemblyName assemblyName) =>
             plugins.SelectMany(plugin => plugin.Assemblies)

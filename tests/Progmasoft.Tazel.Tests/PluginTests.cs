@@ -102,7 +102,7 @@ public sealed class PluginLoadingTests
     {
         using var module = new TemporaryModule();
         // @API@ is the plugin API of this Tazel, so only what the case is about is wrong.
-        module.Write("plugin/tazel-plugin.json", manifest.Replace("@API@", Plugins.ApiVersion.ToString(3), StringComparison.Ordinal));
+        module.Write("plugin/tazel-plugin.json", manifest.Replace("@API@", Project.PluginPackages.ApiVersion.ToString(3), StringComparison.Ordinal));
         ModuleArchive.Write(Path.Combine(module.Root, "plugin"), "com.example.x-1.0.0",
             Path.Combine(module.Root, "plugins", "x.tazel.tar.xz"), ["tazel-plugin.json"]);
         module.Write("MODULE.csx", TemporaryModule.ModuleFile + "\nplugins = Plugins.Define(LocalPlugin.From(\"plugins/x.tazel.tar.xz\"));");
@@ -154,7 +154,7 @@ public sealed class PluginSdkTests
             </configuration>
             """);
         var hive = Path.Combine(work.Root, "hive");
-        await Run(work.Root, isolated, "new", "install", Path.Combine(feed, $"Progmasoft.Tazel.PluginTemplates.{Plugins.ApiVersion.ToString(3)}.nupkg"),
+        await Run(work.Root, isolated, "new", "install", Path.Combine(feed, $"Progmasoft.Tazel.PluginTemplates.{Project.PluginPackages.ApiVersion.ToString(3)}.nupkg"),
             "--debug:custom-hive", hive);
         await Run(work.Root, isolated, "new", "tazel-plugin", "-n", "Greeter", "--group", "com.example.tools",
             "--pluginName", "greeter", "--debug:custom-hive", hive);
@@ -167,6 +167,17 @@ public sealed class PluginSdkTests
         File.Copy(archive, Path.Combine(work.Root, "module", "plugins", "greeter.tazel.tar.xz"));
         work.Write("module/MODULE.csx", TemporaryModule.ModuleFile + "\nplugins = Plugins.Define(LocalPlugin.From(\"plugins/greeter.tazel.tar.xz\"));")
             .Write("module/BUILD.csx", "Greetings.File(\"hello\", \"Hello from a plugin\");");
+        // The trust policy denies every plugin until the user trusts its exact archive.
+        using var store = PluginHost.PluginTrust.UseStore(Path.Combine(work.Root, "trusted-plugins.txt"));
+        var (denied, refusal) = await work.TazelAsync("module", "build", "//...");
+        Assert.NotEqual(0, denied);
+        Assert.Contains("is not trusted", refusal, StringComparison.Ordinal);
+        var (trusted, said) = await work.TazelAsync("module", "plugins", "trust", "plugins/greeter.tazel.tar.xz");
+        Assert.True(trusted == 0, said);
+        var (listed, list) = await work.TazelAsync("module", "plugins", "trusted");
+        Assert.Equal(0, listed);
+        Assert.Contains("com.example.tools.greeter 0.1.0", list, StringComparison.Ordinal);
+
         var (status, output) = await work.TazelAsync("module", "build", "//...");
         Assert.True(status == 0, output);
         var greeting = FileTree.Files(Path.Combine(work.Root, "module", ".tazel"), "greeting.txt")

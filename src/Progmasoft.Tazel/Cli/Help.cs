@@ -399,6 +399,19 @@ internal static class Help
             chrome://tracing open; one row per lane of actions that ran side by side. Every build keeps it in
             .tazel/logs/trace.json.
             """),
+        ["plugins"] = new("tazel plugins trust|untrust|trusted: the plugins you trust to run.", """
+            tazel plugins trust [--allow-programs] <archive>
+            tazel plugins untrust <group.name|sha256>
+            tazel plugins trusted
+
+              trust     trusts the plugin archive at the path, by the SHA-256 of that exact file: another build of it
+                        is another plugin; --allow-programs lets its steps run programs through Tazel
+              untrust   stops trusting a plugin, named by its group and name or its SHA-256
+              trusted   lists the trusted plugins: id, version, SHA-256 and what each may do
+            A plugin MODULE.csx names runs only once it is trusted. Trust lives in $TAZEL_HOME/User/trusted-plugins.txt.
+            Plugins run in tazel-plugin-host, a process of their own; without the MicroVM that process is not a
+            sandbox, and a plugin runs with your permissions.
+            """),
         ["toolchain"] = new("tazel toolchain list|which|doctor: the toolchains a build takes, and why.", """
             tazel toolchain list
             tazel toolchain which [--platform <name>] [--mode debug|release]

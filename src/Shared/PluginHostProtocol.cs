@@ -143,14 +143,14 @@ internal sealed record LoadPluginRequest(
     string PluginId, string Group, string Name, string Version, string Directory, string EntryAssembly, IReadOnlyList<PluginFile> Files);
 
 /// <summary>Applies a loaded plugin for one build of a module.</summary>
-internal sealed record ApplyPluginRequest(string PluginId, int Platform, int Mode, string ModuleRoot);
+internal sealed record ApplyPluginRequest(string PluginId, string Platform, int Mode, string ModuleRoot);
 
 /// <summary>The imports a plugin asked for when it was applied.</summary>
 internal sealed record AppliedReply(IReadOnlyList<string> Imports);
 
 /// <summary>Runs a project file Tazel compiled, against the plugins named.</summary>
 internal sealed record EvaluateRequest(
-    ScriptKind Kind, string ShownPath, string PackagePath, byte[] Image, int Platform, int Mode, IReadOnlyList<string> PluginIds);
+    ScriptKind Kind, string ShownPath, string PackagePath, byte[] Image, string Platform, int Mode, IReadOnlyList<string> PluginIds);
 
 /// <summary>A target a project file declared; <see cref="StepHandle"/> is non-zero for a step whose work stays in the worker.</summary>
 internal sealed record DeclaredTarget(int Family, int Kind, string Name, int Line, uint StepHandle, byte[] Settings);
@@ -164,7 +164,7 @@ internal sealed record EvaluatedReply(IReadOnlyList<DeclaredTarget> Targets, IRe
 /// <summary>Runs a step whose work stays in the worker.</summary>
 internal sealed record RunStepRequest(
     uint StepHandle, string Label, string ModuleRoot, string PackageDirectory, string OutputDirectory,
-    IReadOnlyList<string> Inputs, IReadOnlyDictionary<string, string> Dependencies, int Platform, int Mode);
+    IReadOnlyList<string> Inputs, IReadOnlyDictionary<string, string> Dependencies, string Platform, int Mode);
 
 /// <summary>How a step ended, and what to say when it failed.</summary>
 internal sealed record StepDoneReply(StepOutcome Outcome, string Message);
@@ -372,7 +372,7 @@ internal static class PluginHostProtocol
         ArgumentNullException.ThrowIfNull(request);
         var writer = new PayloadWriter();
         writer.String(request.PluginId);
-        writer.Int(request.Platform);
+        writer.String(request.Platform);
         writer.Int(request.Mode);
         writer.String(request.ModuleRoot);
         return writer.ToArray();
@@ -382,7 +382,7 @@ internal static class PluginHostProtocol
     public static ApplyPluginRequest DecodeApplyPlugin(byte[] body)
     {
         var reader = new PayloadReader(body);
-        var request = new ApplyPluginRequest(reader.String(), reader.Int(), reader.Int(), reader.String());
+        var request = new ApplyPluginRequest(reader.String(), reader.String(), reader.Int(), reader.String());
         reader.End();
         return request;
     }
@@ -414,7 +414,7 @@ internal static class PluginHostProtocol
         writer.String(request.ShownPath);
         writer.String(request.PackagePath);
         writer.Bytes(request.Image);
-        writer.Int(request.Platform);
+        writer.String(request.Platform);
         writer.Int(request.Mode);
         writer.Strings(request.PluginIds);
         return writer.ToArray();
@@ -431,7 +431,7 @@ internal static class PluginHostProtocol
         }
 
         var request = new EvaluateRequest(
-            (ScriptKind)kind, reader.String(), reader.String(), reader.Bytes(), reader.Int(), reader.Int(), reader.Strings());
+            (ScriptKind)kind, reader.String(), reader.String(), reader.Bytes(), reader.String(), reader.Int(), reader.Strings());
         reader.End();
         return request;
     }
@@ -500,7 +500,7 @@ internal static class PluginHostProtocol
         writer.String(request.OutputDirectory);
         writer.Strings(request.Inputs);
         writer.Map(request.Dependencies);
-        writer.Int(request.Platform);
+        writer.String(request.Platform);
         writer.Int(request.Mode);
         return writer.ToArray();
     }
@@ -510,7 +510,7 @@ internal static class PluginHostProtocol
     {
         var reader = new PayloadReader(body);
         var request = new RunStepRequest(reader.UInt(), reader.String(), reader.String(), reader.String(), reader.String(),
-            reader.Strings(), reader.Map(), reader.Int(), reader.Int());
+            reader.Strings(), reader.Map(), reader.String(), reader.Int());
         reader.End();
         return request;
     }

@@ -186,8 +186,7 @@ internal sealed class Workspace
             ?? throw new ProjectException($"the platform {label} is not declared: //{label.Package.Path} has no {ModuleFiles.BuildFile}");
         var workspace = new Workspace(main) { _target = host };
         var build = new BuildContext(mode, host);
-        workspace.PluginsOf[""] = Plugins.LoadAll(root, main, build, _ => { });
-        await workspace.LoadPackageListAsync(main, [package], build).ConfigureAwait(false);
+        await workspace.LoadPackagesAsync(main, build, _ => { }, [package]).ConfigureAwait(false);
         return workspace.Definitions.GetValueOrDefault(label)?.Value switch
         {
             Platform platform => platform,
@@ -540,14 +539,25 @@ internal sealed class Workspace
         return (main, ModuleResolution.Portal(document));
     }
 
-    /// <summary>The plugins each module loaded, by its repository (null for the main module).</summary>
-    public Dictionary<string, IReadOnlyList<LoadedPlugin>> PluginsOf { get; } = new(StringComparer.Ordinal);
+    /// <summary>The plugins each module uses, checked, trusted and unpacked, by its repository ("" for the main module).</summary>
+    public Dictionary<string, IReadOnlyList<PluginHost.PreparedPlugin>> PluginsOf { get; } = new(StringComparer.Ordinal);
 
-    private async Task LoadPackagesAsync(LoadedModule module, BuildContext build, Action<string> status)
+    // Where each module's BUILD.csx files run: tazel-plugin-host when the module has plugins or the sandbox is on, else
+    // null, and they run in Tazel as the user's own code (Next.md §13; MicroVM.md: without the MicroVM, plugins are not
+    // isolated, and the worker is a separate process for crashes and unloading, not a sandbox).
+    private readonly Dictionary<string, PluginHost.IScriptWorker?> _workers = new(StringComparer.Ordinal);
+
+    private async Task LoadPackagesAsync(
+        LoadedModule module, BuildContext build, Action<string> status, IReadOnlyList<(string Path, string File)>? only = null)
     {
-        var plugins = Plugins.LoadAll(Main.Root, module, build, status);
-        PluginsOf[module.Repository ?? ""] = plugins;
-        await LoadPackageListAsync(module, ModuleFiles.Packages(module.Root), build).ConfigureAwait(false);
+        var key = module.Repository ?? "";
+        var plugins = PluginPackages.Prepare(Main.Root, module);
+        PluginsOf[key] = plugins;
+        var scope = Driver.ExecutionScope.Current;
+        _workers[key] = plugins.Count > 0
+            ? await scope.SessionAsync(plugins, module.Root, build, status, System.Threading.CancellationToken.None).ConfigureAwait(false)
+            : await scope.ScriptWorkerAsync(build, System.Threading.CancellationToken.None).ConfigureAwait(false);
+        await LoadPackageListAsync(module, only ?? ModuleFiles.Packages(module.Root), build).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -618,16 +628,34 @@ internal sealed class Workspace
 
     private async Task LoadPackageListAsync(LoadedModule module, IReadOnlyList<(string Path, string File)> packages, BuildContext build)
     {
-        var environment = Plugins.EnvironmentFor(PluginsOf[module.Repository ?? ""]);
+        var worker = _workers.GetValueOrDefault(module.Repository ?? "");
         var scopes = await Task.WhenAll(packages.Select(package => Task.Run(async () =>
         {
             var shown = module.Shown(FileSets.ToRoot(package.File, module.Root));
             var scope = new DeclarationScope(package.Path, shown, module.Repository);
             var code = await File.ReadAllTextAsync(package.File).ConfigureAwait(false);
-            using (Declarations.Enter(scope))
-            using (Dsl.Environment.EnvironmentValues.Enter(module.Environment))
+            if (worker is not null)
             {
-                await ScriptHost.RunAsync(code, shown, new BuildGlobals(build), Main.Root, environment).ConfigureAwait(false);
+                // Tazel compiles against the plugins' assemblies without loading them; the worker runs the image.
+                var image = ScriptHost.CompileForWorker(code, shown, typeof(BuildGlobals), worker.References, worker.Imports,
+                    worker.Identity, Main.Root);
+                try
+                {
+                    await worker.RunBuildAsync(shown, scope, image, build, module.Environment, System.Threading.CancellationToken.None)
+                        .ConfigureAwait(false);
+                }
+                catch (PluginHost.PluginHostException error)
+                {
+                    throw new ProjectException(error.Message, error);
+                }
+            }
+            else
+            {
+                using (Declarations.Enter(scope))
+                using (Dsl.Environment.EnvironmentValues.Enter(module.Environment))
+                {
+                    await ScriptHost.RunAsync(code, shown, new BuildGlobals(build), Main.Root).ConfigureAwait(false);
+                }
             }
 
             return (Package: package, Scope: scope);
