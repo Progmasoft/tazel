@@ -20,7 +20,4 @@
     <Compile Include="../Shared/PluginHostProtocol.cs" Link="Shared/PluginHostProtocol.cs" />
     <Compile Include="../Shared/DslValueCodec.cs" Link="Shared/DslValueCodec.cs" />
   </ItemGroup>
-  <ItemGroup>
-    <InternalsVisibleTo Include="Progmasoft.Tazel.Tests" />
-  </ItemGroup>
 </Project>
