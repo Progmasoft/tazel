@@ -399,6 +399,17 @@ internal static class Help
             chrome://tracing open; one row per lane of actions that ran side by side. Every build keeps it in
             .tazel/logs/trace.json.
             """),
+        ["doc"] = new("tazel doc [<subject> [<subtopic>...]] [--short|--long]: the documentation, as Markdown.", """
+            tazel doc [<subject> [<subtopic>...]] [--short|--long]
+
+            Prints Tazel's documentation as pure Markdown on standard output, offline: no network and no module.
+              tazel doc                 the index of the subjects
+              tazel doc cli [<command>] the commands, from the same text as tazel help (tazel doc cli dotnet daemon)
+              tazel doc <subject>       a document of Tazel: architecture, commands, microvm, packaging, plugins,
+                                        project-files, remote-cache, ...
+            --short prints the title and a summary, --long the whole document; not both. An unknown subject exits 1
+            with a suggestion on standard error and prints nothing.
+            """),
         ["plugins"] = new("tazel plugins trust|untrust|trusted: the plugins you trust to run.", """
             tazel plugins trust [--allow-programs] <archive>
             tazel plugins untrust <group.name|sha256>

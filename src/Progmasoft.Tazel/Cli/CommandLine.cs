@@ -21,7 +21,7 @@ internal static class CommandLine
     /// <summary>The commands, as <c>tazel help</c> lists them.</summary>
     public static IReadOnlyList<string> Commands { get; } =
         ["build", "run", "test", "coverage", "query", "cquery", "aquery", "new", "init", "git", "log", "doctor", "dump", "ide", "modules", "update", "fetch", "vendor", "clean", "trash", "trace", "package", "custom",
-            "cache", "explain", "version", "help", "license", "shell-completion", "dotnet", "limited-time", "options", "custom-cmds", "envs", "tool", "ignore", "toolchain", "plugins"];
+            "cache", "explain", "version", "help", "license", "shell-completion", "dotnet", "limited-time", "options", "custom-cmds", "envs", "tool", "ignore", "toolchain", "plugins", "doc"];
 
     private static readonly string[] Building = ["build", "run", "test", "coverage", "cquery", "aquery", "ide"];
     private static readonly string[] LockScoped = ["build", "run", "test", "coverage", "fetch", "modules", "update"];
@@ -77,8 +77,8 @@ internal static class CommandLine
         new("linker-options", OptionKind.List, null, Building),
         new("zig-compiler-options", OptionKind.List, null, Building),
         new("expunge", OptionKind.Flag, null, "clean"),
-        new("short", OptionKind.Flag, null, "help", "explain"),
-        new("long", OptionKind.Flag, null, "help", "explain"),
+        new("short", OptionKind.Flag, null, "help", "explain", "doc"),
+        new("long", OptionKind.Flag, null, "help", "explain", "doc"),
         new("algorithm", OptionKind.Value, ["ed25519+ml-dsa-65", "ml-dsa", "ml-dsa-65", "ml-dsa-87", "ed25519", "ecdsa-p384", "ml-kem-768"], "cache"),
         new("cadre-celeste", OptionKind.Value, DumpCommands.CadreCelesteViews, "dump"),
         new("daemon", OptionKind.Value, ["true", "false"], "dump"),

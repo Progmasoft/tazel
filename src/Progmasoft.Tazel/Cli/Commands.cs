@@ -81,6 +81,11 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
             case HelpCommand help:
                 reporter.Plain(Help.Text(help.Topic, help.Length));
                 return 0;
+            case DocCommand doc:
+                // Pure Markdown on standard output whatever --color and --message-format say; those apply to
+                // diagnostics, which go to standard error.
+                Console.Out.Write(Documentation.Render(doc.Subject, doc.Path, doc.Length));
+                return 0;
             case LicenseCommand license:
                 reporter.Plain(LicenseText.Format(license.Format));
                 return 0;
