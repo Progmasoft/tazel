@@ -202,7 +202,7 @@ internal static class ToolchainArchives
                 throw new ProjectException($"{place}: {url} holds more than {MaxEntries} entries or {MaxUnpackedBytes} bytes");
             }
 
-            var target = Path.Combine(work, Path.Combine(parts));
+            var target = SafeTarget(work, parts, entry.Name, url, place);
             switch (entry.EntryType)
             {
                 case TarEntryType.Directory:
@@ -247,7 +247,7 @@ internal static class ToolchainArchives
                 throw new ProjectException($"{place}: {url} unpacks to more than {MaxUnpackedBytes} bytes");
             }
 
-            var target = Path.Combine(work, Path.Combine(parts));
+            var target = SafeTarget(work, parts, entry.FullName, url, place);
             if (entry.FullName.EndsWith('/'))
             {
                 Directory.CreateDirectory(target);
@@ -259,6 +259,19 @@ internal static class ToolchainArchives
         }
 
         return top ?? throw new ProjectException($"{place}: the toolchain archive {url} is empty");
+    }
+
+    private static string SafeTarget(string work, string[] parts, string entryName, string url, string place)
+    {
+        var workFull = Path.GetFullPath(work);
+        var workPrefix = workFull.EndsWith(Path.DirectorySeparatorChar) ? workFull : workFull + Path.DirectorySeparatorChar;
+        var target = Path.GetFullPath(Path.Combine(workFull, Path.Combine(parts)));
+        if (!target.StartsWith(workPrefix, StringComparison.Ordinal))
+        {
+            throw new ProjectException($"{place}: {url}: '{entryName}' escapes the archive root");
+        }
+
+        return target;
     }
 
     // A symbolic link is kept only when what it points to stays inside the archive's top directory.
