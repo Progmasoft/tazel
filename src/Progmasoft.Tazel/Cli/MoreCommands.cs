@@ -28,13 +28,14 @@ internal sealed partial class Commands
     {
         RefuseWithoutSandbox();
         var (options, _) = TazelOptionsFile.Effective(workingDirectory);
-        var platform = query.Flags.Platform ?? options.Platform ?? Host.Platform;
         var mode = query.Flags.Mode ?? BuildMode.Debug;
+        var platform = await PlatformChoice.ResolveAsync(query.Flags, options.Platform, workingDirectory, mode, TazelVersion)
+            .ConfigureAwait(false);
         var workspace = await Workspace.LoadAsync(workingDirectory, new BuildContext(mode, platform), TazelVersion,
             reporter.Status, [query.Expression]).ConfigureAwait(false);
         var current = CurrentPackage(workspace);
         var targets = new Query(workspace, current).Evaluate(query.Expression);
-        var configuration = $"{platform.Name()}-{mode.ToString().ToLowerInvariant()}";
+        var configuration = $"{platform.DirectoryName}-{mode.ToString().ToLowerInvariant()}";
         switch (query.Kind)
         {
             case QueryKind.Query:

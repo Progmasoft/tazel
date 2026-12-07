@@ -375,4 +375,7 @@ public sealed class ModuleGlobals
 
     /// <summary>Its toolchains.</summary>
     public Toolchains? toolchains { get; set; }
+
+    /// <summary>The short names of its platforms, for <c>--platform</c>.</summary>
+    public PlatformNames? platforms { get; set; }
 }

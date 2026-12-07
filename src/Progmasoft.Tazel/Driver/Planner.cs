@@ -201,9 +201,15 @@ internal sealed partial class Planner
 
     private static string Sanitized(string text) => new(text.Select(c => char.IsAsciiLetterOrDigit(c) ? c : '_').ToArray());
 
-    /// <summary>The file names of libraries and programs on the platform of the build.</summary>
+    /// <summary>
+    /// The file names of libraries and programs on the platform of the build: on Windows with MinGW, static libraries
+    /// are named as on the other systems.
+    /// </summary>
     private string StaticLibraryName(string name) =>
-        Options.Platform.GetOS() == OS.Windows ? $"{name}.lib" : $"lib{name}.a";
+        Options.Platform.GetOS() == OS.Windows && !IsMinGW ? $"{name}.lib" : $"lib{name}.a";
+
+    /// <summary>Whether the platform of the build is Windows with MinGW rather than the Microsoft C runtime.</summary>
+    private bool IsMinGW => Options.Platform.GetOS() == OS.Windows && Options.Platform.Abi == Abi.Mingw;
 
     private string ExecutableName(string name) => Options.Platform.GetOS() == OS.Windows ? $"{name}.exe" : name;
 
@@ -213,7 +219,8 @@ internal sealed partial class Planner
         switch (Options.Platform.GetOS())
         {
             case OS.Windows:
-                return ($"{directory}/{name}.dll", $"{directory}/{name}.lib", null);
+                // MinGW links a DLL through its import library lib<name>.dll.a, the Microsoft tools through <name>.lib.
+                return ($"{directory}/{name}.dll", IsMinGW ? $"{directory}/lib{name}.dll.a" : $"{directory}/{name}.lib", null);
             case OS.MacOS:
                 var mac = version is null ? $"lib{name}.dylib" : $"lib{name}.{version.Major}.dylib";
                 return ($"{directory}/{mac}", $"{directory}/{mac}", mac);

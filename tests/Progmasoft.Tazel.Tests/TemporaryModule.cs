@@ -20,6 +20,14 @@ internal sealed class TemporaryModule : IDisposable
         module = Module.Define(new() { Group = "com.example", Name = "sample", Version = "0.1.0" });
         """;
 
+    /// <summary>The member of <see cref="Platform"/> that is this machine's platform, for project files: <c>LinuxAmd64</c>.</summary>
+    public static string HostPlatformMember { get; } = MemberOf(Host.Platform);
+
+    /// <summary>The member of <see cref="Platform"/> that is <paramref name="platform"/>, such as <c>LinuxAmd64</c>.</summary>
+    public static string MemberOf(Platform platform) =>
+        Array.Find(typeof(Platform).GetProperties(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static),
+            property => property.PropertyType == typeof(Platform) && Equals(property.GetValue(null), platform))!.Name;
+
     public TemporaryModule()
     {
         Root = Path.Combine(Path.GetTempPath(), "tazel-tests", Guid.NewGuid().ToString("N"));

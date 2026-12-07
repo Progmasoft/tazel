@@ -60,6 +60,7 @@ internal static class CommandMakers
         ["custom-cmds"] = (scanned, output) => MakeValidate(scanned, output, ConfigurationKind.Custom),
         ["envs"] = (scanned, output) => MakeValidate(scanned, output, ConfigurationKind.Envs),
         ["cache"] = MakeCache,
+        ["toolchain"] = MakeToolchain,
     };
 
     /// <summary>Dispatches a scanned command to its typed maker, defaulting to <c>tazel help</c>.</summary>
@@ -552,7 +553,7 @@ internal static class CommandMakers
                 : throw new CommandLineException($"--jobs takes a number from 1 to 4096, not '{jobsText}'");
         }
 
-        Platform? platform = scanned.Last("platform") is { } name && Platforms.TryParse(name, out var found) ? found : null;
+        var (platform, platformName) = PlatformOf(scanned.Last("platform"));
         var flags = new BuildFlags
         {
             Mode = scanned.Last("mode") switch
@@ -562,6 +563,7 @@ internal static class CommandMakers
                 _ => null,
             },
             Platform = platform,
+            PlatformName = platformName,
             Jobs = jobs,
             KeepGoing = scanned.Has("keep-going"),
             Recompile = scanned.Has("recompile"),
@@ -578,6 +580,60 @@ internal static class CommandMakers
         flags.LinkerOptions.AddRange(scanned.All("linker-options"));
         flags.ZigCompilerOptions.AddRange(scanned.All("zig-compiler-options"));
         return flags;
+    }
+
+    /// <summary>
+    /// What <c>--platform</c> names: a built-in platform, or the label or short name of one the module declares, which
+    /// is found once the module is loaded. Anything else is refused here, with the nearest built-in name.
+    /// </summary>
+    private static (Platform? Platform, string? Name) PlatformOf(string? text)
+    {
+        if (text is null)
+        {
+            return (null, null);
+        }
+
+        if (Platforms.TryParse(text, out var builtIn))
+        {
+            return (builtIn, null);
+        }
+
+        if (text.Contains("//", StringComparison.Ordinal) || Label.Labels.IsName(text))
+        {
+            return (null, text);
+        }
+
+        var near = Suggestions.Nearest(text, Platforms.Names);
+        throw new CommandLineException(
+            $"--platform takes a built-in platform ({string.Join(", ", Platforms.Names)}), the label of a platform of the " +
+            $"module or a name MODULE.csx gives one, not '{text}'{(near is null ? "" : $"; did you mean {near}?")}");
+    }
+
+    private static readonly string[] ToolchainActions = ["list", "which", "doctor"];
+
+    private static ToolchainCommand MakeToolchain(ScannedCommand scanned, OutputOptions output)
+    {
+        var word = scanned.Positional.Count > 0 ? scanned.Positional[0] : null;
+        var action = word switch
+        {
+            "list" => ToolchainAction.List,
+            "which" => ToolchainAction.Which,
+            "doctor" => ToolchainAction.Doctor,
+            _ => throw new CommandLineException(
+                $"tazel toolchain takes {string.Join(", ", ToolchainActions)}" +
+                (word is not null && Suggestions.Nearest(word, ToolchainActions) is { } near ? $"; did you mean {near}?" : "")),
+        };
+        if (scanned.Positional.Count > 1)
+        {
+            throw new CommandLineException($"tazel toolchain {word} takes no '{scanned.Positional[1]}'");
+        }
+
+        if (action != ToolchainAction.Which && scanned.Has("platform"))
+        {
+            throw new CommandLineException("--platform belongs to tazel toolchain which");
+        }
+
+        return new ToolchainCommand(output, action, Flags(scanned));
     }
 
     private static Command MakeShellCompletion(ScannedCommand scanned, OutputOptions output)

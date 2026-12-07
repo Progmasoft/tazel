@@ -109,30 +109,24 @@ public sealed class ConditionException : Exception
 
 /// <summary>What a condition sees of a system: <c>host_system</c> or <c>target_system</c>.</summary>
 /// <param name="Os"><c>linux</c>, <c>windows</c>, <c>macos</c>, <c>freebsd</c>, <c>openbsd</c> or <c>dragonfly</c>.</param>
-/// <param name="Arch"><c>amd64</c> (x86-64) or <c>aarch64</c> (ARM64), the same on every system.</param>
-/// <param name="Abi"><c>gnu</c>, <c>musl</c>, <c>msvc</c> or <c>default</c>.</param>
-/// <param name="Platform">The name of the platform, as <c>--platform</c> takes it, such as <c>linux-amd64</c>.</param>
+/// <param name="Arch">
+/// <c>amd64</c> (x86-64) or <c>aarch64</c> (ARM64), the same on every system, or the name of a CPU a module declares.
+/// </param>
+/// <param name="Abi"><c>gnu</c>, <c>musl</c>, <c>msvc</c>, <c>mingw</c> or <c>default</c> (the system's own).</param>
+/// <param name="Platform">
+/// The name of the platform, as <c>--platform</c> takes it, such as <c>linux-amd64</c>, or the label of a declared one.
+/// </param>
 public sealed record SystemFacts(string Os, string Arch, string Abi, string Platform)
 {
-    /// <summary>The facts of <paramref name="platform"/>.</summary>
-    public static SystemFacts Of(Platform platform) => new(
-        platform.GetOS() switch
-        {
-            OS.Linux => "linux",
-            OS.Windows => "windows",
-            OS.MacOS => "macos",
-            OS.FreeBSD => "freebsd",
-            OS.OpenBSD => "openbsd",
-            _ => "dragonfly",
-        },
-        platform.GetArch() == Common.Arch.X64 ? "amd64" : "aarch64",
-        platform.GetOS() switch
-        {
-            OS.Linux => "gnu",
-            OS.Windows => "msvc",
-            _ => "default",
-        },
-        platform.Name());
+    /// <summary>The facts of <paramref name="platform"/>, from its constraint values.</summary>
+    public static SystemFacts Of(Platform platform)
+    {
+        ArgumentNullException.ThrowIfNull(platform);
+        // An ABI of none is the system's own C library, which conditions have called "default" since before ABIs
+        // were constraint values.
+        return new(platform.Os.Name, platform.Cpu.Name, platform.Abi == Common.Abi.None ? "default" : platform.Abi.Name,
+            platform.Name());
+    }
 
     /// <summary>The value of <paramref name="field"/>.</summary>
     public string this[string field] => field switch

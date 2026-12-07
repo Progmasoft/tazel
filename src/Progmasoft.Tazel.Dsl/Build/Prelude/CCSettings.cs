@@ -17,9 +17,12 @@ public abstract class TargetSettings
     public Visibility Visibility { get; init; } = Visibility.Private;
 
     /// <summary>
-    /// The platforms this target builds for; default: all. Elsewhere <c>//...</c> skips it, and naming it is an error.
+    /// Where this target builds; default: everywhere. Platforms named are alternatives; constraint values of one
+    /// setting are alternatives, and those of different settings must all hold: <c>[Os.Linux, "//platforms:cuda"]</c>.
+    /// A label names a platform or a constraint value a BUILD.csx declares. Elsewhere <c>//...</c> skips the target,
+    /// and naming it is an error.
     /// </summary>
-    public IReadOnlyList<Platform> TargetConstraints { get; init; } = [];
+    public IReadOnlyList<TargetConstraint> TargetConstraints { get; init; } = [];
 
     /// <summary>Words for this target; <c>manual</c> keeps it out of <c>//...</c>.</summary>
     public IReadOnlyList<string> Tags { get; init; } = [];

@@ -92,6 +92,7 @@ internal static class ShellCompletion
         ("envs", "Validate tazel_envs.txt"),
         ("tool", "Launch or wrap external tazel tools"),
         ("ignore", "Manage .tazelignore"),
+        ("toolchain", "List toolchains, show which one a platform takes, and check this machine's"),
     ];
 
     /// <summary>Parses a shell name, case-sensitively.</summary>
@@ -304,6 +305,9 @@ internal static class ShellCompletion
                     ignore)
                         if [[ -z "$subcmd" ]]; then words="$words create-from validate add delete del"; fi
                         ;;
+                    toolchain)
+                        if [[ -z "$subcmd" ]]; then words="$words list which doctor"; elif [[ "$subcmd" == "which" ]]; then words="$words --platform --mode"; fi
+                        ;;
                     limited-time)
                         if [[ -z "$subcmd" ]]; then words="$words C#"; fi
                         ;;
@@ -414,6 +418,9 @@ internal static class ShellCompletion
         sb.AppendLine("                    ;;");
         sb.AppendLine("                ignore)");
         sb.AppendLine("                    _arguments $global_opts '1:action:(create-from validate add delete del)'");
+        sb.AppendLine("                    ;;");
+        sb.AppendLine("                toolchain)");
+        sb.AppendLine("                    _arguments $global_opts '1:action:(list which doctor)' '--platform[Target platform]:platform:' '--mode[Build mode]:mode:(debug release)'");
         sb.AppendLine("                    ;;");
         sb.AppendLine("                limited-time)");
         sb.AppendLine("                    _arguments $global_opts '1:migration:(C#)'");

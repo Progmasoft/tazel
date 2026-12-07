@@ -55,7 +55,9 @@ internal static class Host
     {
         var arm = RuntimeInformation.OSArchitecture == Architecture.Arm64;
         var description = RuntimeInformation.OSDescription;
-        // The first system that is this one names the platform; Linux is what is left.
+        // The first system that is this one names the platform; Linux is what is left. Windows is windows-x64 or
+        // windows-arm64, with the Microsoft C runtime: the system alone does not say which compiler a user has, and
+        // that is the default of every Windows machine (Next.md §11.1).
         (bool Here, Platform Arm, Platform Other)[] systems =
         [
             (OperatingSystem.IsWindows(), Platform.WindowsArm64, Platform.WindowsX64),
@@ -63,15 +65,34 @@ internal static class Host
             (OperatingSystem.IsFreeBSD(), Platform.FreeBSDAarch64, Platform.FreeBSDAmd64),
             (description.Contains("OpenBSD", StringComparison.OrdinalIgnoreCase), Platform.OpenBSDAarch64, Platform.OpenBSDAmd64),
             (description.Contains("DragonFly", StringComparison.OrdinalIgnoreCase), Platform.DragonFlyBSDAmd64, Platform.DragonFlyBSDAmd64),
-            (true, Platform.LinuxAarch64, Platform.LinuxAmd64),
         ];
-        var (_, armPlatform, otherPlatform) = systems.First(system => system.Here);
-        return arm ? armPlatform : otherPlatform;
+        var (here, armPlatform, otherPlatform) = systems.FirstOrDefault(system => system.Here);
+        return here ? (arm ? armPlatform : otherPlatform) : Linux(arm, IsMusl(RuntimeInformation.RuntimeIdentifier));
+    }
+
+    /// <summary>The Linux platform of a machine: glibc unless its C library is musl.</summary>
+    internal static Platform Linux(bool arm, bool musl) => (arm, musl) switch
+    {
+        (true, true) => Platform.LinuxMuslAarch64,
+        (false, true) => Platform.LinuxMuslAmd64,
+        (true, false) => Platform.LinuxAarch64,
+        _ => Platform.LinuxAmd64,
+    };
+
+    /// <summary>
+    /// Whether the .NET runtime of this process, named by <paramref name="runtimeIdentifier"/>, is built for musl: it
+    /// runs on the machine's own C library, so that is the C library of the machine.
+    /// </summary>
+    internal static bool IsMusl(string runtimeIdentifier)
+    {
+        ArgumentNullException.ThrowIfNull(runtimeIdentifier);
+        return runtimeIdentifier.StartsWith("linux-musl-", StringComparison.Ordinal);
     }
 }
 
-/// <summary>The C-family tools of a build and the features targets may turn on.</summary>
-internal sealed class CCToolchain(string name, Tool c, Tool cpp, Tool linker, Tool archiver, IReadOnlyList<Feature> features)
+/// <summary>The C-family tools of a build, the features targets may turn on, and the system root they take.</summary>
+internal sealed class CCToolchain(
+    string name, Tool c, Tool cpp, Tool linker, Tool archiver, IReadOnlyList<Feature> features, string? sysroot = null)
 {
     public string Name { get; } = name;
 
@@ -85,13 +106,21 @@ internal sealed class CCToolchain(string name, Tool c, Tool cpp, Tool linker, To
 
     public IReadOnlyList<Feature> Features { get; } = features;
 
+    /// <summary>The <c>--sysroot</c> of compiling and linking, as commands take it; null: the compiler's own.</summary>
+    public string? Sysroot { get; } = sysroot;
+
     /// <summary>Whether the archiver is Apple's libtool, which takes <c>-static -o</c> instead of <c>rcs</c>.</summary>
     public bool ArchiverIsLibtool =>
         Path.GetFileNameWithoutExtension(Archiver.Program).Equals("libtool", StringComparison.Ordinal);
 }
 
-/// <summary>The zig of a build.</summary>
-internal sealed record ZigToolchain(string Name, Tool Zig);
+/// <summary>The zig of a build, and the <c>--sysroot</c> it takes, as commands take it.</summary>
+internal sealed record ZigToolchain(string Name, Tool Zig, string? Sysroot = null);
+
+/// <summary>A registered toolchain as a platform sees it: whether it matches, and why not when it does not.</summary>
+/// <param name="Toolchain">The toolchain.</param>
+/// <param name="Mismatch">Why it does not match, or null when it does.</param>
+internal sealed record ToolchainCandidate(ProjectToolchain Toolchain, string? Mismatch);
 
 /// <summary>Chooses the toolchain of each family for a platform.</summary>
 internal sealed class ToolchainChooser(Workspace workspace, Platform platform)
@@ -124,7 +153,8 @@ internal sealed class ToolchainChooser(Workspace workspace, Platform platform)
             var cpp = Required(tools.CppCompiler ?? tools.CCompiler, "CppCompiler", registered);
             var linker = tools.Linker is null ? cpp : Required(tools.Linker, "Linker", registered);
             var archiver = Required(tools.Archiver ?? "ar", "Archiver", registered);
-            chosen = new CCToolchain(registered.Label.ToString(), c, cpp, linker, archiver, settings.Features);
+            chosen = new CCToolchain(registered.Label.ToString(), c, cpp, linker, archiver, settings.Features,
+                SysrootOf(settings.Sysroot, registered));
         }
         else
         {
@@ -148,7 +178,8 @@ internal sealed class ToolchainChooser(Workspace workspace, Platform platform)
         if (registered is not null)
         {
             var settings = (ZigToolchainSettings)registered.Settings;
-            chosen = new ZigToolchain(registered.Label.ToString(), Required(settings.Tools.Zig ?? "zig", "Zig", registered));
+            chosen = new ZigToolchain(registered.Label.ToString(), Required(settings.Tools.Zig ?? "zig", "Zig", registered),
+                SysrootOf(settings.Sysroot, registered));
         }
         else
         {
@@ -163,13 +194,76 @@ internal sealed class ToolchainChooser(Workspace workspace, Platform platform)
     }
 
     private ProjectToolchain? Find(Family family) =>
-        workspace.Registered.FirstOrDefault(toolchain =>
-            toolchain.Family == family && toolchain.Settings switch
-            {
-                CCToolchainSettings cc => cc.ExecutionPlatform == Host.Platform && cc.TargetPlatform == Platform,
-                ZigToolchainSettings zig => zig.ExecutionPlatform == Host.Platform && zig.TargetPlatform == Platform,
-                _ => false,
-            });
+        Candidates(family).FirstOrDefault(candidate => candidate.Mismatch is null)?.Toolchain;
+
+    /// <summary>
+    /// The toolchains the module registers for <paramref name="family"/>, in its order, each with why it does not
+    /// match: a toolchain matches when every constraint value of its ExecutionPlatform holds for this machine and
+    /// every one of its TargetPlatform holds for the platform of the command.
+    /// </summary>
+    public IReadOnlyList<ToolchainCandidate> Candidates(Family family) =>
+        workspace.Registered.Where(toolchain => toolchain.Family == family)
+            .Select(toolchain => new ToolchainCandidate(toolchain, Mismatch(toolchain)))
+            .ToList();
+
+    private string? Mismatch(ProjectToolchain toolchain)
+    {
+        var (execution, target) = PlatformsOf(toolchain);
+        if (execution.FirstMissingFrom(Host.Platform) is { } notHere)
+        {
+            return $"its ExecutionPlatform {execution.Name()} needs {notHere}, and this machine, {Host.Platform.Name()}, has " +
+                ValueOf(Host.Platform, notHere.Setting);
+        }
+
+        return target.FirstMissingFrom(Platform) is { } notThere
+            ? $"its TargetPlatform {target.Name()} needs {notThere}, and {Platform.Name()} has {ValueOf(Platform, notThere.Setting)}"
+            : null;
+    }
+
+    /// <summary>The platform a toolchain runs on and the one it builds for.</summary>
+    public static (Platform Execution, Platform Target) PlatformsOf(ProjectToolchain toolchain)
+    {
+        ArgumentNullException.ThrowIfNull(toolchain);
+        return toolchain.Settings is ZigToolchainSettings zig
+            ? (zig.ExecutionPlatform, zig.TargetPlatform)
+            : (((CCToolchainSettings)toolchain.Settings).ExecutionPlatform, ((CCToolchainSettings)toolchain.Settings).TargetPlatform);
+    }
+
+    // The value a platform has of a setting, as messages say it.
+    private static string ValueOf(Platform platform, ConstraintSetting setting) =>
+        platform.Values.FirstOrDefault(value => value.Setting.Id == setting.Id)?.ToString()
+        ?? (setting.DefaultValue is { } fallback ? $"{fallback} by default" : $"no value of {setting}");
+
+    /// <summary>
+    /// The system root of a toolchain as commands take it: below the main module, relative to its root (where every
+    /// action runs), so the keys of the actions are the same on every machine; elsewhere, the full path. Null leaves
+    /// the compiler its own; an empty path, or one that is not a directory, is an error.
+    /// </summary>
+    private string? SysrootOf(string? sysroot, ProjectToolchain toolchain)
+    {
+        if (sysroot is null)
+        {
+            return null;
+        }
+
+        if (sysroot.Trim().Length == 0)
+        {
+            throw new ProjectException(
+                $"{toolchain.Place}: the Sysroot of {toolchain.Label} is empty; leave it out for the compiler's own");
+        }
+
+        var root = workspace.Main.Root;
+        var full = Path.GetFullPath(Path.Combine(root, sysroot));
+        if (!Directory.Exists(full))
+        {
+            throw new ProjectException($"{toolchain.Place}: the Sysroot '{sysroot}' of {toolchain.Label} is not a directory");
+        }
+
+        var relative = Path.GetRelativePath(root, full);
+        return relative.StartsWith("..", StringComparison.Ordinal) || Path.IsPathRooted(relative)
+            ? full
+            : relative.Replace('\\', '/');
+    }
 
     private static Tool Required(string? name, string what, ProjectToolchain toolchain)
     {
@@ -225,7 +319,17 @@ internal sealed class ToolchainChooser(Workspace workspace, Platform platform)
             "install one or register a toolchain in MODULE.csx");
     }
 
-    private static string FamilyName(Family family) => family switch
+    /// <summary>
+    /// The tools of this machine a build for it takes for <paramref name="family"/> when no registered toolchain
+    /// matches, in the order they are looked for (clang, then gcc and zig cc for C and C++), or null when none is here.
+    /// </summary>
+    public static string? HostToolsOf(Family family) =>
+        family == Family.Zig
+            ? Host.Which("zig") is null ? null : "zig on PATH"
+            : (HostClang() ?? (family == Family.CC ? HostGcc() ?? HostZig() : null))?.Name;
+
+    /// <summary>How messages name the languages of <paramref name="family"/>.</summary>
+    public static string FamilyName(Family family) => family switch
     {
         Family.CC => "C and C++",
         Family.ObjectiveC => "Objective-C",

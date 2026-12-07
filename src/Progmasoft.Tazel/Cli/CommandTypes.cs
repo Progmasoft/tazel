@@ -38,7 +38,14 @@ internal sealed record BuildFlags
 {
     public BuildMode? Mode { get; init; }
 
+    /// <summary>The built-in platform <c>--platform</c> names, or null.</summary>
     public Platform? Platform { get; init; }
+
+    /// <summary>
+    /// What <c>--platform</c> names when it is not a built-in platform: the label of a platform a BUILD.csx declares, or
+    /// a short name MODULE.csx gives one; the module finds it.
+    /// </summary>
+    public string? PlatformName { get; init; }
 
     public int? Jobs { get; init; }
 
@@ -238,6 +245,22 @@ internal sealed record DumpCommand(
 /// <summary><c>tazel ide compdb</c>: writes <c>compile_commands.json</c> for C/C++/ObjC tools.</summary>
 internal sealed record IdeCompdbCommand(
     OutputOptions Output, IReadOnlyList<string> Labels, BuildFlags Flags, string? OutputPath) : Command(Output);
+
+/// <summary>Subcommand of <c>tazel toolchain</c>.</summary>
+internal enum ToolchainAction
+{
+    /// <summary>The registered toolchains and what each matches.</summary>
+    List,
+
+    /// <summary>The toolchain of each family a command would pick for a platform, and why.</summary>
+    Which,
+
+    /// <summary>The toolchains of this machine: versions, system roots, missing pieces.</summary>
+    Doctor,
+}
+
+/// <summary><c>tazel toolchain list|which|doctor</c>: what toolchains there are and which a build takes.</summary>
+internal sealed record ToolchainCommand(OutputOptions Output, ToolchainAction Action, BuildFlags Flags) : Command(Output);
 
 /// <summary><c>tazel cache keygen</c>: a key pair for signing the results of a remote cache.</summary>
 internal sealed record CacheKeygenCommand(OutputOptions Output, Cache.SigningAlgorithm Algorithm, bool Encryption = false) : Command(Output);

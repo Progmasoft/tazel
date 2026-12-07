@@ -259,9 +259,28 @@ Zig.Toolchain("zig", new()
   `CCompilerOptions` or `CppCompilerOptions`, and then the options of the command line.
 - A feature is on when it is `Enabled`, or `--feature` names it, and off when `--no-feature` names it; a target's
   `Features` win over both.
-- The platforms are `LinuxAmd64` (`linux-amd64`), `LinuxAarch64`, `WindowsX64`, `WindowsArm64`, `MacOSX86_64`
-  (`macos-x86_64`), `MacOSArm64`, `FreeBSDAmd64`, `FreeBSDAarch64`, `OpenBSDAmd64`, `OpenBSDAarch64` and
-  `DragonFlyBSDAmd64`.
+- The built-in platforms are `LinuxAmd64` (`linux-amd64`), `LinuxAarch64`, `WindowsX64`, `WindowsArm64`, `MacOSX86_64`
+  (`macos-x86_64`), `MacOSArm64`, `FreeBSDAmd64`, `FreeBSDAarch64`, `OpenBSDAmd64`, `OpenBSDAarch64`,
+  `DragonFlyBSDAmd64`, `LinuxMuslAmd64`, `LinuxMuslAarch64`, `WindowsGnuX64` and `WindowsGnuArm64`.
+- A platform is a set of constraint values, one per setting: `Os`, `Cpu`, `Abi` (`Gnu`, `Musl`, `Msvc`, `Mingw`,
+  `None`) and the settings a module adds. Its identity is its values, never its name: two names for the same values
+  are one platform, with one output directory and one cache.
+- A module declares its own platforms, CPUs and settings in a BUILD.csx; each is a target with a label:
+
+  ```cs
+  // platforms/BUILD.csx
+  var riscv64 = Cpu.Define("riscv64", new() { PointerBits = 64, Endian = Endian.Little, ClangTriple = "riscv64", ZigTarget = "riscv64" });
+  var gpu = Constraint.Setting("gpu", defaultValue: "none");
+  var cuda = Constraint.Value(gpu, "cuda");
+  Platform.Define("board", new() { Os = Os.Linux, Cpu = riscv64, Abi = Abi.Musl, Constraints = [cuda] });
+  ```
+
+  `--platform=//platforms:board` builds for it; `platforms = Platforms.Define(("board", "//platforms:board"));` in
+  MODULE.csx makes `--platform=board` work too. A platform without `Os` and `Cpu`, two values of one setting, or `Os`,
+  `Cpu` or `Abi` given in `Constraints` is an error of its BUILD.csx. A target's `TargetConstraints` take constraint
+  values as well as platforms, and conditions ask `Build.Platform.Has(cuda)`.
+- A toolchain fits a build when its `ExecutionPlatform` is this machine's and its `TargetPlatform` has every value of
+  the platform built for. `tazel toolchain which --platform=<name>` says which one each language family takes, and why.
 - The BSD platforms are platforms to build for: Tazel runs on Linux, macOS and Windows. This machine's own compilers
   build only for this machine, so another platform takes a registered toolchain. zig brings the libc of FreeBSD and
   OpenBSD, so a `Zig.Toolchain` whose `Zig` is the zig on PATH builds Zig, C and C++ for them; a `CC.Toolchain` for

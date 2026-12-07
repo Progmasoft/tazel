@@ -36,7 +36,7 @@ public sealed class PlannerTests
         });
         CC.Toolchain("fake", new()
         {
-            ExecutionPlatform = Platform.{{Host.Platform}},
+            ExecutionPlatform = Platform.{{TemporaryModule.HostPlatformMember}},
             TargetPlatform = Platform.LinuxAmd64,
             Tools = new()
             {
@@ -48,7 +48,7 @@ public sealed class PlannerTests
         });
         Zig.Toolchain("zig", new()
         {
-            ExecutionPlatform = Platform.{{Host.Platform}},
+            ExecutionPlatform = Platform.{{TemporaryModule.HostPlatformMember}},
             TargetPlatform = Platform.LinuxAmd64,
             Tools = new() { Zig = @"{{Path.Combine(root, "tools", "zig")}}" },
         });
@@ -175,7 +175,7 @@ public sealed class PlannerTests
                 using Progmasoft.Tazel.Dsl.Build.Toolchain.Prelude;
                 CC.Toolchain("windows", new()
                 {
-                    ExecutionPlatform = Platform.{{Host.Platform}},
+                    ExecutionPlatform = Platform.{{TemporaryModule.HostPlatformMember}},
                     TargetPlatform = Platform.WindowsX64,
                     Tools = new()
                     {

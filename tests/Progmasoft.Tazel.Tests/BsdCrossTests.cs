@@ -35,7 +35,7 @@ public sealed class BsdCrossTests
                 using Progmasoft.Tazel.Dsl.Common;
                 Zig.Toolchain("zig", new()
                 {
-                    ExecutionPlatform = Platform.{{Host.Platform}},
+                    ExecutionPlatform = Platform.{{TemporaryModule.HostPlatformMember}},
                     TargetPlatform = Platform.{{member}},
                     Tools = new() { Zig = "zig" },
                 });
@@ -92,7 +92,7 @@ public sealed class BsdCrossTests
                 using Progmasoft.Tazel.Dsl.Common;
                 CC.Toolchain("bsd", new()
                 {
-                    ExecutionPlatform = Platform.{{Host.Platform}},
+                    ExecutionPlatform = Platform.{{TemporaryModule.HostPlatformMember}},
                     TargetPlatform = Platform.{{member}},
                     Tools = new() { CCompiler = "{{cc}}", CppCompiler = "{{cxx}}", Linker = "{{cxx}}", Archiver = "{{ar}}" },
                 });
