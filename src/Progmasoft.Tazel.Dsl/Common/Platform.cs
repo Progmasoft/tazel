@@ -55,6 +55,11 @@ public sealed class Platform : TargetConstraint, IEquatable<Platform>
     {
     }
 
+    /// <summary>A declared platform as another process wrote it (<see cref="PlatformWire"/>).</summary>
+    internal static Platform Rebuilt(string name, Os os, Cpu cpu, Abi abi, IReadOnlyList<ConstraintValue> constraints,
+        IReadOnlyDictionary<string, string> execProperties, string? label) =>
+        new(name, os, cpu, abi, constraints.OrderBy(value => value.Canonical, StringComparer.Ordinal).ToList(), execProperties, label);
+
     /// <summary><c>linux-amd64</c>: Linux on x86-64 with glibc.</summary>
     public static Platform LinuxAmd64 { get; } = new("linux-amd64", Os.Linux, Cpu.Amd64, Abi.Gnu);
 

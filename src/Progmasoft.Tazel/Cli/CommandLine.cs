@@ -21,7 +21,7 @@ internal static class CommandLine
     /// <summary>The commands, as <c>tazel help</c> lists them.</summary>
     public static IReadOnlyList<string> Commands { get; } =
         ["build", "run", "test", "coverage", "query", "cquery", "aquery", "new", "init", "git", "log", "doctor", "dump", "ide", "modules", "update", "fetch", "vendor", "clean", "trash", "trace", "package", "custom",
-            "cache", "explain", "version", "help", "license", "shell-completion", "dotnet", "limited-time", "options", "custom-cmds", "envs", "tool", "ignore", "toolchain"];
+            "cache", "explain", "version", "help", "license", "shell-completion", "dotnet", "limited-time", "options", "custom-cmds", "envs", "tool", "ignore", "toolchain", "plugins"];
 
     private static readonly string[] Building = ["build", "run", "test", "coverage", "cquery", "aquery", "ide"];
     private static readonly string[] LockScoped = ["build", "run", "test", "coverage", "fetch", "modules", "update"];
@@ -39,6 +39,7 @@ internal static class CommandLine
         new("output-dir", OptionKind.Value, null, "tool", "package"),
         new("remote", OptionKind.Flag, null, "cache"),
         new("dry-run", OptionKind.Flag, null, "clean", "trash"),
+        new("allow-programs", OptionKind.Flag, null, "plugins"),
         new("older-than", OptionKind.Value, null, "trash"),
         new("force", OptionKind.Flag, null, "new", "init"),
         new("list", OptionKind.Flag, null, "package"),

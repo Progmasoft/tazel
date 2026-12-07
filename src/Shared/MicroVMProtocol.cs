@@ -26,7 +26,19 @@ internal enum MessageKind : byte
     /// <summary>Host to guest: are you there? The agent answers <see cref="Ready"/>.</summary>
     Hello = 4,
 
-    /// <summary>Guest to host: the agent is up; the payload is its version.</summary>
+    /// <summary>
+    /// Host to guest (protocol 2): run a command whose standard input stays open; <see cref="RunRequest"/>. The host then
+    /// sends <see cref="Input"/>, <see cref="CloseInput"/> or <see cref="Stop"/>; the guest answers as for <see cref="Run"/>.
+    /// </summary>
+    Open = 5,
+
+    /// <summary>Host to guest (protocol 2): bytes for the standard input of the command of this connection.</summary>
+    Input = 6,
+
+    /// <summary>Host to guest (protocol 2): the end of the standard input of the command of this connection.</summary>
+    CloseInput = 7,
+
+    /// <summary>Guest to host: the agent is up; the payload is its version and, from protocol 2, the protocol: "0.7.0 2".</summary>
     Ready = 10,
 
     /// <summary>Guest to host: output of the command; the first byte is 1 for stdout or 2 for stderr.</summary>
@@ -53,6 +65,22 @@ internal static class MicroVMProtocol
 {
     /// <summary>The vsock port the agent listens on.</summary>
     public const uint Port = 1024;
+
+    /// <summary>The protocol of this side: 2 adds <see cref="MessageKind.Open"/>, <see cref="MessageKind.Input"/> and <see cref="MessageKind.CloseInput"/>.</summary>
+    public const int Protocol = 2;
+
+    /// <summary>The payload of <see cref="MessageKind.Ready"/>: the agent's version and its protocol.</summary>
+    public static string ReadyText(string version) => $"{version} {Protocol}";
+
+    /// <summary>The protocol a <see cref="MessageKind.Ready"/> names; an agent before protocol 2 names only its version.</summary>
+    public static int ProtocolOf(string ready)
+    {
+        ArgumentNullException.ThrowIfNull(ready);
+        var parts = ready.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        return parts.Length == 2 && int.TryParse(parts[1], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var protocol)
+            ? protocol
+            : 1;
+    }
 
     /// <summary>The PATH of commands inside, and the one the agent searches when a command brings none.</summary>
     public const string DefaultPath = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";

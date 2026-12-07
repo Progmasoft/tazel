@@ -97,6 +97,47 @@ internal static class ScriptHost
         }
     }
 
+    /// <summary>
+    /// Compiles a project file for <c>tazel-plugin-host</c>, which runs it: against the DSL and the plugin assemblies at
+    /// <paramref name="references"/>, which Tazel reads and never loads, with <paramref name="imports"/>. The image is
+    /// kept under a key of the code, the file, the globals and <paramref name="identity"/> (the plugins' digests).
+    /// </summary>
+    public static byte[] CompileForWorker(
+        string code, string shownPath, Type globals, IReadOnlyList<string> references, IReadOnlyList<string> imports,
+        string identity, string? mainRoot)
+    {
+        ArgumentNullException.ThrowIfNull(references);
+        ArgumentNullException.ThrowIfNull(imports);
+        var key = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(
+            string.Join('\0', ["worker", code, shownPath, globals.FullName ?? globals.Name, identity, .. imports]))));
+        var directory = mainRoot is null ? null : Path.Combine(mainRoot, ModuleFiles.StateDirectory, ScriptCache.Directory);
+        if (directory is not null && ScriptCache.TryRead(directory, key) is { } kept)
+        {
+            return kept;
+        }
+
+        var options = BaseOptions
+            .AddReferences(references.Select(path => MetadataReference.CreateFromFile(path)))
+            .AddImports(imports)
+            .WithFilePath(shownPath)
+            .WithFileEncoding(Encoding.UTF8);
+        var compilation = CSharpScript.Create(code, options, globals).GetCompilation();
+        using var stream = new MemoryStream();
+        var result = compilation.Emit(stream, options: new EmitOptions(debugInformationFormat: DebugInformationFormat.Embedded));
+        if (result.Diagnostics.Any(d => d.Severity == DiagnosticSeverity.Error))
+        {
+            throw new ProjectException(Describe(result.Diagnostics, shownPath));
+        }
+
+        var image = result.Success ? stream.ToArray() : [];
+        if (directory is not null)
+        {
+            ScriptCache.TryWrite(directory, key, image);
+        }
+
+        return image;
+    }
+
     // The compiled file: the one kept under its key, else compiled now and kept.
     private static byte[] Image(
         string code, string shownPath, Type globals, ScriptEnvironment environment, string? directory, string key, bool reuse)

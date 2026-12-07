@@ -290,6 +290,9 @@ internal enum ToolchainAction
 /// <summary><c>tazel toolchain list|which|doctor</c>: what toolchains there are and which a build takes.</summary>
 internal sealed record ToolchainCommand(OutputOptions Output, ToolchainAction Action, BuildFlags Flags) : Command(Output);
 
+/// <summary><c>tazel plugins trust [--allow-programs] &lt;archive&gt;</c>, <c>untrust &lt;id|sha256&gt;</c> or <c>trusted</c>.</summary>
+internal sealed record PluginsCommand(OutputOptions Output, string Action, string? Argument, bool AllowPrograms) : Command(Output);
+
 /// <summary><c>tazel cache keygen</c>: a key pair for signing the results of a remote cache.</summary>
 internal sealed record CacheKeygenCommand(OutputOptions Output, Cache.SigningAlgorithm Algorithm, bool Encryption = false) : Command(Output);
 

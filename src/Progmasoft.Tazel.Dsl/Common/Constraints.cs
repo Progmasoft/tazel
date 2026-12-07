@@ -283,6 +283,9 @@ public sealed partial class Cpu : ConstraintValue
     public static Cpu Aarch64 { get; } =
         new("aarch64", null, new() { PointerBits = 64, ClangTriple = "aarch64", ZigTarget = "aarch64" }, Common.Arch.Arm64);
 
+    /// <summary>A declared CPU as another process wrote it (<see cref="PlatformWire"/>).</summary>
+    internal static Cpu Rebuilt(string name, string label, CpuSettings settings) => new(name, label, settings, null);
+
     /// <summary>What the architecture is.</summary>
     public CpuSettings Settings { get; }
 
