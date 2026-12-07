@@ -16,9 +16,24 @@ Tazel ships with the libraries below. Their licenses are in [LICENSES/](LICENSES
 | [Microsoft.Data.Sqlite](https://github.com/dotnet/efcore) | MIT | Copyright (c) .NET Foundation and Contributors |
 | [SQLitePCLRaw](https://github.com/ericsink/SQLitePCL.raw) (with SQLite, public domain) | Apache-2.0 | Copyright (c) Eric Sink |
 | [Microsoft.Z3](https://github.com/Z3Prover/z3) | MIT | Copyright (c) Microsoft Corporation |
+| [Google.Protobuf](https://github.com/protocolbuffers/protobuf) | BSD-3-Clause | Copyright 2008 Google Inc. |
+| [Grpc.Net.Client](https://github.com/grpc/grpc-dotnet) and Grpc.Core.Api | Apache-2.0 | Copyright 2019 The gRPC Authors |
 
 The libraries that only build and test Tazel (xUnit, CsCheck, Snapshooter, Coverlet, BenchmarkDotNet, SharpFuzz,
-DocFX) are not part of what is shipped.
+DocFX, Grpc.AspNetCore, Microsoft.AspNetCore.TestHost) are not part of what is shipped.
+
+## The Remote Execution API
+
+`src/Progmasoft.Tazel/Reapi/protos/` holds `.proto` files, unmodified, under Apache-2.0:
+
+- `build/bazel/remote/execution/v2/remote_execution.proto` and `build/bazel/semver/semver.proto`, Copyright 2018 The
+  Bazel Authors, from <https://github.com/bazelbuild/remote-apis> at `e0c0554bfc8a37abf336c3e78070684367738e1d`;
+- `google/api/{annotations,client,field_behavior,http,launch_stage}.proto`, `google/bytestream/bytestream.proto`,
+  `google/longrunning/operations.proto` and `google/rpc/status.proto`, Copyright Google LLC, from
+  <https://github.com/googleapis/googleapis> at `b7ee64375aa4341ae9906acad7f5e7b4a848d696`.
+
+`src/Progmasoft.Tazel/Reapi/Generated/` is the C# that Grpc.Tools 2.86.0 generates from them (see its README.md), and is
+shipped inside `tazel.dll`.
 
 ## The SPDX License List
 

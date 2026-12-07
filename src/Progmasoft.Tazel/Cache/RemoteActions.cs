@@ -12,6 +12,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Progmasoft.Tazel.Driver;
+using Progmasoft.Tazel.Reapi;
 
 namespace Progmasoft.Tazel.Cache;
 
@@ -44,9 +45,14 @@ namespace Progmasoft.Tazel.Cache;
 /// <para>
 /// A cache that cannot be reached or answers with an error is said once, and the build goes on without it.
 /// </para>
+/// <para>
+/// Over the Remote Execution API (<see cref="IRemoteStore.UsesActionDigests"/>), the key of a result is the digest of
+/// the action's REAPI <c>Action</c> (<see cref="ReapiActions"/>), which holds the same things: the platform, the
+/// command, the program of this host it runs, the environment and the declared inputs.
+/// </para>
 /// </remarks>
 internal sealed class RemoteActions(
-    RemoteCache cache, bool read, bool write, Digests digests, Action<string> warn, CacheKey? trusted = null,
+    IRemoteStore cache, bool read, bool write, Digests digests, Action<string> warn, CacheKey? trusted = null,
     CacheKey? signing = null, CacheEncryptionKey? encrypting = null, CacheEncryptionKey? decrypting = null)
 {
     /// <summary>The name, in a result, of the list of the inputs the action found by itself.</summary>
@@ -62,8 +68,6 @@ internal sealed class RemoteActions(
 
     private int _unsigned;
 
-    private static readonly HashSet<string> UserDirectories = new(StringComparer.Ordinal) { "HOME", "TMPDIR", "TMP", "TEMP" };
-
     private int _broken;
 
     /// <summary>Whether results of actions run here are given to the cache.</summary>
@@ -72,9 +76,20 @@ internal sealed class RemoteActions(
     private bool Reads => read && Volatile.Read(ref _broken) == 0;
 
     /// <summary>The key of <paramref name="action"/>, or null when one of its declared inputs cannot be read.</summary>
-    public string? KeyOf(BuildAction action)
+    public string? KeyOf(BuildAction action) => RemoteKeyOf(action)?.Hash;
+
+    /// <summary>
+    /// The key of <paramref name="action"/> with the size of what it digests, as the cache takes it; null when one of
+    /// its declared inputs cannot be read, or, over REAPI, a path cannot be part of an input root.
+    /// </summary>
+    public Digest? RemoteKeyOf(BuildAction action)
     {
         ArgumentNullException.ThrowIfNull(action);
+        if (cache.UsesActionDigests)
+        {
+            return ReapiActions.Build(action, digests, Host.Platform)?.ActionDigest;
+        }
+
         var text = new StringBuilder("tazel action 1\n")
             .Append(RuntimeInformation.OSDescription.Split(' ')[0]).Append('-').Append(RuntimeInformation.OSArchitecture)
             .Append('\n');
@@ -85,7 +100,7 @@ internal sealed class RemoteActions(
 
         text.Append('\u0001').Append(Path.IsPathFullyQualified(action.Command[0]) ? digests.Of(action.Command[0]) : "")
             .Append('\u0001');
-        foreach (var (name, value) in action.Environment.Where(entry => !UserDirectories.Contains(entry.Key))
+        foreach (var (name, value) in action.Environment.Where(entry => !ReapiActions.UserDirectories.Contains(entry.Key))
                      .OrderBy(entry => entry.Key, StringComparer.Ordinal))
         {
             text.Append(name).Append('=').Append(value).Append('\0');
@@ -102,7 +117,7 @@ internal sealed class RemoteActions(
             text.Append(Portable(input)).Append('\0').Append(digest).Append('\0');
         }
 
-        return Digests.Sha256(Encoding.UTF8.GetBytes(text.ToString()));
+        return Digest.Of(Encoding.UTF8.GetBytes(text.ToString()));
     }
 
     /// <summary>
@@ -112,7 +127,7 @@ internal sealed class RemoteActions(
     public async Task<bool> FetchAsync(BuildAction action, CancellationToken cancel)
     {
         ArgumentNullException.ThrowIfNull(action);
-        if (!Reads || action.Work is not null || KeyOf(action) is not { } key)
+        if (!Reads || action.Work is not null || RemoteKeyOf(action) is not { } key)
         {
             return false;
         }
@@ -135,7 +150,7 @@ internal sealed class RemoteActions(
     public async Task<bool> HoldsTrustedAsync(BuildAction action, CancellationToken cancel)
     {
         ArgumentNullException.ThrowIfNull(action);
-        if (action.Work is not null || KeyOf(action) is not { } key)
+        if (action.Work is not null || RemoteKeyOf(action) is not { } key)
         {
             return true;
         }
@@ -150,7 +165,7 @@ internal sealed class RemoteActions(
     public async Task StoreAsync(BuildAction action, CancellationToken cancel)
     {
         ArgumentNullException.ThrowIfNull(action);
-        if (!Writes || action.Work is not null || KeyOf(action) is not { } key)
+        if (!Writes || action.Work is not null || RemoteKeyOf(action) is not { } key)
         {
             return;
         }
@@ -165,7 +180,7 @@ internal sealed class RemoteActions(
         }
     }
 
-    private async Task<bool> FetchAsync(BuildAction action, string key, CancellationToken cancel)
+    private async Task<bool> FetchAsync(BuildAction action, Digest key, CancellationToken cancel)
     {
         if (await cache.GetActionAsync(key, cancel).ConfigureAwait(false) is not { } message ||
             ActionResultMessage.Decode(message) is not { } files)
@@ -213,7 +228,7 @@ internal sealed class RemoteActions(
     /// Whether this reader can read a result, and the AES-256 key of a sealed one: a reader with a DecryptionKey reads
     /// only results sealed for it, and a reader without one only plain results.
     /// </summary>
-    private async Task<(bool Readable, byte[]? Key)> SealKeyAsync(string key, List<OutputFile> files, CancellationToken cancel)
+    private async Task<(bool Readable, byte[]? Key)> SealKeyAsync(Digest key, List<OutputFile> files, CancellationToken cancel)
     {
         var records = files.Where(file => file.Path == Encryption).ToList();
         if (records.Count == 0)
@@ -222,7 +237,7 @@ internal sealed class RemoteActions(
         }
 
         if (decrypting is null || records.Count > 1 || records[0].Size > 64 * 1024 ||
-            await cache.GetContentAsync(records[0].Hash, cancel).ConfigureAwait(false) is not { } record ||
+            await cache.GetContentAsync(ContentOf(records[0]), cancel).ConfigureAwait(false) is not { } record ||
             Digests.Sha256(record) != records[0].Hash)
         {
             return (false, null);
@@ -237,7 +252,7 @@ internal sealed class RemoteActions(
 
         try
         {
-            var sealKey = decrypting.Decapsulate(Convert.FromBase64String(line["encapsulation ".Length..]), key);
+            var sealKey = decrypting.Decapsulate(Convert.FromBase64String(line["encapsulation ".Length..]), key.Hash);
             return (sealKey is not null, sealKey);
         }
         catch (FormatException)
@@ -252,8 +267,8 @@ internal sealed class RemoteActions(
         if (Interlocked.Exchange(ref _sealedState, 1) == 0)
         {
             warn(decrypting is null
-                ? $"the remote cache at {cache.Address.Host} holds sealed results and MODULE.csx has no DecryptionKey; they are not taken"
-                : $"the remote cache at {cache.Address.Host} holds results not sealed for the DecryptionKey; they are not taken");
+                ? $"the remote cache at {cache.Host} holds sealed results and MODULE.csx has no DecryptionKey; they are not taken"
+                : $"the remote cache at {cache.Host} holds results not sealed for the DecryptionKey; they are not taken");
         }
     }
 
@@ -279,7 +294,7 @@ internal sealed class RemoteActions(
     {
         if (Interlocked.Exchange(ref _unsigned, 1) == 0)
         {
-            warn($"the remote cache at {cache.Address.Host} holds results that are not signed with the PublicKey " +
+            warn($"the remote cache at {cache.Host} holds results that are not signed with the PublicKey " +
                 $"({CacheKey.NameOf(trusted!.Algorithm)}); they are not taken");
         }
     }
@@ -289,7 +304,7 @@ internal sealed class RemoteActions(
         CancellationToken cancel)
     {
         if (list.Size > CacheEncryptionKey.SealedLength(16 * 1024 * 1024) ||
-            await cache.GetContentAsync(list.Hash, cancel).ConfigureAwait(false) is not { } bytes ||
+            await cache.GetContentAsync(ContentOf(list), cancel).ConfigureAwait(false) is not { } bytes ||
             Digests.Sha256(bytes) != list.Hash)
         {
             return false;
@@ -332,7 +347,7 @@ internal sealed class RemoteActions(
             var stream = new FileStream(partial, FileMode.Create, FileAccess.ReadWrite, FileShare.None);
             await using (stream.ConfigureAwait(false))
             {
-                if (!await cache.GetContentAsync(file.Hash, stream, cancel).ConfigureAwait(false) || stream.Length != file.Size)
+                if (!await cache.GetContentAsync(ContentOf(file), stream, cancel).ConfigureAwait(false) || stream.Length != file.Size)
                 {
                     return false;
                 }
@@ -379,10 +394,10 @@ internal sealed class RemoteActions(
         }
     }
 
-    private async Task StoreAsync(BuildAction action, string key, CancellationToken cancel)
+    private async Task StoreAsync(BuildAction action, Digest key, CancellationToken cancel)
     {
         var files = new List<OutputFile>();
-        var sealing = encrypting?.Encapsulate(key);
+        var sealing = encrypting?.Encapsulate(key.Hash);
         foreach (var output in Wanted(action))
         {
             var full = action.Full(output);
@@ -401,10 +416,11 @@ internal sealed class RemoteActions(
                 continue;
             }
 
-            files.Add(new OutputFile(Portable(output), hash, new FileInfo(full).Length, executable));
-            if (!await cache.HasContentAsync(hash, cancel).ConfigureAwait(false))
+            var content = new Digest(hash, new FileInfo(full).Length);
+            files.Add(new OutputFile(Portable(output), hash, content.Size, executable));
+            if (!await cache.HasContentAsync(content, cancel).ConfigureAwait(false))
             {
-                await cache.PutContentAsync(hash, full, cancel).ConfigureAwait(false);
+                await cache.PutContentAsync(content, full, cancel).ConfigureAwait(false);
             }
         }
 
@@ -431,25 +447,25 @@ internal sealed class RemoteActions(
             bytes = sealedList.ToArray();
         }
 
-        var listHash = Digests.Sha256(bytes);
-        await cache.PutContentAsync(listHash, bytes, cancel).ConfigureAwait(false);
-        files.Add(new OutputFile(DiscoveredInputs, listHash, bytes.Length, IsExecutable: false));
+        var listContent = Digest.Of(bytes);
+        await cache.PutContentAsync(listContent, bytes, cancel).ConfigureAwait(false);
+        files.Add(new OutputFile(DiscoveredInputs, listContent.Hash, bytes.Length, IsExecutable: false));
         if (sealing is { } recordSecret)
         {
             var encryption = Encoding.UTF8.GetBytes($"tazel encryption 1\nscheme {CacheEncryptionKey.Scheme}\n" +
                 $"encapsulation {Convert.ToBase64String(recordSecret.Encapsulation)}\n");
-            var encryptionHash = Digests.Sha256(encryption);
-            await cache.PutContentAsync(encryptionHash, encryption, cancel).ConfigureAwait(false);
-            files.Add(new OutputFile(Encryption, encryptionHash, encryption.Length, IsExecutable: false));
+            var encryptionContent = Digest.Of(encryption);
+            await cache.PutContentAsync(encryptionContent, encryption, cancel).ConfigureAwait(false);
+            files.Add(new OutputFile(Encryption, encryptionContent.Hash, encryption.Length, IsExecutable: false));
         }
         if (signing is not null)
         {
             var record = Encoding.UTF8.GetBytes(
                 $"tazel signature 1\nalgorithm {CacheKey.NameOf(signing.Algorithm)}\n" +
-                $"signature {Convert.ToBase64String(signing.Sign(SignedMessage(key, files)))}\n");
-            var recordHash = Digests.Sha256(record);
-            await cache.PutContentAsync(recordHash, record, cancel).ConfigureAwait(false);
-            files.Add(new OutputFile(Signature, recordHash, record.Length, IsExecutable: false));
+                $"signature {Convert.ToBase64String(signing.Sign(SignedMessage(key.Hash, files)))}\n");
+            var recordContent = Digest.Of(record);
+            await cache.PutContentAsync(recordContent, record, cancel).ConfigureAwait(false);
+            files.Add(new OutputFile(Signature, recordContent.Hash, record.Length, IsExecutable: false));
         }
 
         await cache.PutActionAsync(key, ActionResultMessage.Encode(files), cancel).ConfigureAwait(false);
@@ -474,8 +490,9 @@ internal sealed class RemoteActions(
             }
 
             // A sealed file is new each time, under a secret of its own, so the cache cannot already hold it.
-            await cache.PutContentAsync(hash, sealedPath, cancel).ConfigureAwait(false);
-            return new OutputFile(path, hash, new FileInfo(sealedPath).Length, executable);
+            var size = new FileInfo(sealedPath).Length;
+            await cache.PutContentAsync(new Digest(hash, size), sealedPath, cancel).ConfigureAwait(false);
+            return new OutputFile(path, hash, size, executable);
         }
         finally
         {
@@ -487,7 +504,7 @@ internal sealed class RemoteActions(
     /// Whether a result may be taken: any result when no PublicKey is trusted; otherwise one whose signature record
     /// names the algorithm of the trusted key and whose signature that key verifies.
     /// </summary>
-    private async Task<bool> IsTrustedAsync(string key, List<OutputFile> files, CancellationToken cancel)
+    private async Task<bool> IsTrustedAsync(Digest key, List<OutputFile> files, CancellationToken cancel)
     {
         if (trusted is null)
         {
@@ -501,13 +518,13 @@ internal sealed class RemoteActions(
             return false;
         }
 
-        return record.Algorithm == trusted.Algorithm && trusted.Verify(SignedMessage(key, signed), record.Signature);
+        return record.Algorithm == trusted.Algorithm && trusted.Verify(SignedMessage(key.Hash, signed), record.Signature);
     }
 
     /// <summary>The algorithm and signature of a signature record; null when it is not one.</summary>
     private async Task<(SigningAlgorithm Algorithm, byte[] Signature)?> SignatureOfAsync(OutputFile file, CancellationToken cancel)
     {
-        if (file.Size > 64 * 1024 || await cache.GetContentAsync(file.Hash, cancel).ConfigureAwait(false) is not { } record ||
+        if (file.Size > 64 * 1024 || await cache.GetContentAsync(ContentOf(file), cancel).ConfigureAwait(false) is not { } record ||
             Digests.Sha256(record) != file.Hash)
         {
             return null;
@@ -537,8 +554,10 @@ internal sealed class RemoteActions(
         [.. Encoding.UTF8.GetBytes($"tazel signed result 1\n{key}\n"), .. ActionResultMessage.Encode(files)];
 
     /// <summary>The files of a result: the outputs, and the depfile, which the local cache reads after a hit.</summary>
-    private static IEnumerable<string> Wanted(BuildAction action) =>
-        action.Depfile is { } depfile ? action.Outputs.Append(depfile).Distinct(StringComparer.Ordinal) : action.Outputs;
+    private static IEnumerable<string> Wanted(BuildAction action) => ReapiActions.Wanted(action);
+
+    /// <summary>The content of a file of a result.</summary>
+    private static Digest ContentOf(OutputFile file) => new(file.Hash, file.Size);
 
     /// <summary>A path of an action as a result stores it: relative, with <c>/</c>.</summary>
     private static string Portable(string path) => path.Replace('\\', '/');
@@ -550,14 +569,14 @@ internal sealed class RemoteActions(
         path.Split('/').All(part => part.Length > 0 && part != "." && part != "..");
 
     private static bool IsCacheTrouble(Exception error, CancellationToken cancel) =>
-        error is HttpRequestException or RemoteCacheException or IOException or UnauthorizedAccessException ||
+        error is HttpRequestException or RemoteCacheException or GrpcException or IOException or UnauthorizedAccessException ||
         (error is OperationCanceledException && !cancel.IsCancellationRequested);
 
     private void Broken(Exception error)
     {
         if (Interlocked.Exchange(ref _broken, 1) == 0)
         {
-            warn($"the remote cache at {cache.Address.Host} cannot be used ({error.Message}); building without it");
+            warn($"the remote cache at {cache.Host} cannot be used ({error.Message}); building without it");
         }
     }
 }

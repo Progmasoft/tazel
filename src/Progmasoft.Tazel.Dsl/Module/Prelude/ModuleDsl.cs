@@ -185,6 +185,15 @@ public sealed class RemoteSettings
 
     /// <summary>The key (<c>ml-kem-768:</c>) that opens what is read; with it, only sealed results are taken.</summary>
     public string? DecryptionKey { get; init; }
+
+    /// <summary>The instance name of a REAPI server (<c>grpcs://</c>, <c>grpc://</c>, <c>grpc+unix://</c>); default: "".</summary>
+    public string Instance { get; init; } = "";
+
+    /// <summary>The PEM file of the client certificate, for mutual TLS; with <see cref="ClientKey"/>.</summary>
+    public string? ClientCertificate { get; init; }
+
+    /// <summary>The PEM file of the private key of <see cref="ClientCertificate"/>.</summary>
+    public string? ClientKey { get; init; }
 }
 
 /// <summary>A service at a URL.</summary>
@@ -202,15 +211,46 @@ public sealed class Remote
     /// <summary>How it is used.</summary>
     public RemoteSettings Settings { get; }
 
-    /// <summary>The service at <paramref name="url"/>.</summary>
+    /// <summary>
+    /// The service at <paramref name="url"/>: <c>https://</c> for Bazel's HTTP cache (<c>http://</c> only on this
+    /// machine), <c>grpcs://</c> for the Remote Execution API over TLS, <c>grpc://</c> for it without TLS, which takes no
+    /// Token and no client certificate, and <c>grpc+unix://</c> for it over a Unix domain socket.
+    /// </summary>
     public static Remote From(string url, RemoteSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
-        // http only for a service on this machine, such as a cache beside the build.
-        if (!Uri.TryCreate(url, UriKind.Absolute, out var parsed) ||
-            !(parsed.Scheme == Uri.UriSchemeHttps || (parsed.Scheme == Uri.UriSchemeHttp && parsed.IsLoopback)))
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var parsed))
         {
-            throw new DslException($"'{url}' is not an https URL");
+            throw new DslException($"'{url}' is not a URL");
+        }
+
+        // http only for a service on this machine, such as a cache beside the build.
+        var taken = parsed.Scheme switch
+        {
+            "https" or "grpcs" => true,
+            "http" => parsed.IsLoopback,
+            "grpc" => true,
+            "grpc+unix" => parsed.AbsolutePath.Length > 1,
+            _ => false,
+        };
+        if (!taken)
+        {
+            throw new DslException($"'{url}' is not an https://, grpcs://, grpc:// or grpc+unix:// URL (http:// only on this machine)");
+        }
+
+        if (parsed.Scheme == "grpc" && (settings.Token is { Length: > 0 } || settings.ClientCertificate is not null))
+        {
+            throw new DslException($"'{url}' has no TLS, so a Token or a client certificate would travel in the clear; use grpcs://");
+        }
+
+        if (parsed.Scheme is "grpcs" or "grpc" && parsed.AbsolutePath is not ("/" or ""))
+        {
+            throw new DslException($"'{url}' has a path; the REAPI instance name goes in Instance");
+        }
+
+        if ((settings.ClientCertificate is null) != (settings.ClientKey is null))
+        {
+            throw new DslException($"the Remote at '{url}' needs both ClientCertificate and ClientKey, or neither");
         }
 
         return new Remote(parsed, settings);
@@ -258,7 +298,7 @@ public sealed class ExecutionSettings
     /// <summary>Whether a build goes on after an action failed; default: false.</summary>
     public bool KeepGoing { get; init; }
 
-    /// <summary>A remote execution service; default: none.</summary>
+    /// <summary>A remote execution service, a REAPI server (<c>grpcs://</c>, <c>grpc://</c>, <c>grpc+unix://</c>); default: none.</summary>
     public Remote? Remote { get; init; }
 }
 

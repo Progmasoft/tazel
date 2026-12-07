@@ -25,8 +25,8 @@
 | `tazel vendor` | copies the modules of Tazel Portal Modules and their manifests into `vendor/` |
 | `tazel clean [--expunge] [--dry-run]` | removes the outputs, the test logs, zig's cache and the compiled project files; `--expunge` moves all of `.tazel` to the Trash (see `tazel trash`); `--dry-run` lists what would be removed or moved, and changes nothing |
 | `tazel trash list\|size\|restore <fingerprint>\|empty [--older-than <days>] [--dry-run]` | the caches `clean --expunge` moved to `$TAZEL_HOME/Projects/<key>/Trash/`: lists them (newest first), sums their size, moves one back to its module's `.tazel/` (refused while one exists; a fingerprint is given by at least 8 digits), or removes them, all or those older than `--older-than` days |
-| `tazel cache keygen [--algorithm ed25519+ml-dsa-65\|ml-dsa\|ml-dsa-65\|ed25519\|ml-kem-768]` | prints a key pair for signing the results of a remote cache ([Remote cache](remote-cache.md)) |
-| `tazel cache validate [--remote]` | checks the records of `.tazel`, and with `--remote` the remote cache and its keys; changes nothing |
+| `tazel cache keygen [--algorithm ed25519+ml-dsa-65\|ml-dsa\|ml-dsa-65\|ml-dsa-87\|ed25519\|ecdsa-p384\|ml-kem-768]` | prints a key pair for signing the results of a remote cache ([Remote cache](remote-cache.md)) |
+| `tazel cache validate [--remote]` | checks the records of `.tazel`, and with `--remote` the remote cache, the remote executor and their keys; changes nothing |
 | `tazel cache repair [--remote]` | removes broken records; with `--remote`, stores again what the remote cache lacks |
 | `tazel package [--list] [--allow-dirty] [--output-dir <dir>]` | writes `.tazel/package/$group.$module-$version.tazel.tar.xz` and its `.sha256sums` (`--list` previews files and sizes without writing) |
 | `tazel custom <name> [arguments]` | runs a command of the `tazel_custom.txt` of the current directory |
@@ -95,6 +95,12 @@ A misspelt command, option or value gets a hint that keeps how it was written: `
 | `--cpp-compiler-options <option>` | build, run, test | .cpp, .cc, .cxx and .mm files |
 | `--linker-options <option>` | build, run, test | every link |
 | `--zig-compiler-options <option>` | build, run, test | every zig command |
+| `--remote-cache <url>` | build, run, test, coverage | the remote cache of this command, in place of `MODULE.csx`'s ([Remote cache](remote-cache.md#command-line)) |
+| `--remote-executor <url>` | build, run, test, coverage | the REAPI executor of this command, in place of `MODULE.csx`'s |
+| `--no-remote` | build, run, test, coverage | neither a remote cache nor a remote executor |
+| `--remote-download all\|toplevel` | build, run, test, coverage | which outputs of remote actions come to this machine; `toplevel` is the default |
+| `--remote-jobs <n>` | build, run, test, coverage | how many actions run remotely at once; 64 by default |
+| `--remote-required` | build, run, test, coverage | nothing runs on this machine: an action that would is `error[E0512]` |
 
 The options for the compilers and the linker come after the target's own settings, so the command line wins where
 the compiler takes the last flag, and they are part of the key of each action.
@@ -128,7 +134,10 @@ share mode on Windows), released by the system when the process ends, so a crash
 commands (`query`, `log`, `trace`, `cache validate`, `trash list`) take no lock.
 
 With `--remote` both read `MODULE.csx`. `validate` asks the remote cache for a key no action has: a 404 means it is
-reached and lets this machine in, an error or no answer exits 1. A `SigningKey` with a `PublicKey` must sign what the
+reached and lets this machine in, an error or no answer exits 1. A REAPI cache (`grpcs://`, `grpc://`,
+`grpc+unix://`) is asked its capabilities first and must take SHA-256 digests, and action cache writes when `Write` is
+true; the line it prints names the API versions, compression and whether it executes. A remote executor of
+`Execution.Remote` must run actions with SHA-256 digests. A `SigningKey` with a `PublicKey` must sign what the
 `PublicKey` verifies. `repair --remote`, for a cache that takes writes, plans `//...` for this machine's platform in
 debug and stores again every result whose local record is valid and that the cache lacks or holds without a signature
 the `PublicKey` takes; HTTP caches have no delete, so nothing is removed there.
