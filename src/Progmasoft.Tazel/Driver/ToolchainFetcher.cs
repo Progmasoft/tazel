@@ -39,18 +39,30 @@ internal static class ToolchainFetcher
             ? configured
             : DefaultZigIndexUrl;
 
+    private static readonly (Os Os, Cpu Cpu, string Key)[] ZigHostMap =
+    [
+        (Os.Linux, Cpu.Amd64, "x86_64-linux"),
+        (Os.Linux, Cpu.Aarch64, "aarch64-linux"),
+        (Os.MacOS, Cpu.Amd64, "x86_64-macos"),
+        (Os.MacOS, Cpu.Aarch64, "aarch64-macos"),
+        (Os.Windows, Cpu.Amd64, "x86_64-windows"),
+        (Os.Windows, Cpu.Aarch64, "aarch64-windows"),
+        (Os.FreeBSD, Cpu.Amd64, "x86_64-freebsd"),
+        (Os.FreeBSD, Cpu.Aarch64, "aarch64-freebsd"),
+    ];
+
     /// <summary>Canonical Zig host key for <paramref name="platform"/>, or null if unsupported.</summary>
     public static string? ZigHostKey(Platform platform)
     {
         ArgumentNullException.ThrowIfNull(platform);
-        if (platform.Os == Os.Linux && platform.Cpu == Cpu.Amd64) return "x86_64-linux";
-        if (platform.Os == Os.Linux && platform.Cpu == Cpu.Aarch64) return "aarch64-linux";
-        if (platform.Os == Os.MacOS && platform.Cpu == Cpu.Amd64) return "x86_64-macos";
-        if (platform.Os == Os.MacOS && platform.Cpu == Cpu.Aarch64) return "aarch64-macos";
-        if (platform.Os == Os.Windows && platform.Cpu == Cpu.Amd64) return "x86_64-windows";
-        if (platform.Os == Os.Windows && platform.Cpu == Cpu.Aarch64) return "aarch64-windows";
-        if (platform.Os == Os.FreeBSD && platform.Cpu == Cpu.Amd64) return "x86_64-freebsd";
-        if (platform.Os == Os.FreeBSD && platform.Cpu == Cpu.Aarch64) return "aarch64-freebsd";
+        foreach (var (os, cpu, key) in ZigHostMap)
+        {
+            if (platform.Os == os && platform.Cpu == cpu)
+            {
+                return key;
+            }
+        }
+
         return null;
     }
 
