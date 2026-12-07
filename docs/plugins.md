@@ -93,8 +93,34 @@ an output the step did not write are reported with it.
 plugins = Plugins.Define(LocalPlugin.From("plugins/com.example.tools.greeter-0.1.0.tazel.tar.xz"));
 ```
 
-Tazel unpacks the archive once below `.tazel/plugins`, checks `tazel-plugin.json` (group, name, SemVer version, and a
-plugin API with the MAJOR and, before 1.0.0, the MINOR of this Tazel's), and loads the plugin's assemblies into a load
-context of their own, so two plugins' libraries do not clash; `Progmasoft.Tazel.PluginApi` and
-`Progmasoft.Tazel.Dsl` are Tazel's own copies, shared by every plugin. `Plugin.From`, a plugin of Tazel Portal, is
-refused by this Tazel, which fetches nothing.
+Tazel checks `tazel-plugin.json` (group, name, SemVer version, and a plugin API with the MAJOR and, before 1.0.0, the
+MINOR of this Tazel's), asks the trust policy whether this exact archive may run, unpacks it once below
+`.tazel/plugins/<sha256>` and checks the unpacked files every time it uses them. `Plugin.From`, a plugin of Tazel
+Portal, is refused by this Tazel, which fetches nothing.
+
+### Trust
+
+A plugin runs only once you trust it, by the SHA-256 of its archive: another build of the same plugin is another
+plugin.
+
+```shell
+tazel plugins trust plugins/com.example.tools.greeter-0.1.0.tazel.tar.xz
+tazel plugins trust --allow-programs plugins/tool-runner.tazel.tar.xz   # its steps may run programs through Tazel
+tazel plugins trusted                                                    # id, version, SHA-256, what each may do
+tazel plugins untrust com.example.tools.greeter
+```
+
+The policy is `$TAZEL_HOME/User/trusted-plugins.txt`. A plugin trusted without `--allow-programs` declares steps, logs
+and writes the files of its own steps; a step that asks Tazel to run a program fails.
+
+### Where plugins run
+
+Tazel never loads a plugin. It reads the plugin's assemblies only to compile the module's project files against them;
+`tazel-plugin-host`, a process that comes with Tazel, loads each plugin into a load context of its own (so two
+plugins' libraries do not clash, while `Progmasoft.Tazel.PluginApi` and `Progmasoft.Tazel.Dsl` are shared), runs the
+module's BUILD.csx files and the steps they declare, and sends back what they declared as data. A worker that dies is
+started again, at most three times in a command, and nothing it made is taken.
+
+**Without the MicroVM, plugins are not isolated.** `tazel-plugin-host` is a separate process for crashes, unloading and
+a stable contract, not a sandbox: a plugin runs with your permissions. With `sandboxing-with-microvm` on, the worker
+runs inside the MicroVM ([microvm.md](microvm.md)).
