@@ -44,8 +44,43 @@ internal sealed class ToolchainCommands(Reporter reporter, string workingDirecto
         {
             ToolchainAction.List => ListAsync(),
             ToolchainAction.Which => WhichAsync(command.Flags),
+            ToolchainAction.Fetch => FetchAsync(),
             _ => DoctorAsync(cancel),
         };
+    }
+
+    /// <summary>The archive references of a toolchain's settings: its programs and its Sysroot.</summary>
+    internal static IEnumerable<string> ArchiveReferencesOf(ProjectToolchain toolchain)
+    {
+        ArgumentNullException.ThrowIfNull(toolchain);
+        IEnumerable<string?> values = toolchain.Settings switch
+        {
+            CCToolchainSettings cc => [cc.Tools.CCompiler, cc.Tools.CppCompiler, cc.Tools.Linker, cc.Tools.Archiver, cc.Sysroot],
+            ZigToolchainSettings zig => [zig.Tools.Zig, zig.Sysroot],
+            _ => [],
+        };
+        return values.Where(ToolchainArchives.IsReference).Select(value => value!).Distinct(StringComparer.Ordinal);
+    }
+
+    private async Task<int> FetchAsync()
+    {
+        var workspace = await Workspace.LoadAsync(workingDirectory, new BuildContext(BuildMode.Debug, Host.Platform),
+            tazelVersion, reporter.Status, []).ConfigureAwait(false);
+        var fetched = 0;
+        foreach (var toolchain in workspace.Registered)
+        {
+            foreach (var reference in ArchiveReferencesOf(toolchain))
+            {
+                var path = ToolchainArchives.Resolve(reference, $"{toolchain.Place}: {toolchain.Label}");
+                reporter.Status($"{toolchain.Label}: {path}");
+                fetched++;
+            }
+        }
+
+        reporter.Success(fetched == 0
+            ? "no registered toolchain comes from an archive; nothing to fetch"
+            : $"{fetched} file{(fetched == 1 ? "" : "s")} of toolchain archives are in the store; builds need no network for them");
+        return 0;
     }
 
     /// <summary>How messages describe a platform: its name and its constraint values.</summary>
