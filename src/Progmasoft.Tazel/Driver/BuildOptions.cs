@@ -36,6 +36,9 @@ internal sealed record BuildOptions
 
     public IReadOnlyList<string> ZigCompilerOptions { get; init; } = [];
 
+    /// <summary>Non-default effective build settings sorted by canonical label as <c>label=value</c>.</summary>
+    public IReadOnlyList<string> BuildSettings { get; init; } = [];
+
     /// <summary>Whether C-family code is built with LLVM source-based coverage, for <c>tazel coverage</c>.</summary>
     public bool Coverage { get; init; }
 
@@ -173,7 +176,7 @@ internal sealed class OutputLayout(string mainRoot, BuildOptions options)
             all.ForEach(Field);
         }
 
-        Field("2");
+        Field("3");
         Field(options.Platform.Identity);
         Field(options.Mode.ToString());
         Field(options.Coverage ? "coverage" : "");
@@ -184,6 +187,7 @@ internal sealed class OutputLayout(string mainRoot, BuildOptions options)
         List(options.CppCompilerOptions);
         List(options.LinkerOptions);
         List(options.ZigCompilerOptions);
+        List(options.BuildSettings);
         return Digests.Sha256(Encoding.UTF8.GetBytes(text.ToString()))[..16];
     }
 }

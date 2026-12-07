@@ -561,10 +561,11 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
         var platform = await PlatformChoice.ResolveAsync(flags, options.Platform, workingDirectory, mode, TazelVersion)
             .ConfigureAwait(false);
         reporter.Status($"loading the module for {platform.Name()}, {mode.ToString().ToLowerInvariant()}");
-        var workspace = await Workspace.LoadAsync(workingDirectory, new BuildContext(mode, platform), TazelVersion,
+        var settingsRegistry = new BuildSettingsRegistry(flags.BuildSettings);
+        var workspace = await Workspace.LoadAsync(workingDirectory, new BuildContext(mode, platform, settingsRegistry), TazelVersion,
             reporter.Status, labels).ConfigureAwait(false);
         WarnAboutWhatThisTazelDoesNotDo(workspace.Main.Globals);
-        var buildOptions = OptionsOf(flags, workspace.Main.Globals.execution?.Settings, kind, platform, mode);
+        var buildOptions = OptionsOf(flags, workspace.Main.Globals.execution?.Settings, kind, platform, mode, workspace.NonDefaultBuildSettings);
         var selected = Select(new Selector(workspace, platform), labels, kind, platform);
         var built = await RunBuildAsync(workspace, buildOptions, flags, selected, kind, cancel).ConfigureAwait(false);
         return kind switch
@@ -577,7 +578,12 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
     }
 
     private static BuildOptions OptionsOf(
-        BuildFlags flags, Dsl.Module.Prelude.ExecutionSettings? execution, BuildKind kind, Platform platform, BuildMode mode) => new()
+        BuildFlags flags,
+        Dsl.Module.Prelude.ExecutionSettings? execution,
+        BuildKind kind,
+        Platform platform,
+        BuildMode mode,
+        IReadOnlyList<string> buildSettings) => new()
         {
             Mode = mode,
             Platform = platform,
@@ -590,6 +596,7 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
             CppCompilerOptions = flags.CppCompilerOptions,
             LinkerOptions = flags.LinkerOptions,
             ZigCompilerOptions = flags.ZigCompilerOptions,
+            BuildSettings = buildSettings,
             Coverage = kind == BuildKind.Coverage,
             CachePolicy = flags.NoCache ? CachePolicy.NoCache : flags.Recompile ? CachePolicy.Recompile : CachePolicy.Normal,
         };

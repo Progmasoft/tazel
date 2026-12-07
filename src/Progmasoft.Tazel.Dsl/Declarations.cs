@@ -75,6 +75,7 @@ internal sealed record DefinitionDeclaration(string Name, object Value, string F
 internal sealed class DeclarationScope(string packagePath, string file, string? repository = null)
 {
     private readonly HashSet<string> _names = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> _places = new(StringComparer.Ordinal);
 
     public string PackagePath { get; } = packagePath;
 
@@ -97,11 +98,31 @@ internal sealed class DeclarationScope(string packagePath, string file, string? 
     public string Claim(string name, int line)
     {
         Names.Check(name, "target name", Place(line));
+        var place = Place(line);
         if (!_names.Add(name))
         {
-            throw new DslException($"{Place(line)}: '{name}' is declared twice in this file");
+            var first = _places.GetValueOrDefault(name);
+            throw new DslException(first is null
+                ? $"{place}: '{name}' is declared twice in this file"
+                : $"{place}: '{name}' is declared twice in this file (first at {first})");
         }
 
+        _places[name] = place;
+        return LabelOf(name);
+    }
+
+    public string ClaimSetting(string name, int line)
+    {
+        var place = Place(line);
+        if (!_names.Add(name))
+        {
+            var first = _places.GetValueOrDefault(name);
+            throw new DslException(first is null
+                ? $"{place}: '{name}' is declared twice in this file"
+                : $"{place}: '{name}' is declared twice in this file (first at {first})");
+        }
+
+        _places[name] = place;
         return LabelOf(name);
     }
 

@@ -98,6 +98,7 @@ A misspelt command, option or value gets a hint that keeps how it was written: `
 | `--cpp-compiler-options <option>` | build, run, test | .cpp, .cc, .cxx and .mm files |
 | `--linker-options <option>` | build, run, test | every link |
 | `--zig-compiler-options <option>` | build, run, test | every zig command |
+| `--//pkg:name=value`, `--//pkg:name:value`, `--//pkg:name`, `--no//pkg:name`, `--@dep//pkg:name=value` | build, run, test, coverage, cquery, aquery, ide, toolchain which | build setting declared in a `BUILD.csx` ([Project files](project-files.md#build-settings)); never takes a whitespace-separated value |
 | `--remote-cache <url>` | build, run, test, coverage | the remote cache of this command, in place of `MODULE.csx`'s ([Remote cache](remote-cache.md#command-line)) |
 | `--remote-executor <url>` | build, run, test, coverage | the REAPI executor of this command, in place of `MODULE.csx`'s |
 | `--no-remote` | build, run, test, coverage | neither a remote cache nor a remote executor |

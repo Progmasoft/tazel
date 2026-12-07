@@ -31,8 +31,9 @@ internal sealed class IdeCommands(Reporter reporter, string workingDirectory, Ve
         var mode = command.Flags.Mode ?? BuildMode.Debug;
         var platform = await PlatformChoice.ResolveAsync(command.Flags, null, workingDirectory, mode, tazelVersion)
             .ConfigureAwait(false);
+        var settingsRegistry = new BuildSettingsRegistry(command.Flags.BuildSettings);
         var workspace = await Workspace.LoadAsync(
-            workingDirectory, new BuildContext(mode, platform), tazelVersion, reporter.Status).ConfigureAwait(false);
+            workingDirectory, new BuildContext(mode, platform, settingsRegistry), tazelVersion, reporter.Status).ConfigureAwait(false);
         var selector = new Selector(workspace, platform);
         var patterns = command.Labels.Count == 0 ? (IReadOnlyList<string>)["//..."] : command.Labels;
         var selected = selector.Select(patterns, workingDirectory, _ => true, "a target");
@@ -48,6 +49,7 @@ internal sealed class IdeCommands(Reporter reporter, string workingDirectory, Ve
             CppCompilerOptions = command.Flags.CppCompilerOptions,
             LinkerOptions = command.Flags.LinkerOptions,
             ZigCompilerOptions = command.Flags.ZigCompilerOptions,
+            BuildSettings = workspace.NonDefaultBuildSettings,
         };
         var planner = new Planner(workspace, buildOptions, new ToolchainChooser(workspace, platform));
         var entries = CollectEntries(workspace.Main.Root, selected, selector, planner);

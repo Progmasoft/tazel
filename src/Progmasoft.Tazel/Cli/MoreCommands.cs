@@ -31,11 +31,15 @@ internal sealed partial class Commands
         var mode = query.Flags.Mode ?? BuildMode.Debug;
         var platform = await PlatformChoice.ResolveAsync(query.Flags, options.Platform, workingDirectory, mode, TazelVersion)
             .ConfigureAwait(false);
-        var workspace = await Workspace.LoadAsync(workingDirectory, new BuildContext(mode, platform), TazelVersion,
+        var settingsRegistry = new Dsl.Build.Prelude.BuildSettingsRegistry(query.Flags.BuildSettings);
+        var workspace = await Workspace.LoadAsync(workingDirectory, new BuildContext(mode, platform, settingsRegistry), TazelVersion,
             reporter.Status, [query.Expression]).ConfigureAwait(false);
         var current = CurrentPackage(workspace);
         var targets = new Query(workspace, current).Evaluate(query.Expression);
-        var configuration = $"{platform.DirectoryName}-{mode.ToString().ToLowerInvariant()}";
+        var settingsSuffix = workspace.NonDefaultBuildSettings.Count == 0
+            ? ""
+            : " " + string.Join(", ", workspace.NonDefaultBuildSettings);
+        var configuration = $"{platform.DirectoryName}-{mode.ToString().ToLowerInvariant()}{settingsSuffix}";
         switch (query.Kind)
         {
             case QueryKind.Query:
@@ -59,6 +63,7 @@ internal sealed partial class Commands
                     CppCompilerOptions = query.Flags.CppCompilerOptions,
                     LinkerOptions = query.Flags.LinkerOptions,
                     ZigCompilerOptions = query.Flags.ZigCompilerOptions,
+                    BuildSettings = workspace.NonDefaultBuildSettings,
                 };
                 var planner = new Planner(workspace, buildOptions, new ToolchainChooser(workspace, platform));
                 var seen = new HashSet<BuildAction>();

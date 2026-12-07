@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Progmasoft <support@progmasoft.com>
 // SPDX-License-Identifier: MIT
 
+using System;
 using System.Runtime.CompilerServices;
 using Progmasoft.Tazel.Dsl.Common;
 
@@ -105,11 +106,14 @@ public static class Zig
 /// <summary>What a project file can ask about the build it is part of.</summary>
 public sealed class BuildContext
 {
-    internal BuildContext(BuildMode mode, Platform platform)
+    internal BuildContext(BuildMode mode, Platform platform, BuildSettingsRegistry? settings = null)
     {
         Mode = mode;
         Platform = platform;
+        SettingsRegistry = settings ?? new BuildSettingsRegistry();
     }
+
+    internal BuildSettingsRegistry SettingsRegistry { get; }
 
     /// <summary>Whether the build is a debug or a release build.</summary>
     public BuildMode Mode { get; }
@@ -125,6 +129,16 @@ public sealed class BuildContext
 
     /// <summary>The C library of <see cref="Platform"/>.</summary>
     public Abi Abi => Platform.Abi;
+
+    /// <summary>Reads the effective value of a build setting by relative or absolute label.</summary>
+    public T Get<T>(string label) => SettingsRegistry.Get<T>(label);
+
+    /// <summary>Reads the effective value of a build setting through its declaration handle.</summary>
+    public T Get<T>(SettingHandle<T> handle)
+    {
+        ArgumentNullException.ThrowIfNull(handle);
+        return SettingsRegistry.Get<T>(handle.Label);
+    }
 }
 
 /// <summary>What a <c>BUILD.csx</c> sees beyond its imports.</summary>

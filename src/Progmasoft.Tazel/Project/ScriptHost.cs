@@ -60,11 +60,11 @@ internal static class ScriptHost
     /// <see cref="ProjectException"/>.
     /// </summary>
     public static async Task RunAsync<TGlobals>(
-        string code, string shownPath, TGlobals globals, string? mainRoot, ScriptEnvironment? environment = null)
+        string code, string shownPath, TGlobals globals, string? mainRoot, ScriptEnvironment? environment = null, string settingsKey = "")
         where TGlobals : class
     {
         var used = environment ?? ScriptEnvironment.Default;
-        var key = ScriptCache.Key(code, shownPath, typeof(TGlobals), used);
+        var key = ScriptCache.Key(code, shownPath, typeof(TGlobals), used, settingsKey);
         var directory = mainRoot is null ? null : Path.Combine(mainRoot, ModuleFiles.StateDirectory, ScriptCache.Directory);
         LoadedScript loaded;
         try
@@ -87,6 +87,10 @@ internal static class ScriptHost
         {
             await loaded.Entry([globals, null]).ConfigureAwait(false);
         }
+        catch (Dsl.Build.Prelude.BuildSettingCliException)
+        {
+            throw;
+        }
         catch (DslException error)
         {
             throw new ProjectException(error.Message, error);
@@ -104,12 +108,12 @@ internal static class ScriptHost
     /// </summary>
     public static byte[] CompileForWorker(
         string code, string shownPath, Type globals, IReadOnlyList<string> references, IReadOnlyList<string> imports,
-        string identity, string? mainRoot)
+        string identity, string? mainRoot, string settingsKey = "")
     {
         ArgumentNullException.ThrowIfNull(references);
         ArgumentNullException.ThrowIfNull(imports);
         var key = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(
-            string.Join('\0', ["worker", code, shownPath, globals.FullName ?? globals.Name, identity, .. imports]))));
+            string.Join('\0', ["worker", code, shownPath, globals.FullName ?? globals.Name, identity, settingsKey, .. imports]))));
         var directory = mainRoot is null ? null : Path.Combine(mainRoot, ModuleFiles.StateDirectory, ScriptCache.Directory);
         if (directory is not null && ScriptCache.TryRead(directory, key) is { } kept)
         {

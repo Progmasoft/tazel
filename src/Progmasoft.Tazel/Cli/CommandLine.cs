@@ -5,7 +5,9 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using Progmasoft.Tazel.Dsl.Build.Prelude;
 using Progmasoft.Tazel.Dsl.Common;
+using Progmasoft.Tazel.Label;
 using Progmasoft.Tazel.Output;
 
 namespace Progmasoft.Tazel.Cli;
@@ -24,6 +26,7 @@ internal static class CommandLine
             "cache", "explain", "version", "help", "license", "shell-completion", "dotnet", "limited-time", "options", "custom-cmds", "envs", "tool", "ignore", "toolchain", "plugins", "doc"];
 
     private static readonly string[] Building = ["build", "run", "test", "coverage", "cquery", "aquery", "ide"];
+    private static readonly string[] BuildSettingsScoped = [.. Building, "toolchain"];
     private static readonly string[] LockScoped = ["build", "run", "test", "coverage", "fetch", "modules", "update"];
 
     private static readonly OptionSpec[] Options =
@@ -125,6 +128,11 @@ internal static class CommandLine
             throw new CommandLineException($"{unscoped.Written} is not an option of tazel {command}");
         }
 
+        if (scanned.Settings.Count > 0 && !BuildSettingsScoped.Contains(command, StringComparer.Ordinal))
+        {
+            throw new CommandLineException($"{scanned.Settings[0].Written} is not an option of tazel {command}");
+        }
+
         var output = OutputOf(scanned);
         if (scanned.Has("help") && command != "help")
         {
@@ -164,9 +172,17 @@ internal static class CommandLine
         ParseFormat(scanned.Last("message-format")) ?? MessageFormat.RichStdio);
 
     private static void ReadOption(
-        string argument, IReadOnlyList<string> arguments, ref int index, List<(OptionSpec, List<string>, string)> seen)
+        string argument,
+        IReadOnlyList<string> arguments,
+        ref int index,
+        List<(OptionSpec, List<string>, string)> seen,
+        List<BuildSettingOverride> buildSettings)
     {
-        if (argument.StartsWith("--", StringComparison.Ordinal))
+        if (IsBuildSettingArgument(argument))
+        {
+            ReadBuildSetting(argument, buildSettings);
+        }
+        else if (argument.StartsWith("--", StringComparison.Ordinal))
         {
             ReadLong(argument, arguments, ref index, seen);
         }
@@ -174,6 +190,60 @@ internal static class CommandLine
         {
             ReadShort(argument, arguments, ref index, seen);
         }
+    }
+
+    private static bool IsBuildSettingArgument(string argument) =>
+        argument.StartsWith("--//", StringComparison.Ordinal) ||
+        argument.StartsWith("--@", StringComparison.Ordinal) ||
+        argument.StartsWith("--no//", StringComparison.Ordinal) ||
+        argument.StartsWith("--no@", StringComparison.Ordinal);
+
+    private static void ReadBuildSetting(string argument, List<BuildSettingOverride> buildSettings)
+    {
+        var isNegated = argument.StartsWith("--no//", StringComparison.Ordinal) ||
+            argument.StartsWith("--no@", StringComparison.Ordinal);
+        var rest = isNegated ? argument[4..] : argument[2..];
+        var slashSlash = rest.StartsWith("//", StringComparison.Ordinal)
+            ? 0
+            : rest.IndexOf("//", StringComparison.Ordinal);
+        if (slashSlash < 0 || (rest[0] == '@' && slashSlash <= 1))
+        {
+            throw new CommandLineException($"'{argument}' is not a valid build setting label");
+        }
+
+        var afterSlashes = rest[(slashSlash + 2)..];
+        var firstColon = afterSlashes.IndexOf(':');
+        if (firstColon < 0)
+        {
+            throw new CommandLineException($"'{argument}' is missing ':name'");
+        }
+
+        var afterFirstColon = afterSlashes[(firstColon + 1)..];
+        var valueSep = afterFirstColon.IndexOfAny(['=', ':']);
+        var name = valueSep < 0 ? afterFirstColon : afterFirstColon[..valueSep];
+        if (!BuildSettingsRegistry.IsValidSettingName(name))
+        {
+            throw new CommandLineException(
+                $"'{argument}' has an invalid build setting name '{name}'; names must match [A-Za-z0-9_.-]+");
+        }
+
+        if (isNegated && valueSep >= 0)
+        {
+            throw new CommandLineException($"'{argument}' takes no value; --no sets a Bool setting to false");
+        }
+
+        var label = rest[..(slashSlash + 2 + firstColon + 1 + name.Length)];
+        try
+        {
+            _ = Labels.Target(label, PackageId.Root);
+        }
+        catch (LabelException error)
+        {
+            throw new CommandLineException($"'{argument}': {error.Message}", error);
+        }
+
+        var rawValue = valueSep < 0 ? null : afterFirstColon[(valueSep + 1)..];
+        buildSettings.Add(new BuildSettingOverride(label, rawValue, isNegated, argument));
     }
 
     private static bool IsPassthrough(string? command, List<string> positional) =>
@@ -185,6 +255,7 @@ internal static class CommandLine
         var positional = new List<string>();
         var afterDashes = new List<string>();
         var seen = new List<(OptionSpec Option, List<string> Values, string Written)>();
+        var buildSettings = new List<BuildSettingOverride>();
         var index = 0;
         while (index < arguments.Count)
         {
@@ -202,7 +273,7 @@ internal static class CommandLine
             }
             else if (argument.StartsWith('-') && argument.Length > 1)
             {
-                ReadOption(argument, arguments, ref index, seen);
+                ReadOption(argument, arguments, ref index, seen, buildSettings);
             }
             else if (command is null)
             {
@@ -214,7 +285,7 @@ internal static class CommandLine
             }
         }
 
-        return new ScannedCommand(command ?? "help", positional, afterDashes, seen);
+        return new ScannedCommand(command ?? "help", positional, afterDashes, seen, buildSettings);
     }
 
     /// <summary>Splits a list at commas; <c>\,</c> is a comma of a value.</summary>

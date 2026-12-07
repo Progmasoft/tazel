@@ -33,7 +33,7 @@ internal static class ScriptCache
     private const string Format = "tazel-script/1";
 
     /// <summary>The name of the compiled form of <paramref name="code"/>.</summary>
-    public static string Key(string code, string shownPath, Type globals, ScriptEnvironment environment)
+    public static string Key(string code, string shownPath, Type globals, ScriptEnvironment environment, string settingsKey = "")
     {
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         void Add(string text)
@@ -54,6 +54,10 @@ internal static class ScriptCache
         Add(Environment.Version.ToString());
         Add(globals.AssemblyQualifiedName ?? globals.FullName ?? globals.Name);
         Add(shownPath);
+        if (settingsKey.Length > 0)
+        {
+            Add(settingsKey);
+        }
         foreach (var assembly in environment.Plugins)
         {
             Add(assembly.GetName().FullName);

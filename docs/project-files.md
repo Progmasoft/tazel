@@ -325,3 +325,34 @@ root. It checks everything before it writes anything: two project files in one d
 that is not a variable set by a declaration of the same file (a method's result, a variable of another kind), is
 reported and changes no file. Run again, it finds nothing to do; after an interrupted run, a `BUILD.csx` that already
 holds what the earlier file becomes is kept and the earlier file removed.
+
+## Build settings
+
+A `BUILD.csx` can declare typed build settings that become part of the build configuration (alongside platform and
+mode) and can be overridden on the command line:
+
+```cs
+using Progmasoft.Tazel.Dsl.Build.Prelude;
+
+Setting.Bool("self", defaultValue: true);
+Setting.String("variant", defaultValue: "lite", allowed: ["lite", "full"]);
+Setting.Int("level", defaultValue: 2, min: 0, max: 3);
+Setting.List<string>("defines", defaultValue: []);
+var ports = Setting.List<int>("ports", defaultValue: [8080]); // keeping the handle is optional
+```
+
+Read settings inside `BUILD.csx` with `Build.Get<T>(label)` (relative `:name`, absolute `//:name`, `//pkg:name`, or
+`@dep//pkg:name`) or through a kept handle (`Build.Get(ports)`):
+
+```cs
+if (Build.Get<bool>(":self"))
+{
+    CC.StaticLibrary("self_commands", new() { Sources = ["src/self.cpp"] });
+}
+```
+
+On the command line (accepted on `build`, `run`, `test`, `coverage`, `cquery`, `aquery`, `ide`, and `toolchain which`),
+pass `--//pkg:name=value`, `--//pkg:name:value`, bare `--//pkg:name` (`Bool` = true), `--no//pkg:name` (`Bool` = false),
+or `--@dep//pkg:name=value` (and `:value`, bare, `--no@dep//pkg:name`). Whitespace-separated `--//pkg:name value` is
+not accepted. Non-default effective values are included in the configuration fingerprint, script cache key, and
+`tazel cquery` output.

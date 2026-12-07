@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Progmasoft.Tazel.Dsl.Build.Prelude;
 using Progmasoft.Tazel.Dsl.Common;
 using Progmasoft.Tazel.Output;
 
@@ -97,6 +98,9 @@ internal sealed record BuildFlags
     public List<string> LinkerOptions { get; } = [];
 
     public List<string> ZigCompilerOptions { get; } = [];
+
+    /// <summary>Build settings passed on the command line (<c>--//pkg:name=value</c>, <c>--@dep//pkg:name=value</c>, etc.).</summary>
+    public List<BuildSettingOverride> BuildSettings { get; } = [];
 }
 
 /// <summary>Which outputs of remote actions a build downloads (Remote.md §5).</summary>
@@ -316,8 +320,14 @@ internal sealed record OptionSpec(string Long, OptionKind Kind, IReadOnlyList<st
 
 /// <summary>The words of a command line, scanned into command name, positionals, after-dashes, and options.</summary>
 internal sealed record ScannedCommand(
-    string Command, List<string> Positional, List<string> AfterDashes, List<(OptionSpec Option, List<string> Values, string Written)> Seen)
+    string Command,
+    List<string> Positional,
+    List<string> AfterDashes,
+    List<(OptionSpec Option, List<string> Values, string Written)> Seen,
+    List<BuildSettingOverride>? BuildSettings = null)
 {
+    public IReadOnlyList<BuildSettingOverride> Settings => BuildSettings ?? [];
+
     public bool Has(string option) => Seen.Any(entry => entry.Option.Long == option);
 
     public string? Last(string name) =>

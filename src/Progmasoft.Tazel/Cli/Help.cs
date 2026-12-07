@@ -26,6 +26,8 @@ internal static class Help
           --cpp-compiler-options <opt>  for .cpp, .cc, .cxx and .mm files
           --linker-options <option>     for every link
           --zig-compiler-options <opt>  for every zig command
+          --//pkg:name=value            set a build setting declared in a BUILD.csx (also :value, bare Bool,
+                                        --no//pkg:name, and --@dep//pkg:name=value; never whitespace-separated)
         A list of values goes after = or : without spaces (--feature=asan,lto); \, is a comma of a value.
         Remote options of build, run, test and coverage:
           --remote-cache <url>          the remote cache of this command: https:// (HTTP) or grpcs:// (REAPI)

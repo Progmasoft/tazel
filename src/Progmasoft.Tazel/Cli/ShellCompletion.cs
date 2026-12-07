@@ -58,6 +58,8 @@ internal static class ShellCompletion
         "--cpp-compiler-options",
         "--linker-options",
         "--zig-compiler-options",
+        "--//",
+        "--@",
     ];
 
     internal static readonly (string Command, string Description)[] CommandDescriptions =
