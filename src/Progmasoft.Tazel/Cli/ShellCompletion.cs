@@ -317,7 +317,7 @@ internal static class ShellCompletion
                         if [[ -z "$subcmd" ]]; then words="$words create-from validate add delete del"; fi
                         ;;
                     toolchain)
-                        if [[ -z "$subcmd" ]]; then words="$words list which doctor"; elif [[ "$subcmd" == "which" ]]; then words="$words --platform --mode"; fi
+                        if [[ -z "$subcmd" ]]; then words="$words list which doctor fetch"; elif [[ "$subcmd" == "which" ]]; then words="$words --platform --mode"; fi
                         ;;
                     plugins)
                         if [[ -z "$subcmd" ]]; then words="$words trust untrust trusted"; elif [[ "$subcmd" == "trust" ]]; then words="$words --allow-programs"; fi
@@ -444,7 +444,7 @@ internal static class ShellCompletion
         sb.AppendLine("                    _arguments $global_opts '1:action:(trust untrust trusted)' '--allow-programs[Let its steps run programs]' '2:archive:_files'");
         sb.AppendLine("                    ;;");
         sb.AppendLine("                toolchain)");
-        sb.AppendLine("                    _arguments $global_opts '1:action:(list which doctor)' '--platform[Target platform]:platform:' '--mode[Build mode]:mode:(debug release)'");
+        sb.AppendLine("                    _arguments $global_opts '1:action:(list which doctor fetch)' '--platform[Target platform]:platform:' '--mode[Build mode]:mode:(debug release)'");
         sb.AppendLine("                    ;;");
         sb.AppendLine("                limited-time)");
         sb.AppendLine("                    _arguments $global_opts '1:migration:(C#)'");

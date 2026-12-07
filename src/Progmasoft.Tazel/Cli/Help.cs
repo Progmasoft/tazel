@@ -423,10 +423,11 @@ internal static class Help
             Plugins run in tazel-plugin-host, a process of their own; without the MicroVM that process is not a
             sandbox, and a plugin runs with your permissions.
             """),
-        ["toolchain"] = new("tazel toolchain list|which|doctor: the toolchains a build takes, and why.", """
+        ["toolchain"] = new("tazel toolchain list|which|doctor|fetch: the toolchains a build takes, and why.", """
             tazel toolchain list
             tazel toolchain which [--platform <name>] [--mode debug|release]
             tazel toolchain doctor
+            tazel toolchain fetch
 
             Read-only; nothing is built or fetched.
               list     the toolchains MODULE.csx registers, in the order they are tried: the platform each runs on and
@@ -437,6 +438,8 @@ internal static class Help
               doctor   the programs of this machine a build without a registered toolchain looks for (clang, gcc,
                        zig and their archivers), with their versions; in a module, also the tools and the Sysroot of
                        every registered toolchain, exiting 1 when one is missing
+              fetch    downloads the archives of the registered toolchains (Toolchain.Archive(url, sha256)) into
+                       $TAZEL_HOME/Toolchains/, checked against their SHA-256, so builds need no network for them
             A toolchain matches when every constraint value of its ExecutionPlatform holds for this machine and every
             one of its TargetPlatform holds for the platform. Tazel fetches no GCC, MSVC or Xcode.
             """),

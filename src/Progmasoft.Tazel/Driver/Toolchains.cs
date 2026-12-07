@@ -246,6 +246,14 @@ internal sealed class ToolchainChooser(Workspace workspace, Platform platform)
             return null;
         }
 
+        if (ToolchainArchives.IsReference(sysroot))
+        {
+            var directory = ToolchainArchives.Resolve(sysroot, $"{toolchain.Place}: {toolchain.Label}");
+            return Directory.Exists(directory)
+                ? directory
+                : throw new ProjectException($"{toolchain.Place}: the Sysroot of {toolchain.Label} is a file of its archive, not a directory");
+        }
+
         if (sysroot.Trim().Length == 0)
         {
             throw new ProjectException(
@@ -270,6 +278,14 @@ internal sealed class ToolchainChooser(Workspace workspace, Platform platform)
         if (name is null)
         {
             throw new ProjectException($"{toolchain.Place}: the toolchain {toolchain.Label} has no {what}");
+        }
+
+        if (ToolchainArchives.IsReference(name))
+        {
+            var file = ToolchainArchives.Resolve(name, $"{toolchain.Place}: {toolchain.Label}");
+            return File.Exists(file)
+                ? new Tool(file, [])
+                : throw new ProjectException($"{toolchain.Place}: the {what} of {toolchain.Label} is a directory of its archive, not a program");
         }
 
         var found = Host.Which(name)

@@ -132,7 +132,7 @@ internal static class FishPowerShellCompletions
         sb.AppendLine("complete -c tazel -n '__fish_seen_subcommand_from doc' -l long -d 'The whole document'");
         sb.AppendLine("complete -c tazel -n '__tazel_needs_subcmd plugins' -a 'trust untrust trusted'");
         sb.AppendLine("complete -c tazel -n '__fish_seen_subcommand_from plugins; and __fish_seen_subcommand_from trust' -l allow-programs -d 'Let its steps run programs'");
-        sb.AppendLine("complete -c tazel -n '__tazel_needs_subcmd toolchain' -a 'list which doctor'");
+        sb.AppendLine("complete -c tazel -n '__tazel_needs_subcmd toolchain' -a 'list which doctor fetch'");
         AppendFishValueOption(sb, "__fish_seen_subcommand_from toolchain; and __fish_seen_subcommand_from which", "platform", null, "Target platform");
         AppendFishValueOption(sb, "__fish_seen_subcommand_from toolchain; and __fish_seen_subcommand_from which", "mode", "debug release", "Build mode");
         sb.AppendLine("complete -c tazel -n '__tazel_needs_subcmd limited-time' -a 'C#'");
@@ -251,7 +251,7 @@ internal static class FishPowerShellCompletions
                         'envs'             { $candidates += @('--user', '--project', '--local'); if ($null -eq $subcmd) { $candidates += @('validate') } }
                         'tool'             { $candidates += @('--output-dir', '-o'); if ($null -eq $subcmd) { $candidates += @('launch', 'create-wrapper') } }
                         'ignore'           { if ($null -eq $subcmd) { $candidates += @('create-from', 'validate', 'add', 'delete', 'del') } }
-                        'toolchain'        { if ($null -eq $subcmd) { $candidates += @('list', 'which', 'doctor') } elseif ($subcmd -eq 'which') { $candidates += @('--platform', '--mode') } }
+                        'toolchain'        { if ($null -eq $subcmd) { $candidates += @('list', 'which', 'doctor', 'fetch') } elseif ($subcmd -eq 'which') { $candidates += @('--platform', '--mode') } }
                         'plugins'          { if ($null -eq $subcmd) { $candidates += @('trust', 'untrust', 'trusted') } elseif ($subcmd -eq 'trust') { $candidates += @('--allow-programs') } }
                         'doc'              { $candidates += @('--short', '--long'); if ($null -eq $subcmd) { $candidates += @({{docSubjects}}) } elseif ($subcmd -eq 'cli') { $candidates += @({{psCommands}}) } }
                         'modules'          { $candidates += @('--locked', '--frozen', '--offline', '--all-features', '--duplicates', '-d', '--invert', '-i', '--depth', '--path', '--format'); if ($null -eq $subcmd) { $candidates += @('graph', 'deps', 'explain', 'tidy', 'resolve', 'diff', 'merge', 'export', 'verify') } }
