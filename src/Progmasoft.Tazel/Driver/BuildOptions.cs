@@ -55,9 +55,12 @@ internal sealed class OutputLayout(string mainRoot, BuildOptions options)
     /// </summary>
     public string ConfigurationsRoot => $"{ModuleFiles.StateDirectory}/out/{ConfigurationName}";
 
-    /// <summary>The name of this platform and mode, <c>&lt;platform&gt;-&lt;mode&gt;[-coverage]</c>.</summary>
+    /// <summary>
+    /// The name of this platform and mode, <c>&lt;platform&gt;-&lt;mode&gt;[-coverage]</c>. The platform is named by its
+    /// constraint values (<see cref="Platform.DirectoryName"/>), so two names of one platform share the directory.
+    /// </summary>
     public string ConfigurationName { get; } =
-        $"{options.Platform.Name()}-{options.Mode.ToString().ToLowerInvariant()}" + (options.Coverage ? "-coverage" : "");
+        $"{options.Platform.DirectoryName}-{options.Mode.ToString().ToLowerInvariant()}" + (options.Coverage ? "-coverage" : "");
 
     /// <summary>
     /// The private action storage of this platform and mode, <c>.tazel/build/&lt;platform&gt;-&lt;mode&gt;[-coverage]</c>,
@@ -153,8 +156,8 @@ internal sealed class OutputLayout(string mainRoot, BuildOptions options)
     public string Full(string relative) => Path.GetFullPath(Path.Combine(MainRoot, relative));
 
     /// <summary>
-    /// The first 16 hexadecimal digits of the SHA-256 of what in <paramref name="options"/> changes outputs: platform,
-    /// mode, coverage, the features turned on and off (as sets) and the option lists (in order). Jobs, keep-going and
+    /// The first 16 hexadecimal digits of the SHA-256 of what in <paramref name="options"/> changes outputs: the
+    /// platform's identity (its constraint values, not its name), mode, coverage, the features turned on and off (as sets) and the option lists (in order). Jobs, keep-going and
     /// the cache policy do not change outputs, so they are left out. Fields are length-prefixed, so no two different
     /// configurations serialize alike. What MODULE.csx and BUILD.csx set is not in it: the action keys cover that.
     /// </summary>
@@ -170,8 +173,8 @@ internal sealed class OutputLayout(string mainRoot, BuildOptions options)
             all.ForEach(Field);
         }
 
-        Field("1");
-        Field(options.Platform.Name());
+        Field("2");
+        Field(options.Platform.Identity);
         Field(options.Mode.ToString());
         Field(options.Coverage ? "coverage" : "");
         List(options.FeaturesOn.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal));

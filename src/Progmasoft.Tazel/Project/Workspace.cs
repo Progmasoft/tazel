@@ -55,8 +55,8 @@ internal sealed class ProjectTarget
 
     public required LoadedModule Module { get; init; }
 
-    /// <summary>The platforms it builds for.</summary>
-    public required IReadOnlyList<Platform> Constraints { get; init; }
+    /// <summary>Where it builds: its TargetConstraints, with every label replaced by what it names once the workspace is loaded.</summary>
+    public required IReadOnlyList<TargetConstraint> Constraints { get; set; }
 
     public List<ProjectTarget> Dependencies { get; } = [];
 
@@ -69,13 +69,19 @@ internal sealed class ProjectTarget
 
     public bool IsRunnable => Kind is TargetKind.Executable or TargetKind.Test;
 
-    public bool BuildsFor(Platform platform) => Constraints.Count == 0 || Constraints.Contains(platform);
+    public bool BuildsFor(Platform platform) => TargetConstraints.Admit(Constraints, platform);
 
     public override string ToString() => Label.ToString();
 }
 
 /// <summary>A toolchain a project file declared.</summary>
 internal sealed record ProjectToolchain(TargetLabel Label, Family Family, object Settings, string Place);
+
+/// <summary>
+/// A platform, CPU, constraint setting or constraint value a project file declared; <paramref name="Value"/> is the
+/// object its declaration returned.
+/// </summary>
+internal sealed record ProjectDefinition(TargetLabel Label, object Value, string Place);
 
 /// <summary>The modules of a command, their packages, targets and toolchains.</summary>
 internal sealed class Workspace
@@ -92,6 +98,9 @@ internal sealed class Workspace
     public Dictionary<TargetLabel, ProjectTarget> Targets { get; } = [];
 
     public Dictionary<TargetLabel, ProjectToolchain> Toolchains { get; } = [];
+
+    /// <summary>The platforms, CPUs and constraints the project files declare, by label.</summary>
+    public Dictionary<TargetLabel, ProjectDefinition> Definitions { get; } = [];
 
     /// <summary>The packages of every module.</summary>
     public List<PackageId> Packages { get; } = [];
@@ -132,6 +141,66 @@ internal sealed class Workspace
         await workspace.LoadNamedPackagesAsync(build, labels, new PackageId(null, here == "." ? "" : here)).ConfigureAwait(false);
         workspace.Resolve();
         return workspace;
+    }
+
+    /// <summary>
+    /// The platform <paramref name="text"/> names when it is not a built-in one: a short name the main module's
+    /// MODULE.csx gives with <c>Platforms.Define</c>, or the label of a platform a BUILD.csx of the main module
+    /// declares. Only the BUILD.csx of that platform's package runs, for this machine's platform, so the platform is
+    /// known before the other files run for it.
+    /// </summary>
+    public static async Task<Platform> LoadPlatformAsync(string directory, string text, BuildMode mode, Version tazelVersion)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        var root = ModuleFiles.FindRoot(directory);
+        var host = Driver.Host.Platform;
+        var main = await LoadModuleAsync(root, null, tazelVersion, root, host).ConfigureAwait(false);
+        var labelText = main.Globals.platforms?.LabelOf(text) ?? text;
+        if (!labelText.Contains("//", StringComparison.Ordinal))
+        {
+            var given = main.Globals.platforms?.Entries.Select(entry => entry.Name).ToList() ?? [];
+            var near = Cli.Suggestions.Nearest(text, Platforms.Names.Concat(given).ToList());
+            throw new ProjectException(
+                $"'{text}' is not a platform{(near is null ? "" : $"; did you mean {near}?")} A platform is a built-in one " +
+                $"({string.Join(", ", Platforms.Names)}), the label of one a BUILD.csx declares, or a name MODULE.csx " +
+                "gives it with Platforms.Define");
+        }
+
+        TargetLabel label;
+        try
+        {
+            label = Labels.Target(labelText, PackageId.Root);
+        }
+        catch (LabelException error)
+        {
+            throw new ProjectException($"the platform {labelText}: {error.Message}", error);
+        }
+
+        if (label.Package.Repository is not null)
+        {
+            throw new ProjectException(
+                $"the platform {label} is in another module; --platform takes the platforms of this module, so declare it here");
+        }
+
+        var package = ModuleFiles.PackageAt(root, label.Package.Path)
+            ?? throw new ProjectException($"the platform {label} is not declared: //{label.Package.Path} has no {ModuleFiles.BuildFile}");
+        var workspace = new Workspace(main) { _target = host };
+        var build = new BuildContext(mode, host);
+        workspace.PluginsOf[""] = Plugins.LoadAll(root, main, build, _ => { });
+        await workspace.LoadPackageListAsync(main, [package], build).ConfigureAwait(false);
+        return workspace.Definitions.GetValueOrDefault(label)?.Value switch
+        {
+            Platform platform => platform,
+            null => throw new ProjectException($"the platform {label} is not declared{workspace.SuggestDefinition(label)}"),
+            _ => throw new ProjectException($"{label} is not a platform; Platform.Define declares one"),
+        };
+    }
+
+    private string SuggestDefinition(TargetLabel label)
+    {
+        var near = Definitions.Values.Where(definition => definition.Label.Package == label.Package)
+            .Select(definition => definition.Label.Name).OrderBy(name => Cli.Suggestions.Distance(name, label.Name)).FirstOrDefault();
+        return near is not null && Cli.Suggestions.Distance(near, label.Name) <= 2 ? $"; did you mean :{near}?" : "";
     }
 
     /// <summary>Runs only the MODULE.csx of the module <paramref name="directory"/> is in.</summary>
@@ -494,7 +563,8 @@ internal sealed class Workspace
             foreach (var target in Targets.Values)
             {
                 var texts = target.Settings.Depends.Items.Select(reference => reference.Label)
-                    .Concat(target.Settings is ZigModuleSettings zig ? zig.ModuleImports.Values : []);
+                    .Concat(target.Settings is ZigModuleSettings zig ? zig.ModuleImports.Values : [])
+                    .Concat(target.Settings.TargetConstraints.OfType<LabeledConstraint>().Select(constraint => constraint.Label));
                 foreach (var text in texts)
                 {
                     AddPackage(wanted, text, target.Label.Package, target.Module.Repository);
@@ -552,7 +622,7 @@ internal sealed class Workspace
         var scopes = await Task.WhenAll(packages.Select(package => Task.Run(async () =>
         {
             var shown = module.Shown(FileSets.ToRoot(package.File, module.Root));
-            var scope = new DeclarationScope(package.Path, shown);
+            var scope = new DeclarationScope(package.Path, shown, module.Repository);
             var code = await File.ReadAllTextAsync(package.File).ConfigureAwait(false);
             using (Declarations.Enter(scope))
             using (Dsl.Environment.EnvironmentValues.Enter(module.Environment))
@@ -593,6 +663,12 @@ internal sealed class Workspace
                 var label = new TargetLabel(id, declared.Name);
                 Toolchains[label] = new ProjectToolchain(label, declared.Family, declared.Settings, $"{declared.File}:{declared.Line}");
             }
+
+            foreach (var declared in scope.Definitions)
+            {
+                var label = new TargetLabel(id, declared.Name);
+                Definitions[label] = new ProjectDefinition(label, declared.Value, $"{declared.File}:{declared.Line}");
+            }
         }
     }
 
@@ -601,6 +677,9 @@ internal sealed class Workspace
         foreach (var target in Targets.Values)
         {
             TargetChecks.Check(target);
+            target.Constraints = target.Constraints.Select(constraint => constraint is LabeledConstraint labeled
+                ? ConstraintOf(labeled, target)
+                : constraint).ToList();
             foreach (var reference in target.Settings.Depends.Items)
             {
                 var found = Find(reference.Label, target);
@@ -650,6 +729,37 @@ internal sealed class Workspace
                 ? toolchain
                 : throw new ProjectException($"{ModuleFiles.ModuleFile}: no toolchain {label} is declared"));
         }
+    }
+
+    /// <summary>The platform or constraint value a label in the TargetConstraints of <paramref name="from"/> names.</summary>
+    private TargetConstraint ConstraintOf(LabeledConstraint labeled, ProjectTarget from)
+    {
+        TargetLabel label;
+        try
+        {
+            label = Labels.Target(labeled.Label, from.Label.Package);
+        }
+        catch (LabelException error)
+        {
+            throw new ProjectException($"{from.Place}: {error.Message}", error);
+        }
+
+        if (label.Package.Repository is null && from.Module.Repository is not null)
+        {
+            label = label with { Package = label.Package with { Repository = from.Module.Repository } };
+        }
+
+        return Definitions.GetValueOrDefault(label)?.Value switch
+        {
+            Platform platform => platform,
+            ConstraintValue value => value,
+            ConstraintSetting setting => throw new ProjectException(
+                $"{from.Place}: the TargetConstraints of {from.Label} name the constraint setting {setting}; name one of its values"),
+            null => throw new ProjectException(
+                $"{from.Place}: the TargetConstraints of {from.Label} name {label}, which is not declared{SuggestDefinition(label)}"),
+            _ => throw new ProjectException(
+                $"{from.Place}: the TargetConstraints of {from.Label} name {label}, which is neither a platform nor a constraint value"),
+        };
     }
 
     private ProjectTarget Find(string text, ProjectTarget from)

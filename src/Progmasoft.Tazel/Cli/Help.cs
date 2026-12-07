@@ -12,7 +12,9 @@ internal static class Help
     private const string BuildOptions = """
         Options of build, run, test, coverage, cquery and aquery:
           --mode debug|release          debug (the default) or optimized
-          --platform <name>             the platform to build for; default: tazel_options.txt, else this machine's
+          --platform <name>             the platform to build for: a built-in name, the label of a platform of the
+                                        module, or a name MODULE.csx gives one; default: tazel_options.txt, else
+                                        this machine's
           --jobs <n>                    how many actions run at once; default: MODULE.csx, else the processors
           --keep-going                  go on with what does not depend on a failed action
           --recompile                   compile every source again; links follow from what changed
@@ -396,6 +398,23 @@ internal static class Help
             --output writes the timeline in the Chrome Trace Event format, which Perfetto (ui.perfetto.dev) and
             chrome://tracing open; one row per lane of actions that ran side by side. Every build keeps it in
             .tazel/logs/trace.json.
+            """),
+        ["toolchain"] = new("tazel toolchain list|which|doctor: the toolchains a build takes, and why.", """
+            tazel toolchain list
+            tazel toolchain which [--platform <name>] [--mode debug|release]
+            tazel toolchain doctor
+
+            Read-only; nothing is built or fetched.
+              list     the toolchains MODULE.csx registers, in the order they are tried: the platform each runs on and
+                       the one it builds for, with their constraint values, its Sysroot, and whether it runs here
+              which    for each family (C and C++, Objective-C, Zig), the toolchain a build for the platform would take
+                       and why: each registered toolchain it skips, with the constraint value that does not hold, then
+                       the one it takes, or this machine's own tools when the platform is this machine's
+              doctor   the programs of this machine a build without a registered toolchain looks for (clang, gcc,
+                       zig and their archivers), with their versions; in a module, also the tools and the Sysroot of
+                       every registered toolchain, exiting 1 when one is missing
+            A toolchain matches when every constraint value of its ExecutionPlatform holds for this machine and every
+            one of its TargetPlatform holds for the platform. Tazel fetches no GCC, MSVC or Xcode.
             """),
         ["trash"] = new("tazel trash list|size|restore|empty: caches moved by tazel clean --expunge.", """
             tazel trash list

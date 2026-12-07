@@ -90,14 +90,26 @@ public sealed class CCTools
 /// <summary>A C-family toolchain: the platform it runs on, the one it builds for, its tools and features.</summary>
 public sealed class CCToolchainSettings
 {
-    /// <summary>The platform the tools run on.</summary>
-    public Platform ExecutionPlatform { get; init; }
+    /// <summary>
+    /// The platform the tools run on: the toolchain matches when each of its constraint values holds for the host;
+    /// default: <see cref="Platform.LinuxAmd64"/>.
+    /// </summary>
+    public Platform ExecutionPlatform { get; init; } = Platform.LinuxAmd64;
 
-    /// <summary>The platform the tools build for.</summary>
-    public Platform TargetPlatform { get; init; }
+    /// <summary>
+    /// The platform the tools build for: the toolchain matches when each of its constraint values holds for the
+    /// platform of the command; default: <see cref="Platform.LinuxAmd64"/>.
+    /// </summary>
+    public Platform TargetPlatform { get; init; } = Platform.LinuxAmd64;
 
     /// <summary>The tools.</summary>
     public CCTools Tools { get; init; } = new();
+
+    /// <summary>
+    /// The system root the compiler and the linker take with <c>--sysroot</c>; null: the compiler's own. A relative
+    /// path is below the root of the main module; the directory must exist.
+    /// </summary>
+    public string? Sysroot { get; init; }
 
     /// <summary>The features targets may turn on and off.</summary>
     public IReadOnlyList<Feature> Features { get; init; } = [];
@@ -113,14 +125,20 @@ public sealed class ZigTools
 /// <summary>A Zig toolchain.</summary>
 public sealed class ZigToolchainSettings
 {
-    /// <summary>The platform zig runs on.</summary>
-    public Platform ExecutionPlatform { get; init; }
+    /// <summary>The platform zig runs on, matched as <see cref="CCToolchainSettings.ExecutionPlatform"/> is.</summary>
+    public Platform ExecutionPlatform { get; init; } = Platform.LinuxAmd64;
 
-    /// <summary>The platform zig builds for.</summary>
-    public Platform TargetPlatform { get; init; }
+    /// <summary>The platform zig builds for, matched as <see cref="CCToolchainSettings.TargetPlatform"/> is.</summary>
+    public Platform TargetPlatform { get; init; } = Platform.LinuxAmd64;
 
     /// <summary>The tools.</summary>
     public ZigTools Tools { get; init; } = new();
+
+    /// <summary>
+    /// The system root zig takes with <c>--sysroot</c>; null: zig's own libc. A relative path is below the root of
+    /// the main module; the directory must exist.
+    /// </summary>
+    public string? Sysroot { get; init; }
 }
 
 /// <summary>C and C++ toolchains and their features.</summary>

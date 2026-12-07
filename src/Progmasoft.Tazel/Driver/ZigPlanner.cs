@@ -15,21 +15,42 @@ namespace Progmasoft.Tazel.Driver;
 /// <summary>The Zig part of <see cref="Planner"/>: zig build-exe, build-lib and test on a root file.</summary>
 internal sealed partial class Planner
 {
-    /// <summary>The target of zig's <c>-target</c> for a platform.</summary>
-    public static string ZigTriple(Platform platform) => platform switch
+    /// <summary>
+    /// The target of zig's <c>-target</c> for a platform: the CPU's <c>ZigTarget</c>, the operating system, and the
+    /// ABI where the platform names one (glibc, musl, the Microsoft C runtime or MinGW), as in
+    /// <c>x86_64-linux-gnu</c>; macOS and the BSDs take none, as in <c>aarch64-macos</c>.
+    /// </summary>
+    /// <exception cref="ProjectException">The platform's CPU has no <c>ZigTarget</c>.</exception>
+    public static string ZigTriple(Platform platform)
     {
-        Platform.LinuxAmd64 => "x86_64-linux",
-        Platform.LinuxAarch64 => "aarch64-linux",
-        Platform.WindowsX64 => "x86_64-windows",
-        Platform.WindowsArm64 => "aarch64-windows",
-        Platform.MacOSX86_64 => "x86_64-macos",
-        Platform.MacOSArm64 => "aarch64-macos",
-        Platform.FreeBSDAmd64 => "x86_64-freebsd",
-        Platform.FreeBSDAarch64 => "aarch64-freebsd",
-        Platform.OpenBSDAmd64 => "x86_64-openbsd",
-        Platform.OpenBSDAarch64 => "aarch64-openbsd",
-        _ => "x86_64-dragonfly",
-    };
+        ArgumentNullException.ThrowIfNull(platform);
+        var cpu = platform.Cpu.Settings.ZigTarget ?? throw new ProjectException(
+            $"the CPU {platform.Cpu.Label ?? platform.Cpu.Name} of {platform.Name()} has no ZigTarget, so zig cannot build for it; " +
+            "set ZigTarget in its Cpu.Define");
+        return ZigStyleTriple(cpu, platform);
+    }
+
+    /// <summary>A triple as zig writes it for <paramref name="arch"/> on <paramref name="platform"/>.</summary>
+    internal static string ZigStyleTriple(string arch, Platform platform)
+    {
+        var os = platform.GetOS() switch
+        {
+            OS.Linux => "linux",
+            OS.Windows => "windows",
+            OS.MacOS => "macos",
+            OS.FreeBSD => "freebsd",
+            OS.OpenBSD => "openbsd",
+            _ => "dragonfly",
+        };
+        return $"{arch}-{os}{AbiSuffix(platform.Abi)}";
+    }
+
+    /// <summary>The ABI part of a zig or clang triple, with its dash; none for <see cref="Abi.None"/>.</summary>
+    internal static string AbiSuffix(Abi abi) =>
+        abi == Abi.Gnu || abi == Abi.Mingw ? "-gnu"
+        : abi == Abi.Musl ? "-musl"
+        : abi == Abi.Msvc ? "-msvc"
+        : "";
 
     private static string OptimizationName(ZigOptimization optimization) => optimization.ToString();
 
@@ -58,6 +79,11 @@ internal sealed partial class Planner
         if (soname is not null && Options.Platform.GetOS() != OS.Windows)
         {
             command.Add($"-fsoname={soname}");
+        }
+
+        if (IsMinGW)
+        {
+            command.Add($"-femit-implib={linkWith}");
         }
 
         return (file, SonameLinks(file, soname, target.Label.Name));
@@ -117,18 +143,25 @@ internal sealed partial class Planner
             return products;
         }
 
+        if (Options.Platform.Cpu.Settings.ZigTarget is null)
+        {
+            throw new ProjectException(
+                $"{target.Place}: {target.Label} is Zig, and the CPU {Options.Platform.Cpu.Label} of {Options.Platform.Name()} " +
+                "has no ZigTarget; set ZigTarget in its Cpu.Define");
+        }
+
+        var zig = Toolchains.Zig();
         // zig brings the libc of FreeBSD and OpenBSD, so it links for them on any host, but not DragonFly's: there it
-        // compiles and archives, and linking fails without a sysroot of DragonFly that zig is not given.
-        if (Options.Platform == Platform.DragonFlyBSDAmd64 && target.Kind != TargetKind.StaticLibrary)
+        // compiles and archives, and links only with the Sysroot of a registered Zig toolchain.
+        if (Options.Platform.GetOS() == OS.DragonFlyBSD && target.Kind != TargetKind.StaticLibrary && zig.Sysroot is null)
         {
             throw new ProjectException(
                 $"{target.Place}: zig brings no libc for DragonFly BSD, so it cannot link {target.Label} for " +
-                "dragonfly-bsd-amd64; Zig static libraries build for it, and C and C++ programs build with a registered " +
-                "CC toolchain whose compiler has a DragonFly sysroot");
+                $"{Options.Platform.Name()}; Zig static libraries build for it, and programs build with a registered " +
+                "Zig or CC toolchain whose Sysroot is a DragonFly system root");
         }
 
         var settings = (ZigCompiledSettings)target.Settings;
-        var zig = Toolchains.Zig();
         var directory = Layout.PackageOut(target);
         var defaultOptimization = Options.Mode == BuildMode.Debug ? ZigOptimization.Debug : ZigOptimization.ReleaseSafe;
         var command = new List<string>(zig.Zig.Command)
@@ -146,6 +179,11 @@ internal sealed partial class Planner
         }
 
         command.AddRange(["--cache-dir", Layout.ZigCache]);
+        if (zig.Sysroot is { } sysroot)
+        {
+            command.AddRange(["--sysroot", sysroot]);
+        }
+
         var (output, after) = ZigOutput(target, settings, products, directory, command);
         command.Add($"-femit-bin={output}");
         var outputs = new List<string> { output };

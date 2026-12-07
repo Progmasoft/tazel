@@ -60,6 +60,7 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
                 ? WithStateLockAsync("cache repair", () => CacheCheckAsync(check, cancel), cancel)
                 : CacheCheckAsync(check, cancel),
             ToolLaunchCommand tool => Task.FromResult(LaunchTool(tool)),
+            ToolchainCommand toolchain => new ToolchainCommands(reporter, workingDirectory, TazelVersion).RunAsync(toolchain, cancel),
             IgnoreCommand ignore => Task.FromResult(new IgnoreCommands(reporter, workingDirectory).Run(ignore)),
             ToolWrapperCommand wrapper => Task.FromResult(CreateWrapper(wrapper)),
             OptionsCommand options => Task.FromResult(new ConfigurationCommands(reporter, workingDirectory).Options(options)),
@@ -550,8 +551,9 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
         }
 
         var (options, _) = TazelOptionsFile.Effective(workingDirectory);
-        var platform = flags.Platform ?? options.Platform ?? Host.Platform;
         var mode = flags.Mode ?? BuildMode.Debug;
+        var platform = await PlatformChoice.ResolveAsync(flags, options.Platform, workingDirectory, mode, TazelVersion)
+            .ConfigureAwait(false);
         reporter.Status($"loading the module for {platform.Name()}, {mode.ToString().ToLowerInvariant()}");
         var workspace = await Workspace.LoadAsync(workingDirectory, new BuildContext(mode, platform), TazelVersion,
             reporter.Status, labels).ConfigureAwait(false);

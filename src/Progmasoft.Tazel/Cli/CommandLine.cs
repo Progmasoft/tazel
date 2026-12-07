@@ -21,7 +21,7 @@ internal static class CommandLine
     /// <summary>The commands, as <c>tazel help</c> lists them.</summary>
     public static IReadOnlyList<string> Commands { get; } =
         ["build", "run", "test", "coverage", "query", "cquery", "aquery", "new", "init", "git", "log", "doctor", "dump", "ide", "modules", "update", "fetch", "vendor", "clean", "trash", "trace", "package", "custom",
-            "cache", "explain", "version", "help", "license", "shell-completion", "dotnet", "limited-time", "options", "custom-cmds", "envs", "tool", "ignore"];
+            "cache", "explain", "version", "help", "license", "shell-completion", "dotnet", "limited-time", "options", "custom-cmds", "envs", "tool", "ignore", "toolchain"];
 
     private static readonly string[] Building = ["build", "run", "test", "coverage", "cquery", "aquery", "ide"];
     private static readonly string[] LockScoped = ["build", "run", "test", "coverage", "fetch", "modules", "update"];
@@ -46,7 +46,8 @@ internal static class CommandLine
         new("verbose", OptionKind.Flag, null, "version"),
         new("message-format", OptionKind.Value, ["rich-stdio", "script-friendly-stdio", "jsonl", "xml"]),
         new("help", OptionKind.Flag, null),
-        new("platform", OptionKind.Value, Platforms.Names, Building),
+        // A built-in name, or a platform of the module: its label or a short name of MODULE.csx; CommandMakers checks it.
+        new("platform", OptionKind.Value, null, [.. Building, "toolchain"]),
         new("mode", OptionKind.Value, ["debug", "release"], Building),
         new("jobs", OptionKind.Value, null, Building),
         new("keep-going", OptionKind.Flag, null, Building),

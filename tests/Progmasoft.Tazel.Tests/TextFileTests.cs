@@ -125,7 +125,7 @@ public sealed class TazelOptionsTests
     [Fact]
     public void EveryPlatformNameReadsBack()
     {
-        foreach (var platform in Enum.GetValues<Platform>())
+        foreach (var platform in Platforms.BuiltIn)
         {
             Assert.True(Platforms.TryParse(platform.Name(), out var read));
             Assert.Equal(platform, read);

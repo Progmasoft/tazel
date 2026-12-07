@@ -28,8 +28,9 @@ internal sealed class IdeCommands(Reporter reporter, string workingDirectory, Ve
     /// <summary>Plans the selected targets and writes <c>compile_commands.json</c>.</summary>
     public async Task<int> CompdbAsync(IdeCompdbCommand command)
     {
-        var platform = command.Flags.Platform ?? Host.Platform;
         var mode = command.Flags.Mode ?? BuildMode.Debug;
+        var platform = await PlatformChoice.ResolveAsync(command.Flags, null, workingDirectory, mode, tazelVersion)
+            .ConfigureAwait(false);
         var workspace = await Workspace.LoadAsync(
             workingDirectory, new BuildContext(mode, platform), tazelVersion, reporter.Status).ConfigureAwait(false);
         var selector = new Selector(workspace, platform);

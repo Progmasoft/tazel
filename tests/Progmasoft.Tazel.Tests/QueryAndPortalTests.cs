@@ -501,8 +501,8 @@ public sealed class CoverageTests
                 using Progmasoft.Tazel.Dsl.Build.Toolchain.Prelude;
                 CC.Toolchain("clang", new()
                 {
-                    ExecutionPlatform = Platform.{{Host.Platform}},
-                    TargetPlatform = Platform.{{Host.Platform}},
+                    ExecutionPlatform = Platform.{{TemporaryModule.HostPlatformMember}},
+                    TargetPlatform = Platform.{{TemporaryModule.HostPlatformMember}},
                     Tools = new() { CCompiler = "clang", CppCompiler = "clang++", Archiver = "{{(Host.Which("llvm-ar") is null ? "ar" : "llvm-ar")}}" },
                 });
                 """)

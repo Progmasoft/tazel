@@ -24,6 +24,7 @@
 | `tazel fetch [<target-pattern>...]` | downloads and checks the modules and plugins the module depends on, without building; with patterns, only the modules of Tazel Portal Modules those targets need |
 | `tazel vendor` | copies the modules of Tazel Portal Modules and their manifests into `vendor/` |
 | `tazel clean [--expunge] [--dry-run]` | removes the outputs, the test logs, zig's cache and the compiled project files; `--expunge` moves all of `.tazel` to the Trash (see `tazel trash`); `--dry-run` lists what would be removed or moved, and changes nothing |
+| `tazel toolchain list\|which\|doctor [--platform <name>]` | `list` shows the toolchains MODULE.csx registers and what each runs on and builds for; `which` shows the toolchain of each language family a build for the platform would take, and why; `doctor` lists this machine's own compilers and tools with their versions |
 | `tazel trash list\|size\|restore <fingerprint>\|empty [--older-than <days>] [--dry-run]` | the caches `clean --expunge` moved to `$TAZEL_HOME/Projects/<key>/Trash/`: lists them (newest first), sums their size, moves one back to its module's `.tazel/` (refused while one exists; a fingerprint is given by at least 8 digits), or removes them, all or those older than `--older-than` days |
 | `tazel cache keygen [--algorithm ed25519+ml-dsa-65\|ml-dsa\|ml-dsa-65\|ml-dsa-87\|ed25519\|ecdsa-p384\|ml-kem-768]` | prints a key pair for signing the results of a remote cache ([Remote cache](remote-cache.md)) |
 | `tazel cache validate [--remote]` | checks the records of `.tazel`, and with `--remote` the remote cache, the remote executor and their keys; changes nothing |
@@ -84,7 +85,7 @@ A misspelt command, option or value gets a hint that keeps how it was written: `
 | `--dotnet-settings Name=Value[,...]` | all | the .NET runtime of this Tazel process ([below](#the-net-runtime-of-tazel)) |
 | `--help`, `-h` | all | the help of the command |
 | `--mode debug\|release` | build, run, test | `debug` is the default |
-| `--platform <name>` | build, run, test | the platform to build for |
+| `--platform <name>` | build, run, test, toolchain which | the platform to build for: a built-in name, the label of a platform the module declares (`//platforms:board`), or a short name MODULE.csx gives one |
 | `--jobs <n>` | build, run, test | how many actions run at once |
 | `--keep-going` | build, run, test | go on with what does not depend on a failed action |
 | `--recompile` | build, run, test, coverage | compile every source again ([below](#recompile-and-no-cache)) |

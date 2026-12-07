@@ -88,11 +88,21 @@ internal static partial class ReapiActions
             return null;
         }
 
-        var properties = new SortedDictionary<string, string>(StringComparer.Ordinal)
+        // The platform's own values first: its settings by name, then ExecProperties, which may name a container
+        // image; OSFamily and ISA, the properties servers know, come last and always hold.
+        var properties = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        foreach (var value in platform.Constraints)
         {
-            ["ISA"] = platform.GetArch() == Arch.Arm64 ? "aarch64" : "x86-64",
-            ["OSFamily"] = OSFamilyOf(platform.GetOS()),
-        };
+            properties[value.Setting.Name] = value.Name;
+        }
+
+        foreach (var (name, value) in platform.ExecProperties)
+        {
+            properties[name] = value;
+        }
+
+        properties["ISA"] = IsaOf(platform.Cpu);
+        properties["OSFamily"] = OSFamilyOf(platform.GetOS());
         if (Path.IsPathFullyQualified(action.Command[0]))
         {
             if (digests.Of(action.Command[0]) is not { } tool)
@@ -187,6 +197,10 @@ internal static partial class ReapiActions
         return path.Length > 0 && !Path.IsPathRooted(path) && !path.Contains('\\', StringComparison.Ordinal) &&
             !path.Contains(':', StringComparison.Ordinal) && path.Split('/').All(part => part is { Length: > 0 } and not "." and not "..");
     }
+
+    /// <summary>The ISA property of a CPU: x86-64 and aarch64 as Bazel's platforms write them, else the CPU's name.</summary>
+    private static string IsaOf(Cpu cpu) =>
+        cpu == Cpu.Amd64 ? "x86-64" : cpu == Cpu.Aarch64 ? "aarch64" : cpu.Name;
 
     private static string OSFamilyOf(OS os) => os switch
     {

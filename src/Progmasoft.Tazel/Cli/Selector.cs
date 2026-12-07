@@ -108,7 +108,7 @@ internal sealed class Selector(Workspace workspace, Platform platform)
         string? reason = null;
         if (!target.BuildsFor(platform))
         {
-            reason = $"its TargetConstraints are {string.Join(", ", target.Constraints.Select(p => p.Name()))}" +
+            reason = $"its TargetConstraints are {string.Join(", ", target.Constraints.Select(TargetConstraints.Describe))}" +
                 (target.Family == Family.ObjectiveC && target.Settings.TargetConstraints.Count == 0
                     ? " (the default of Objective-C targets)"
                     : "");

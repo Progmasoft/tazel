@@ -126,6 +126,9 @@ internal static class FishPowerShellCompletions
         sb.AppendLine("complete -c tazel -n '__tazel_needs_subcmd tool' -a 'launch create-wrapper'");
         AppendFishValueOption(sb, "__fish_seen_subcommand_from tool", "output-dir", null, "Output directory", shortOpt: "o", requireFiles: true);
         sb.AppendLine("complete -c tazel -n '__tazel_needs_subcmd ignore' -a 'create-from validate add delete del'");
+        sb.AppendLine("complete -c tazel -n '__tazel_needs_subcmd toolchain' -a 'list which doctor'");
+        AppendFishValueOption(sb, "__fish_seen_subcommand_from toolchain; and __fish_seen_subcommand_from which", "platform", null, "Target platform");
+        AppendFishValueOption(sb, "__fish_seen_subcommand_from toolchain; and __fish_seen_subcommand_from which", "mode", "debug release", "Build mode");
         sb.AppendLine("complete -c tazel -n '__tazel_needs_subcmd limited-time' -a 'C#'");
         return sb.ToString().TrimEnd();
     }
@@ -240,6 +243,7 @@ internal static class FishPowerShellCompletions
                         'envs'             { $candidates += @('--user', '--project', '--local'); if ($null -eq $subcmd) { $candidates += @('validate') } }
                         'tool'             { $candidates += @('--output-dir', '-o'); if ($null -eq $subcmd) { $candidates += @('launch', 'create-wrapper') } }
                         'ignore'           { if ($null -eq $subcmd) { $candidates += @('create-from', 'validate', 'add', 'delete', 'del') } }
+                        'toolchain'        { if ($null -eq $subcmd) { $candidates += @('list', 'which', 'doctor') } elseif ($subcmd -eq 'which') { $candidates += @('--platform', '--mode') } }
                         'modules'          { $candidates += @('--locked', '--frozen', '--offline', '--all-features', '--duplicates', '-d', '--invert', '-i', '--depth', '--path', '--format'); if ($null -eq $subcmd) { $candidates += @('graph', 'deps', 'explain', 'tidy', 'resolve', 'diff', 'merge', 'export', 'verify') } }
                         'update'           { $candidates += @('--locked', '--frozen', '--offline') }
                         'fetch'            { $candidates += @('--locked', '--frozen', '--offline') }

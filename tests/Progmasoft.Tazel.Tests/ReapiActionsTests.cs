@@ -110,6 +110,30 @@ public sealed class ReapiActionsTests : IDisposable
     }
 
     [Fact]
+    public async Task ADeclaredPlatformSendsItsCpuConstraintsAndExecProperties()
+    {
+        using var module = new TemporaryModule()
+            .Write("MODULE.csx", TemporaryModule.ModuleFile)
+            .Write("platforms/BUILD.csx", """
+                using Progmasoft.Tazel.Dsl.Build.Prelude;
+                using Progmasoft.Tazel.Dsl.Common;
+                var riscv64 = Cpu.Define("riscv64", new() { ClangTriple = "riscv64", ZigTarget = "riscv64" });
+                var gpu = Constraint.Setting("gpu", defaultValue: "none");
+                Platform.Define("board", new() { Os = Os.Linux, Cpu = riscv64, Abi = Abi.Musl, Constraints = [Constraint.Value(gpu, "cuda")],
+                    ExecProperties = new() { ["container-image"] = "docker://example/board:1" } });
+                """);
+        var platform = await Project.Workspace.LoadPlatformAsync(module.Root, "//platforms:board", BuildMode.Debug,
+            Cli.Commands.TazelVersion);
+        var built = ReapiActions.Build(Action(), new Digests(), platform);
+        Assert.NotNull(built);
+        var properties = Re.Action.Parser.ParseFrom(built.Action).Platform.Properties.ToDictionary(p => p.Name, p => p.Value);
+        Assert.Equal("riscv64", properties["ISA"]);
+        Assert.Equal("linux", properties["OSFamily"]);
+        Assert.Equal("cuda", properties["gpu"]);
+        Assert.Equal("docker://example/board:1", properties["container-image"]);
+    }
+
+    [Fact]
     public void AHostToolBindsTheResultToItsDigest()
     {
         var tool = Path.Combine(_root, "tools/cc");
