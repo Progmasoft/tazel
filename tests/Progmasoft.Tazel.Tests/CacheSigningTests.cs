@@ -44,6 +44,8 @@ public sealed class CacheSigningTests
     [InlineData("ed25519")]
     [InlineData("ml-dsa-65")]
     [InlineData("ed25519+ml-dsa-65")]
+    [InlineData("ml-dsa-87")]
+    [InlineData("ecdsa-p384")]
     public void EachAlgorithmSignsAndChecks(string name)
     {
         var algorithm = CacheKey.AlgorithmNamed(name)!.Value;
@@ -97,6 +99,9 @@ public sealed class CacheSigningTests
     [InlineData("ed25519:AAAA", "is not a public key of ed25519")]
     [InlineData("ml-dsa-65:AAAA", "is not a public key of ml-dsa-65")]
     [InlineData("ed25519+ml-dsa-65:AAAA", "is not a public key of ed25519+ml-dsa-65")]
+    [InlineData("ml-dsa-87:AAAA", "is not a public key of ml-dsa-87")]
+    [InlineData("ecdsa-p384:AAAA", "is not a public key of ecdsa-p384")]
+    [InlineData("ecdsa-p256:AAAA", "is an ecdsa-p256 key, which Tazel does not take")]
     [InlineData("rsa-4096:AAAA", "is an rsa-4096 key, which Tazel no longer takes")]
     public void AKeyThatDoesNotSayItsAlgorithmOrHasTheWrongSizeIsRefused(string text, string said)
     {
@@ -129,7 +134,7 @@ public sealed class CacheSigningTests
         var (status, output) = await module.TazelAsync(".", "build", "//:app");
         Assert.Equal(1, status);
         Assert.Contains("error[E0505]", output, StringComparison.Ordinal);
-        Assert.Contains("does not start with ed25519:, ml-dsa-65: or ed25519+ml-dsa-65:", output, StringComparison.Ordinal);
+        Assert.Contains($"does not start with {CacheKey.Names}", output, StringComparison.Ordinal);
     }
 
     [Fact]

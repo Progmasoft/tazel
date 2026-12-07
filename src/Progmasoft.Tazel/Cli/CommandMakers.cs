@@ -505,7 +505,7 @@ internal static class CommandMakers
 
         if (scanned.Positional is not ["keygen"])
         {
-            throw new CommandLineException("tazel cache takes keygen [--algorithm ed25519+ml-dsa-65|ml-dsa|ml-dsa-65|ed25519|ml-kem-768], validate [--remote] or repair [--remote]");
+            throw new CommandLineException("tazel cache takes keygen [--algorithm ed25519+ml-dsa-65|ml-dsa|ml-dsa-65|ml-dsa-87|ed25519|ecdsa-p384|ml-kem-768], validate [--remote] or repair [--remote]");
         }
 
         if (scanned.Has("remote"))
@@ -522,6 +522,8 @@ internal static class CommandMakers
         {
             "ed25519" => Cache.SigningAlgorithm.Ed25519,
             "ml-dsa" or "ml-dsa-65" => Cache.SigningAlgorithm.MlDsa65,
+            "ml-dsa-87" => Cache.SigningAlgorithm.MlDsa87,
+            "ecdsa-p384" => Cache.SigningAlgorithm.EcdsaP384,
             _ => Cache.SigningAlgorithm.Ed25519MlDsa65,
         };
         return new CacheKeygenCommand(output, algorithm);
@@ -553,9 +555,39 @@ internal static class CommandMakers
                 : throw new CommandLineException($"--jobs takes a number from 1 to 4096, not '{jobsText}'");
         }
 
+        int? remoteJobs = null;
+        if (scanned.Last("remote-jobs") is { } remoteJobsText)
+        {
+            remoteJobs = int.TryParse(remoteJobsText, NumberStyles.None, CultureInfo.InvariantCulture, out var parsed) && parsed is > 0 and <= 4096
+                ? parsed
+                : throw new CommandLineException($"--remote-jobs takes a number from 1 to 4096, not '{remoteJobsText}'");
+        }
+
+        if (scanned.Has("no-remote") && (scanned.Last("remote-cache") is not null || scanned.Last("remote-executor") is not null))
+        {
+            throw new CommandLineException("--no-remote cannot be used with --remote-cache or --remote-executor");
+        }
+
+        if (scanned.Has("no-remote") && scanned.Has("remote-required"))
+        {
+            throw new CommandLineException("--no-remote cannot be used with --remote-required, which needs a remote executor");
+        }
+
         var (platform, platformName) = PlatformOf(scanned.Last("platform"));
         var flags = new BuildFlags
         {
+            RemoteCache = RemoteAddress(scanned.Last("remote-cache"), "--remote-cache"),
+            RemoteExecutor = RemoteAddress(scanned.Last("remote-executor"), "--remote-executor"),
+            NoRemote = scanned.Has("no-remote"),
+            RemoteDownload = scanned.Last("remote-download") switch
+            {
+                "all" => RemoteDownload.All,
+                "minimal" => throw new CommandLineException(
+                    "--remote-download=minimal arrives with on-demand downloads in a later Tazel; use all or toplevel"),
+                _ => RemoteDownload.TopLevel,
+            },
+            RemoteJobs = remoteJobs,
+            RemoteRequired = scanned.Has("remote-required"),
             Mode = scanned.Last("mode") switch
             {
                 "debug" => BuildMode.Debug,
@@ -635,6 +667,13 @@ internal static class CommandMakers
 
         return new ToolchainCommand(output, action, Flags(scanned));
     }
+
+    /// <summary>The address of <paramref name="option"/>: an absolute URL; what its scheme allows is checked with its settings.</summary>
+    private static Uri? RemoteAddress(string? text, string option) =>
+        text is null ? null
+        : Uri.TryCreate(text, UriKind.Absolute, out var address) && address.Scheme is "https" or "http" or "grpcs" or "grpc" or "grpc+unix"
+            ? address
+            : throw new CommandLineException($"{option} takes an https://, grpcs://, grpc:// or grpc+unix:// URL, not '{text}'");
 
     private static Command MakeShellCompletion(ScannedCommand scanned, OutputOptions output)
     {

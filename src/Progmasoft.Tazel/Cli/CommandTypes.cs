@@ -57,6 +57,24 @@ internal sealed record BuildFlags
     /// <summary><c>--no-cache</c>: every action and test runs, and no cache is read or written.</summary>
     public bool NoCache { get; init; }
 
+    /// <summary><c>--remote-cache=&lt;url&gt;</c>: the remote cache of this command, in place of MODULE.csx's.</summary>
+    public Uri? RemoteCache { get; init; }
+
+    /// <summary><c>--remote-executor=&lt;url&gt;</c>: the remote executor of this command, in place of MODULE.csx's.</summary>
+    public Uri? RemoteExecutor { get; init; }
+
+    /// <summary><c>--no-remote</c>: neither a remote cache nor a remote executor, for this command.</summary>
+    public bool NoRemote { get; init; }
+
+    /// <summary><c>--remote-download</c>: which outputs of remote actions come to this machine.</summary>
+    public RemoteDownload RemoteDownload { get; init; } = RemoteDownload.TopLevel;
+
+    /// <summary><c>--remote-jobs</c>: how many actions run remotely at once; default 64.</summary>
+    public int? RemoteJobs { get; init; }
+
+    /// <summary><c>--remote-required</c>: nothing executes on this machine (Remote.md §14).</summary>
+    public bool RemoteRequired { get; init; }
+
     /// <summary><c>--locked</c>: require <c>LOCK.sqlite3</c> to exist and match <c>MODULE.csx</c>.</summary>
     public bool Locked { get; init; }
 
@@ -79,6 +97,16 @@ internal sealed record BuildFlags
     public List<string> LinkerOptions { get; } = [];
 
     public List<string> ZigCompilerOptions { get; } = [];
+}
+
+/// <summary>Which outputs of remote actions a build downloads (Remote.md §5).</summary>
+internal enum RemoteDownload
+{
+    /// <summary>Every output.</summary>
+    All,
+
+    /// <summary>The outputs of the requested targets, and what a local action needs.</summary>
+    TopLevel,
 }
 
 /// <summary>A command line, read into what it asks for; later stages do not look at its text again.</summary>

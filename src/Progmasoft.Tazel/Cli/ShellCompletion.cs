@@ -42,6 +42,12 @@ internal static class ShellCompletion
         "--keep-going",
         "--recompile",
         "--no-cache",
+        "--remote-cache",
+        "--remote-executor",
+        "--no-remote",
+        "--remote-download",
+        "--remote-jobs",
+        "--remote-required",
         "--locked",
         "--frozen",
         "--offline",
@@ -168,7 +174,7 @@ internal static class ShellCompletion
                     --algorithm=*|--algorithm:*)
                         local prefix="${cur%%[:=]*}"
                         local sep="${cur:${#prefix}:1}"
-                        COMPREPLY=( $(compgen -P "${prefix}${sep}" -W "ed25519+ml-dsa-65 ml-dsa ml-dsa-65 ed25519 ml-kem-768" -- "${cur#*[:=]}") )
+                        COMPREPLY=( $(compgen -P "${prefix}${sep}" -W "ed25519+ml-dsa-65 ml-dsa ml-dsa-65 ml-dsa-87 ed25519 ecdsa-p384 ml-kem-768" -- "${cur#*[:=]}") )
                         return 0
                         ;;
                     --output=*|--output:*)
@@ -198,7 +204,7 @@ internal static class ShellCompletion
                         return 0
                         ;;
                     --algorithm)
-                        COMPREPLY=( $(compgen -W "ed25519+ml-dsa-65 ml-dsa ml-dsa-65 ed25519 ml-kem-768" -- "$cur") )
+                        COMPREPLY=( $(compgen -W "ed25519+ml-dsa-65 ml-dsa ml-dsa-65 ml-dsa-87 ed25519 ecdsa-p384 ml-kem-768" -- "$cur") )
                         return 0
                         ;;
                     --output|-o)
@@ -217,7 +223,7 @@ internal static class ShellCompletion
                 local i
                 for (( i = 1; i < COMP_CWORD; i++ )); do
                     case "${COMP_WORDS[i]}" in
-                        --color|--progress|--dotnet-settings|--message-format|--mode|--platform|--jobs|--feature|--no-feature|--compiler-options|--c-compiler-options|--cpp-compiler-options|--linker-options|--zig-compiler-options|--output|--output-dir|-o|--algorithm)
+                        --color|--progress|--dotnet-settings|--message-format|--mode|--platform|--jobs|--feature|--no-feature|--compiler-options|--c-compiler-options|--cpp-compiler-options|--linker-options|--zig-compiler-options|--remote-cache|--remote-executor|--remote-download|--remote-jobs|--output|--output-dir|-o|--algorithm)
                             (( i++ ))
                             ;;
                         -*) ;;
@@ -402,7 +408,7 @@ internal static class ShellCompletion
         sb.AppendLine("                    _arguments $global_opts '1:shell:(bash zsh fish powershell)'");
         sb.AppendLine("                    ;;");
         sb.AppendLine("                cache)");
-        sb.AppendLine("                    _arguments $global_opts '1:action:(keygen validate repair)' '--algorithm[Signing algorithm]:algorithm:(ed25519+ml-dsa-65 ml-dsa ml-dsa-65 ed25519 ml-kem-768)' '--remote[Include remote cache]'");
+        sb.AppendLine("                    _arguments $global_opts '1:action:(keygen validate repair)' '--algorithm[Signing algorithm]:algorithm:(ed25519+ml-dsa-65 ml-dsa ml-dsa-65 ml-dsa-87 ed25519 ecdsa-p384 ml-kem-768)' '--remote[Include remote cache]'");
         sb.AppendLine("                    ;;");
         sb.AppendLine("                dotnet)");
         sb.AppendLine("                    _arguments $global_opts '1:action:(get what-is daemon)' '2:subaction:(start restart terminate kill)'");
