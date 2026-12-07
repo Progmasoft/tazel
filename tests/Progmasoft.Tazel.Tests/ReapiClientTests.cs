@@ -17,6 +17,8 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Progmasoft.Tazel.Cache;
+using Progmasoft.Tazel.Driver;
+using Progmasoft.Tazel.Dsl.Common;
 using Progmasoft.Tazel.Reapi;
 using Xunit;
 using Bs = Google.Bytestream;
@@ -246,6 +248,149 @@ public sealed class ReapiClientTests : IAsyncLifetime
         await Assert.ThrowsAsync<RemoteCacheException>(() => other.HasContentAsync(Digest.Of("k"u8), Cancel));
     }
 
+    private sealed class Workspace : IDisposable
+    {
+        public string Root { get; } = System.IO.Directory.CreateTempSubdirectory("tazel-remote-").FullName;
+
+        public Workspace()
+        {
+            Write("tools/cc", "#!/bin/sh\n");
+            Write("src/a.c", "int a;\n");
+        }
+
+        public void Write(string path, string text)
+        {
+            var full = System.IO.Path.Combine(Root, path);
+            System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(full)!);
+            System.IO.File.WriteAllText(full, text);
+        }
+
+        public BuildAction Action(string description = "compile a.c") => new()
+        {
+            Description = description,
+            Command = ["tools/cc", "-c", "src/a.c", "-o", "out/a.o"],
+            Directory = Root,
+            Inputs = ["tools/cc", "src/a.c"],
+            Outputs = ["out/a.o"],
+            Depfile = "out/a.d",
+        };
+
+        public void Dispose() => System.IO.Directory.Delete(Root, recursive: true);
+    }
+
+    private RemoteExecution Executor(List<string> warnings, bool required = false) =>
+        new(Client(), new Digests(), warnings.Add, required, Platform.LinuxAmd64) { Backoff = [TimeSpan.Zero, TimeSpan.Zero] };
+
+    private Re.ActionResult ResultWith(byte[] objectBytes, string extraPath = "")
+    {
+        var objectDigest = Digest.Of(objectBytes);
+        _server.Blobs[objectDigest] = objectBytes;
+        var result = new Re.ActionResult { ExitCode = 0, StdoutRaw = ByteString.CopyFromUtf8("compiled\n") };
+        result.OutputFiles.Add(new Re.OutputFile { Path = "out/a.o", Digest = objectDigest.ToMessage(), IsExecutable = true });
+        var depfile = Encoding.UTF8.GetBytes("out/a.o: src/a.c\n");
+        result.OutputFiles.Add(new Re.OutputFile
+        {
+            Path = extraPath.Length > 0 ? extraPath : "out/a.d",
+            Digest = Digest.Of(depfile).ToMessage(),
+            Contents = ByteString.CopyFrom(depfile),
+        });
+        return result;
+    }
+
+    [Fact]
+    public async Task ARemoteRunPutsItsOutputsInPlace()
+    {
+        using var workspace = new Workspace();
+        var objectBytes = Encoding.UTF8.GetBytes("ELF object");
+        _server.ExecuteResult = () => ResultWith(objectBytes);
+        var warnings = new List<string>();
+        var executor = Executor(warnings);
+        Assert.Equal("cache.example.com", executor.Host);
+        Assert.False(executor.Required);
+
+        var run = await executor.RunAsync(workspace.Action(), skipCacheLookup: true, Cancel);
+        Assert.Null(run.WhyLocal);
+        Assert.NotNull(run.Result);
+        Assert.Equal(0, run.Result.ExitCode);
+        Assert.Equal("compiled\n", run.Result.Output);
+        Assert.Equal(objectBytes, await System.IO.File.ReadAllBytesAsync(System.IO.Path.Combine(workspace.Root, "out/a.o"), Cancel));
+        Assert.Equal("out/a.o: src/a.c\n", await System.IO.File.ReadAllTextAsync(System.IO.Path.Combine(workspace.Root, "out/a.d"), Cancel));
+        Assert.Contains(Digest.Of(Encoding.UTF8.GetBytes("int a;\n")), _server.Blobs.Keys);
+        Assert.True(_server.LastSkipCacheLookup);
+        Assert.Empty(warnings);
+    }
+
+    [Fact]
+    public async Task AResultThatIsNotWhatWasAskedIsRetriedThenRunHere()
+    {
+        using var workspace = new Workspace();
+        _server.ExecuteResult = () => ResultWith(Encoding.UTF8.GetBytes("x"), extraPath: "out/stranger");
+        var warnings = new List<string>();
+        var run = await Executor(warnings).RunAsync(workspace.Action(), false, Cancel);
+        Assert.Null(run.Result);
+        Assert.Contains("failed 3 times", run.WhyLocal, StringComparison.Ordinal);
+        Assert.Equal(3, _server.ExecuteCalls);
+        Assert.Single(warnings);
+        Assert.False(System.IO.File.Exists(System.IO.Path.Combine(workspace.Root, "out/a.o.remote")));
+    }
+
+    [Fact]
+    public async Task AFileThatIsNotItsDigestIsRefused()
+    {
+        using var workspace = new Workspace();
+        _server.ExecuteResult = () =>
+        {
+            var result = ResultWith(Encoding.UTF8.GetBytes("object"));
+            result.OutputFiles[0].Digest = Digest.Of("something else"u8).ToMessage();
+            _server.Blobs[Digest.Of("something else"u8)] = Encoding.UTF8.GetBytes("not it at all");
+            return result;
+        };
+        var run = await Executor([]).RunAsync(workspace.Action(), false, Cancel);
+        Assert.Null(run.Result);
+        Assert.False(System.IO.File.Exists(System.IO.Path.Combine(workspace.Root, "out/a.o")));
+    }
+
+    [Fact]
+    public async Task AnExecutorThatCannotRunTheActionLeavesItHereUnlessRemoteIsRequired()
+    {
+        using var workspace = new Workspace();
+        _server.FailExecution = true;
+        var run = await Executor([]).RunAsync(workspace.Action(), false, Cancel);
+        Assert.Contains("cannot run it", run.WhyLocal, StringComparison.Ordinal);
+        await Assert.ThrowsAsync<RemoteRequiredException>(() => Executor([], required: true).RunAsync(workspace.Action(), false, Cancel));
+    }
+
+    [Fact]
+    public async Task AServerThatDoesNotExecuteDisablesRemoteRunsOnce()
+    {
+        using var workspace = new Workspace();
+        _server.ExecEnabled = false;
+        var warnings = new List<string>();
+        var executor = Executor(warnings);
+        var first = await executor.RunAsync(workspace.Action(), false, Cancel);
+        var second = await executor.RunAsync(workspace.Action("again"), false, Cancel);
+        Assert.Contains("does not run actions", first.WhyLocal, StringComparison.Ordinal);
+        Assert.Equal(first.WhyLocal, second.WhyLocal);
+        Assert.Equal(first.WhyLocal, executor.WhyLocal(workspace.Action()));
+        Assert.Single(warnings);
+        Assert.Equal(0, _server.ExecuteCalls);
+    }
+
+    [Fact]
+    public async Task ALocalActionIsNotSent()
+    {
+        using var workspace = new Workspace();
+        var action = workspace.Action();
+        var local = new BuildAction
+        {
+            Description = action.Description, Command = ["/usr/bin/cc"], Directory = action.Directory,
+            Inputs = action.Inputs, Outputs = action.Outputs,
+        };
+        var run = await Executor([]).RunAsync(local, false, Cancel);
+        Assert.StartsWith("it runs /usr/bin/cc", run.WhyLocal, StringComparison.Ordinal);
+        Assert.Equal(0, _server.CapabilityCalls);
+    }
+
     [Fact]
     public void AddressesAreChecked()
     {
@@ -310,6 +455,12 @@ public sealed class ReapiClientTests : IAsyncLifetime
 
         public bool Sha256Cache { get; set; } = true;
 
+        public bool ExecEnabled { get; set; } = true;
+
+        public Func<Re.ActionResult>? ExecuteResult { get; set; }
+
+        public int ExecuteCalls { get; set; }
+
         public void Authorize(ServerCallContext context)
         {
             if (RequiredToken is not null && context.RequestHeaders.GetValue("authorization") != RequiredToken)
@@ -339,7 +490,7 @@ public sealed class ReapiClientTests : IAsyncLifetime
                 MaxBatchTotalSizeBytes = server.BatchLimit,
             };
             cache.DigestFunctions.Add(server.Sha256Cache ? Re.DigestFunction.Types.Value.Sha256 : Re.DigestFunction.Types.Value.Blake3);
-            var execution = new Re.ExecutionCapabilities { ExecEnabled = true, DigestFunction = Re.DigestFunction.Types.Value.Sha256 };
+            var execution = new Re.ExecutionCapabilities { ExecEnabled = server.ExecEnabled, DigestFunction = Re.DigestFunction.Types.Value.Sha256 };
             return Task.FromResult(new Re.ServerCapabilities
             {
                 CacheCapabilities = cache,
@@ -405,6 +556,7 @@ public sealed class ReapiClientTests : IAsyncLifetime
             ServerCallContext context)
         {
             server.LastSkipCacheLookup = request.SkipCacheLookup;
+            server.ExecuteCalls++;
             await responseStream.WriteAsync(new Lro.Operation { Name = "operations/1" });
             if (server.EndExecuteEarly)
             {
@@ -431,6 +583,16 @@ public sealed class ReapiClientTests : IAsyncLifetime
                     Name = "operations/1",
                     Done = true,
                     Error = new Google.Rpc.Status { Code = (int)StatusCode.FailedPrecondition, Message = "no worker" },
+                };
+            }
+
+            if (server.ExecuteResult is { } custom)
+            {
+                return new Lro.Operation
+                {
+                    Name = "operations/1",
+                    Done = true,
+                    Response = Any.Pack(new Re.ExecuteResponse { Result = custom(), Status = new Google.Rpc.Status() }),
                 };
             }
 

@@ -44,6 +44,8 @@ public sealed class CacheSigningTests
     [InlineData("ed25519")]
     [InlineData("ml-dsa-65")]
     [InlineData("ed25519+ml-dsa-65")]
+    [InlineData("ml-dsa-87")]
+    [InlineData("ecdsa-p384")]
     public void EachAlgorithmSignsAndChecks(string name)
     {
         var algorithm = CacheKey.AlgorithmNamed(name)!.Value;
@@ -97,6 +99,9 @@ public sealed class CacheSigningTests
     [InlineData("ed25519:AAAA", "is not a public key of ed25519")]
     [InlineData("ml-dsa-65:AAAA", "is not a public key of ml-dsa-65")]
     [InlineData("ed25519+ml-dsa-65:AAAA", "is not a public key of ed25519+ml-dsa-65")]
+    [InlineData("ml-dsa-87:AAAA", "is not a public key of ml-dsa-87")]
+    [InlineData("ecdsa-p384:AAAA", "is not a public key of ecdsa-p384")]
+    [InlineData("ecdsa-p256:AAAA", "is an ecdsa-p256 key, which Tazel does not take")]
     [InlineData("rsa-4096:AAAA", "is an rsa-4096 key, which Tazel no longer takes")]
     public void AKeyThatDoesNotSayItsAlgorithmOrHasTheWrongSizeIsRefused(string text, string said)
     {
