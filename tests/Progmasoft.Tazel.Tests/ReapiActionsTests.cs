@@ -145,7 +145,8 @@ public sealed class ReapiActionsTests : IDisposable
             Description = "d", Command = ["x"], Directory = _root, Inputs = [], Outputs = [],
             Work = _ => Task.FromResult<ProcessResult>(null!),
         }));
-        Assert.StartsWith("it runs /usr/bin/cc", ReapiActions.WhyLocal(Action(command: ["/usr/bin/cc"])), StringComparison.Ordinal);
+        var hostTool = OperatingSystem.IsWindows() ? @"C:\tools\cc.exe" : "/usr/bin/cc";
+        Assert.StartsWith($"it runs {hostTool}", ReapiActions.WhyLocal(Action(command: [hostTool])), StringComparison.Ordinal);
         Assert.Contains("is not one of its inputs", ReapiActions.WhyLocal(Action(command: ["tools/ld"])), StringComparison.Ordinal);
         Assert.Contains("-I/usr/include", ReapiActions.WhyLocal(Action(command: ["tools/cc", "-I/usr/include"])), StringComparison.Ordinal);
         Assert.Contains("--sysroot=/opt/sdk", ReapiActions.WhyLocal(Action(command: ["tools/cc", "--sysroot=/opt/sdk"])), StringComparison.Ordinal);

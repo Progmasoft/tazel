@@ -223,7 +223,13 @@ internal static partial class ReapiActions
                     return null;
                 }
 
-                node = node.Directories.TryGetValue(part, out var child) ? child : node.Directories[part] = new Node();
+                if (!node.Directories.TryGetValue(part, out var child))
+                {
+                    child = new Node();
+                    node.Directories[part] = child;
+                }
+
+                node = child;
             }
 
             if (node.Directories.ContainsKey(parts[^1]))

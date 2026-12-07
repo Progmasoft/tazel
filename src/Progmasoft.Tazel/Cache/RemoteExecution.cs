@@ -24,7 +24,7 @@ internal sealed record RemoteRun(ProcessResult? Result, string? WhyLocal)
 }
 
 /// <summary>An action that must run remotely and cannot, under <c>--remote-required</c> (Remote.md §14).</summary>
-internal sealed class RemoteRequiredException(string message) : Exception(message);
+public sealed class RemoteRequiredException(string message) : Exception(message);
 
 /// <summary>
 /// Runs actions on a REAPI executor (Remote.md §4, phase 2): uploads what the server lacks, runs the action with
@@ -126,7 +126,8 @@ internal sealed class RemoteExecution(ReapiClient client, Digests digests, Actio
 
     private async Task<RemoteRun> RunWithRetriesAsync(BuildAction action, ReapiAction remote, bool skipCacheLookup, CancellationToken cancel)
     {
-        for (var attempt = 0; ; attempt++)
+        // The last try returns, whether it succeeds or not.
+        for (var attempt = 0; attempt <= Backoff.Length; attempt++)
         {
             try
             {
@@ -161,6 +162,8 @@ internal sealed class RemoteExecution(ReapiClient client, Digests digests, Actio
                 await Task.Delay(Backoff[attempt], cancel).ConfigureAwait(false);
             }
         }
+
+        throw new System.Diagnostics.UnreachableException("the last try of a remote run returns");
     }
 
     /// <summary>Why the server cannot run actions at all; null when it can.</summary>

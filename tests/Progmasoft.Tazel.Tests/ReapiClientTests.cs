@@ -248,6 +248,8 @@ public sealed class ReapiClientTests : IAsyncLifetime
         await Assert.ThrowsAsync<RemoteCacheException>(() => other.HasContentAsync(Digest.Of("k"u8), Cancel));
     }
 
+    private static string HostTool => OperatingSystem.IsWindows() ? @"C:\tools\cc.exe" : "/usr/bin/cc";
+
     private sealed class Workspace : IDisposable
     {
         public string Root { get; } = System.IO.Directory.CreateTempSubdirectory("tazel-remote-").FullName;
@@ -383,11 +385,11 @@ public sealed class ReapiClientTests : IAsyncLifetime
         var action = workspace.Action();
         var local = new BuildAction
         {
-            Description = action.Description, Command = ["/usr/bin/cc"], Directory = action.Directory,
+            Description = action.Description, Command = [HostTool], Directory = action.Directory,
             Inputs = action.Inputs, Outputs = action.Outputs,
         };
         var run = await Executor([]).RunAsync(local, false, Cancel);
-        Assert.StartsWith("it runs /usr/bin/cc", run.WhyLocal, StringComparison.Ordinal);
+        Assert.StartsWith($"it runs {HostTool}", run.WhyLocal, StringComparison.Ordinal);
         Assert.Equal(0, _server.CapabilityCalls);
     }
 

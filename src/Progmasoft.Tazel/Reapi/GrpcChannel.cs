@@ -12,29 +12,46 @@ using Grpc.Core;
 namespace Progmasoft.Tazel.Reapi;
 
 /// <summary>The status codes of gRPC (<c>google.rpc.Code</c>).</summary>
-internal enum GrpcStatusCode
+public enum GrpcStatusCode
 {
+    /// <summary>The call succeeded.</summary>
     Ok = 0,
+    /// <summary>The caller cancelled the call.</summary>
     Cancelled = 1,
+    /// <summary>An error the server did not classify.</summary>
     Unknown = 2,
+    /// <summary>The request was invalid.</summary>
     InvalidArgument = 3,
+    /// <summary>The deadline passed before the call finished.</summary>
     DeadlineExceeded = 4,
+    /// <summary>What the call asked for does not exist.</summary>
     NotFound = 5,
+    /// <summary>What the call would create exists already.</summary>
     AlreadyExists = 6,
+    /// <summary>The caller may not do this.</summary>
     PermissionDenied = 7,
+    /// <summary>A quota or a size limit was reached.</summary>
     ResourceExhausted = 8,
+    /// <summary>The server is not in a state to do this, such as having no matching worker.</summary>
     FailedPrecondition = 9,
+    /// <summary>The call was aborted, usually by a conflict.</summary>
     Aborted = 10,
+    /// <summary>A value was outside its range.</summary>
     OutOfRange = 11,
+    /// <summary>The server does not have the method.</summary>
     Unimplemented = 12,
+    /// <summary>The server, or a reply, broke an invariant.</summary>
     Internal = 13,
+    /// <summary>The server cannot be reached for now.</summary>
     Unavailable = 14,
+    /// <summary>Data was lost or is corrupt.</summary>
     DataLoss = 15,
+    /// <summary>The caller's credentials were missing or refused.</summary>
     Unauthenticated = 16,
 }
 
 /// <summary>A gRPC call that ended with a status other than OK, or a server that cannot be reached or understood.</summary>
-internal sealed class GrpcException(GrpcStatusCode code, string message, Exception? inner = null) : Exception(message, inner)
+public sealed class GrpcException(GrpcStatusCode code, string message, Exception? inner = null) : Exception(message, inner)
 {
     /// <summary>The status of the call.</summary>
     public GrpcStatusCode Code { get; } = code;
@@ -59,7 +76,7 @@ internal sealed class GrpcChannel : IDisposable
     private readonly Grpc.Net.Client.GrpcChannel _channel;
     private readonly Metadata _headers;
 
-    private GrpcChannel(Uri address, Grpc.Net.Client.GrpcChannel channel, Metadata headers)
+    internal GrpcChannel(Uri address, Grpc.Net.Client.GrpcChannel channel, Metadata headers)
     {
         Address = address;
         _channel = channel;

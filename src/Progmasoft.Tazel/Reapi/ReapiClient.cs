@@ -254,7 +254,7 @@ internal sealed class ReapiClient : IDisposable
     public async Task<ExecuteResponse> ExecuteAsync(Digest action, bool skipCacheLookup, CancellationToken cancel)
     {
         string? name = null;
-        for (var reconnects = 0; ; reconnects++)
+        for (var reconnects = 0; reconnects <= MaxReconnects; reconnects++)
         {
             try
             {
@@ -295,6 +295,8 @@ internal sealed class ReapiClient : IDisposable
                 throw new GrpcException(GrpcStatusCode.Unavailable, "the execution's stream ended before the action finished");
             }
         }
+
+        throw new GrpcException(GrpcStatusCode.Unavailable, "the execution's stream ended before the action finished");
     }
 
     public void Dispose()
