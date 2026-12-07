@@ -279,6 +279,18 @@ Zig.Toolchain("zig", new()
   MODULE.csx makes `--platform=board` work too. A platform without `Os` and `Cpu`, two values of one setting, or `Os`,
   `Cpu` or `Abi` given in `Constraints` is an error of its BUILD.csx. A target's `TargetConstraints` take constraint
   values as well as platforms, and conditions ask `Build.Platform.Has(cuda)`.
+- A binary toolchain can come from an archive pinned by its SHA-256 (never a module):
+
+  ```cs
+  var zig = Toolchain.Archive("https://ziglang.org/download/0.15.2/zig-x86_64-linux-0.15.2.tar.xz", "<sha256>");
+  Zig.Toolchain("zig", new() { ExecutionPlatform = Platform.LinuxAmd64, TargetPlatform = Platform.LinuxMuslAmd64,
+      Tools = new() { Zig = zig.File("zig") } });
+  ```
+
+  `File` and `Directory` name paths below the archive's top directory, wherever a toolchain takes a program or a
+  `Sysroot`. Tazel downloads the archive (`.tar.xz`, `.tar.gz` or `.zip`, over https) once into
+  `$TAZEL_HOME/Toolchains/<sha256>/`, refuses it unless its SHA-256 matches, and unpacks it only when no entry and no
+  symbolic link leaves its top directory. `tazel toolchain fetch` fetches them ahead of time.
 - A toolchain fits a build when its `ExecutionPlatform` is this machine's and its `TargetPlatform` has every value of
   the platform built for. `tazel toolchain which --platform=<name>` says which one each language family takes, and why.
 - The BSD platforms are platforms to build for: Tazel runs on Linux, macOS and Windows. This machine's own compilers

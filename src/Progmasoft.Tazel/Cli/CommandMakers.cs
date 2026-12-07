@@ -689,7 +689,7 @@ internal static class CommandMakers
         return new PluginsCommand(output, word, wanted == 2 ? scanned.Positional[1] : null, scanned.Has("allow-programs"));
     }
 
-    private static readonly string[] ToolchainActions = ["list", "which", "doctor"];
+    private static readonly string[] ToolchainActions = ["list", "which", "doctor", "fetch"];
 
     private static ToolchainCommand MakeToolchain(ScannedCommand scanned, OutputOptions output)
     {
@@ -699,6 +699,7 @@ internal static class CommandMakers
             "list" => ToolchainAction.List,
             "which" => ToolchainAction.Which,
             "doctor" => ToolchainAction.Doctor,
+            "fetch" => ToolchainAction.Fetch,
             _ => throw new CommandLineException(
                 $"tazel toolchain takes {string.Join(", ", ToolchainActions)}" +
                 (word is not null && Suggestions.Nearest(word, ToolchainActions) is { } near ? $"; did you mean {near}?" : "")),

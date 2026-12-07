@@ -285,9 +285,12 @@ internal enum ToolchainAction
 
     /// <summary>The toolchains of this machine: versions, system roots, missing pieces.</summary>
     Doctor,
+
+    /// <summary>Downloads the toolchain archives of the registered toolchains ahead of time, for offline builds.</summary>
+    Fetch,
 }
 
-/// <summary><c>tazel toolchain list|which|doctor</c>: what toolchains there are and which a build takes.</summary>
+/// <summary><c>tazel toolchain list|which|doctor|fetch</c>: what toolchains there are and which a build takes.</summary>
 internal sealed record ToolchainCommand(OutputOptions Output, ToolchainAction Action, BuildFlags Flags) : Command(Output);
 
 /// <summary><c>tazel plugins trust [--allow-programs] &lt;archive&gt;</c>, <c>untrust &lt;id|sha256&gt;</c> or <c>trusted</c>.</summary>
