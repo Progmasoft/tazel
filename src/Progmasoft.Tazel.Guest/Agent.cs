@@ -55,12 +55,17 @@ internal sealed record Share(string Tag, string Path, bool ReadOnly)
 /// The first process of the guest: it mounts what the guest needs, listens on vsock, runs the commands Tazel sends,
 /// and powers the machine off when told to or when it cannot go on.
 /// </summary>
-internal sealed class Agent(IReadOnlyList<Share> shares)
+internal sealed class Agent(IReadOnlyList<Share> shares, IGuestHost host)
 {
     /// <summary>The PATH of the agent and the one it searches when a command brings none.</summary>
     public const string DefaultPath = MicroVMProtocol.DefaultPath;
 
-    public static string Version => typeof(Agent).Assembly.GetName().Version?.ToString(3) ?? "0.0.0";
+    public Agent(IReadOnlyList<Share> shares)
+        : this(shares, LinuxGuestHost.Instance)
+    {
+    }
+
+    public static string Version => typeof(Agent).Assembly.GetName().Version!.ToString(3);
 
     /// <summary>Mounts the kernel's file systems and the shares, and points the root's directories into /usr.</summary>
     [System.Runtime.Versioning.SupportedOSPlatform("linux")]
@@ -77,45 +82,44 @@ internal sealed class Agent(IReadOnlyList<Share> shares)
         }
 
         // Merged /usr: the host's tools find their loader and libraries where they were built to look.
-        if (Directory.Exists("/usr/bin"))
+        if (host.DirectoryExists("/usr/bin"))
         {
             Link("/bin", "usr/bin");
-            Link("/sbin", Directory.Exists("/usr/sbin") ? "usr/sbin" : "usr/bin");
+            Link("/sbin", host.DirectoryExists("/usr/sbin") ? "usr/sbin" : "usr/bin");
             Link("/lib", "usr/lib");
-            Link("/lib64", Directory.Exists("/usr/lib64") ? "usr/lib64" : "usr/lib");
+            Link("/lib64", host.DirectoryExists("/usr/lib64") ? "usr/lib64" : "usr/lib");
         }
 
-        Directory.CreateDirectory("/root");
-        var name = "tazel"u8;
-        _ = Libc.SetHostName(name, (nuint)name.Length);
-        Environment.SetEnvironmentVariable("PATH", DefaultPath);
+        host.CreateDirectory("/root");
+        host.SetHostName("tazel"u8);
+        host.SetPath(DefaultPath);
     }
 
     /// <summary>Serves connections until one asks the machine to power off.</summary>
     [System.Runtime.Versioning.SupportedOSPlatform("linux")]
     public void Serve()
     {
-        var listener = Libc.Socket(Libc.AfVsock, Libc.SockStream, 0);
+        var listener = host.Socket();
         if (listener < 0)
         {
-            throw new IOException($"vsock: {Libc.LastError()}");
+            throw new IOException($"vsock: {host.LastError()}");
         }
 
         var address = new Libc.SockaddrVM { Family = Libc.AfVsock, Port = MicroVMProtocol.Port, Cid = Libc.VmaddrCidAny };
-        if (Libc.Bind(listener, address, 16) != 0 || Libc.Listen(listener, 64) != 0)
+        if (host.Bind(listener, address) != 0 || host.Listen(listener, 64) != 0)
         {
-            throw new IOException($"vsock port {MicroVMProtocol.Port}: {Libc.LastError()}");
+            throw new IOException($"vsock port {MicroVMProtocol.Port}: {host.LastError()}");
         }
 
         using var off = new ManualResetEventSlim();
         var accepting = new Thread(() =>
         {
-            while (true)
+            while (!off.IsSet)
             {
-                var connection = Libc.Accept(listener, IntPtr.Zero, IntPtr.Zero);
+                var connection = host.Accept(listener);
                 if (connection >= 0)
                 {
-                    _ = Task.Run(() => ServeAsync(new VsockStream(connection), off));
+                    _ = Task.Run(() => ServeAsync(host.OpenStream(connection), off));
                 }
             }
         }) { IsBackground = true, Name = "vsock" };
@@ -368,21 +372,20 @@ internal sealed class Agent(IReadOnlyList<Share> shares)
         MicroVMProtocol.WriteAsync(stream, MessageKind.Error, Encoding.UTF8.GetBytes(why), CancellationToken.None);
 
     [System.Runtime.Versioning.SupportedOSPlatform("linux")]
-    private static void MountOrFail(string source, string target, string type, ulong flags, string? data)
+    private void MountOrFail(string source, string target, string type, ulong flags, string? data)
     {
-        Directory.CreateDirectory(target);
-        if (Libc.Mount(source, target, type, flags, data) != 0)
+        host.CreateDirectory(target);
+        if (host.Mount(source, target, type, flags, data) != 0)
         {
-            throw new IOException($"mounting {type} {source} on {target}: {Libc.LastError()}");
+            throw new IOException($"mounting {type} {source} on {target}: {host.LastError()}");
         }
     }
 
-    [System.Runtime.Versioning.SupportedOSPlatform("linux")]
-    private static void Link(string path, string target)
+    private void Link(string path, string target)
     {
-        if (!Path.Exists(path))
+        if (!host.PathExists(path))
         {
-            File.CreateSymbolicLink(path, target);
+            host.CreateSymbolicLink(path, target);
         }
     }
 }
