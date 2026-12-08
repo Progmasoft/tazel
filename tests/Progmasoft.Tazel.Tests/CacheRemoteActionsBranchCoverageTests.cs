@@ -110,7 +110,7 @@ public sealed class CacheRemoteActionsBranchCoverageTests : IDisposable
         }
     }
 
-    private BuildAction MakeAction(string inputFile, string outputFile, string? depfile = null, Func<CancellationToken, Task<ProcessResult>>? work = null) =>
+    private BuildAction MakeAction(string inputFile, string outputFile, string? depfile, Func<CancellationToken, Task<ProcessResult>>? work) =>
         new()
         {
             Description = "compile",
@@ -131,20 +131,20 @@ public sealed class CacheRemoteActionsBranchCoverageTests : IDisposable
         File.WriteAllText(Path.Combine(_root, "hdr.h"), "#define H 1\n");
         File.WriteAllText(Path.Combine(_root, "out.o"), "OBJDATA");
         File.WriteAllText(Path.Combine(_root, "out.d"), "out.o: hdr.h\n");
-        var action = MakeAction("in.c", "out.o", depfile: "out.d");
+        var action = MakeAction("in.c", "out.o", "out.d", null);
 
         var store = new MemoryRemoteStore();
         var warnings = new List<string>();
         var digests = new Digests();
 
         // Missing input -> null key
-        var missingInputAction = MakeAction("missing.c", "out.o");
+        var missingInputAction = MakeAction("missing.c", "out.o", null, null);
         var plain = new RemoteActions(store, read: true, write: true, digests, warnings.Add);
         Assert.Null(plain.KeyOf(missingInputAction));
         Assert.False(await plain.FetchAsync(missingInputAction, ct));
 
         // Work != null -> skipped by Fetch/Store, HoldsTrusted returns true
-        var workAction = MakeAction("in.c", "out.o", work: _ => Task.FromResult(new ProcessResult(0, "", false)));
+        var workAction = MakeAction("in.c", "out.o", null, _ => Task.FromResult(new ProcessResult(0, "", false)));
         Assert.False(await plain.FetchAsync(workAction, ct));
         Assert.True(await plain.HoldsTrustedAsync(workAction, ct));
         await plain.StoreAsync(workAction, ct);

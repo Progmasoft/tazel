@@ -45,7 +45,10 @@ public sealed class ProjectFileCloneBranchCoverageTests : IDisposable
         var largeDst1 = Path.Combine(_root, "large-copy1.bin");
         var largeDst2 = Path.Combine(_root, "large-copy2.bin");
         var payload = new byte[FileClone.Threshold + 1024];
-        new Random(42).NextBytes(payload);
+        for (var i = 0; i < payload.Length; i++)
+        {
+            payload[i] = (byte)(i & 0xFF);
+        }
         File.WriteAllBytes(largeSrc, payload);
 
         var r1 = FileClone.Copy(largeSrc, largeDst1);
