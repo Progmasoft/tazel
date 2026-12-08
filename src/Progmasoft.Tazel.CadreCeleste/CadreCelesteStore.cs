@@ -42,7 +42,7 @@ public static class CadreCelesteStore
             return;
         }
 
-        var dir = Path.GetDirectoryName(fullPath) ?? ".";
+        var dir = Path.GetDirectoryName(fullPath)!;
         Directory.CreateDirectory(dir);
         var tempPath = Path.Combine(dir, $".cadre-celeste-{Guid.NewGuid():N}.sqlite3");
         try
@@ -233,17 +233,9 @@ public static class CadreCelesteStore
 
     private const string GenerationKey = "generation";
 
-    private static long NewGeneration()
-    {
-        long value;
-        do
-        {
-            value = System.Security.Cryptography.RandomNumberGenerator.GetInt32(1, int.MaxValue) * (long)int.MaxValue +
-                System.Security.Cryptography.RandomNumberGenerator.GetInt32(int.MaxValue);
-        }
-        while (value == 0);
-        return value;
-    }
+    private static long NewGeneration() =>
+        System.Security.Cryptography.RandomNumberGenerator.GetInt32(1, int.MaxValue) * (long)int.MaxValue +
+        System.Security.Cryptography.RandomNumberGenerator.GetInt32(int.MaxValue);
 
     private static long ReadGeneration(SqliteConnection conn) => ReadGeneration(conn, null);
 
