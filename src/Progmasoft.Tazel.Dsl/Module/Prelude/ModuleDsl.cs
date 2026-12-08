@@ -478,9 +478,9 @@ public sealed class Toolchains
             {
                 labels.Add(entry.Label);
             }
-            else if (entry.Fetch is not null)
+            else
             {
-                fetched.Add(entry.Fetch);
+                fetched.Add(entry.Fetch!);
             }
         }
 
