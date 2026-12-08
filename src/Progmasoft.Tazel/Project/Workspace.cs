@@ -37,6 +37,9 @@ internal sealed class LoadedModule(
     public string Shown(string relative) => Repository is null ? relative : $"@{Repository}//{relative}";
 }
 
+/// <summary>One resolved dependency edge of a target, carrying its optional configuration transition.</summary>
+internal sealed record TargetDependency(ProjectTarget Target, DependencyTransition Transition);
+
 /// <summary>A target, with what it depends on found.</summary>
 internal sealed class ProjectTarget
 {
@@ -59,6 +62,9 @@ internal sealed class ProjectTarget
     public required IReadOnlyList<TargetConstraint> Constraints { get; set; }
 
     public List<ProjectTarget> Dependencies { get; } = [];
+
+    /// <summary>Resolved dependency edges with their configuration transitions, in declaration order.</summary>
+    public List<TargetDependency> DependencyEdges { get; } = [];
 
     /// <summary>For Zig targets: the modules they import, by the name <c>@import</c> uses.</summary>
     public Dictionary<string, ProjectTarget> ZigImports { get; } = new(StringComparer.Ordinal);
@@ -119,6 +125,47 @@ internal sealed class Workspace
 
     /// <summary>Non-default effective build settings sorted by canonical label as <c>label=value</c>.</summary>
     public IReadOnlyList<string> NonDefaultBuildSettings => SettingsRegistry.NonDefaultWireEntries();
+
+    /// <summary>
+    /// Resolves a platform name or label (built-in name, MODULE.csx short name, or BUILD.csx platform label) within
+    /// this loaded workspace.
+    /// </summary>
+    public Platform ResolvePlatform(string nameOrLabel, string place)
+    {
+        ArgumentNullException.ThrowIfNull(nameOrLabel);
+        if (Platforms.TryParse(nameOrLabel, out var builtIn))
+        {
+            return builtIn;
+        }
+
+        var labelText = Main.Globals.platforms?.LabelOf(nameOrLabel) ?? nameOrLabel;
+        if (labelText.Contains("//", StringComparison.Ordinal))
+        {
+            var label = Labels.Target(labelText, PackageId.Root);
+            if (Definitions.TryGetValue(label, out var defined) && defined.Value is Platform platform)
+            {
+                return platform;
+            }
+        }
+
+        var given = Main.Globals.platforms?.Entries.Select(entry => entry.Name).ToList() ?? [];
+        var near = Cli.Suggestions.Nearest(nameOrLabel, Platforms.Names.Concat(given).ToList());
+        throw new ProjectException(
+            $"{place}: unknown platform '{nameOrLabel}'{(near is null ? "" : $"; did you mean {near}?")}");
+    }
+
+    /// <summary>Resolves a dependency transition into its effective <c>(Platform, BuildMode)</c>.</summary>
+    public (Platform Platform, BuildMode Mode) ResolveTransition(
+        DependencyTransition transition, Platform currentPlatform, BuildMode currentMode, string place)
+    {
+        ArgumentNullException.ThrowIfNull(transition);
+        return transition.Kind switch
+        {
+            DependencyTransitionKind.Exec => (Driver.Host.Platform, transition.Mode ?? currentMode),
+            DependencyTransitionKind.OnPlatform => (ResolvePlatform(transition.Platform!, place), transition.Mode ?? currentMode),
+            _ => (currentPlatform, transition.Mode ?? currentMode),
+        };
+    }
 
     /// <summary>Loads the module that <paramref name="directory"/> is in, with the modules it depends on.</summary>
     public static Task<Workspace> LoadAsync(
@@ -758,8 +805,10 @@ internal sealed class Workspace
             foreach (var reference in target.Settings.Depends.Items)
             {
                 var found = Find(reference.Label, target);
-                // A step may need a program the build makes; what compiles and links takes libraries and steps.
-                if (found.Kind is TargetKind.Executable or TargetKind.Test && target.Family != Family.Plugin)
+                var hasTransition = reference.Transition.Kind != DependencyTransitionKind.None;
+                // A step or a transitioned dependency (Exec / OnPlatform) may need an executable; plain C/C++/Zig deps link libraries.
+                if ((found.Kind == TargetKind.Test && target.Family != Family.Plugin) ||
+                    (found.Kind == TargetKind.Executable && target.Family != Family.Plugin && !hasTransition))
                 {
                     throw new ProjectException($"{target.Place}: {found.Label} is a {Describe(found)}; only libraries are linked");
                 }
@@ -770,6 +819,7 @@ internal sealed class Workspace
                 }
 
                 target.Dependencies.Add(found);
+                target.DependencyEdges.Add(new TargetDependency(found, reference.Transition));
             }
 
             if (target.Settings is ZigModuleSettings zig)
