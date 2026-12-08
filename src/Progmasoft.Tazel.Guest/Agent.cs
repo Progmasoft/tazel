@@ -194,7 +194,7 @@ internal sealed class Agent(IReadOnlyList<Share> shares)
     }
 
     [System.Runtime.Versioning.SupportedOSPlatform("linux")]
-    private async Task ServeAsync(VsockStream stream, ManualResetEventSlim off)
+    internal async Task ServeAsync(Stream stream, ManualResetEventSlim off)
     {
         using (stream)
         {
@@ -229,7 +229,7 @@ internal sealed class Agent(IReadOnlyList<Share> shares)
     }
 
     [System.Runtime.Versioning.SupportedOSPlatform("linux")]
-    private async Task RunAsync(VsockStream stream, RunRequest request, bool interactive)
+    private async Task RunAsync(Stream stream, RunRequest request, bool interactive)
     {
         if (request.Arguments.Count == 0)
         {
@@ -346,7 +346,7 @@ internal sealed class Agent(IReadOnlyList<Share> shares)
     }
 
     [System.Runtime.Versioning.SupportedOSPlatform("linux")]
-    private static async Task Pump(Stream from, byte which, VsockStream to)
+    private static async Task Pump(Stream from, byte which, Stream to)
     {
         var buffer = new byte[65536];
         while (true)
@@ -364,7 +364,7 @@ internal sealed class Agent(IReadOnlyList<Share> shares)
     }
 
     [System.Runtime.Versioning.SupportedOSPlatform("linux")]
-    private static Task Refuse(VsockStream stream, string why) =>
+    private static Task Refuse(Stream stream, string why) =>
         MicroVMProtocol.WriteAsync(stream, MessageKind.Error, Encoding.UTF8.GetBytes(why), CancellationToken.None);
 
     [System.Runtime.Versioning.SupportedOSPlatform("linux")]
