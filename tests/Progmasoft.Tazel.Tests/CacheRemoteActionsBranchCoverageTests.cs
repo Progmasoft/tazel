@@ -100,6 +100,7 @@ public sealed class CacheRemoteActionsBranchCoverageTests : IDisposable
 
         public Task PutContentAsync(Digest content, byte[] bytes, CancellationToken cancel)
         {
+            _ = cancel;
             Blobs[content.Hash] = bytes;
             return Task.CompletedTask;
         }
