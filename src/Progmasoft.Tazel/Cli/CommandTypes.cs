@@ -39,6 +39,9 @@ internal sealed record BuildFlags
 {
     public BuildMode? Mode { get; init; }
 
+    /// <summary>The build modes requested by <c>--mode</c> (comma-separated list), in order.</summary>
+    public IReadOnlyList<BuildMode> Modes { get; init; } = [];
+
     /// <summary>The built-in platform <c>--platform</c> names, or null.</summary>
     public Platform? Platform { get; init; }
 
@@ -47,6 +50,9 @@ internal sealed record BuildFlags
     /// a short name MODULE.csx gives one; the module finds it.
     /// </summary>
     public string? PlatformName { get; init; }
+
+    /// <summary>The platforms requested by <c>--platform</c> (comma-separated list), in order.</summary>
+    public IReadOnlyList<(Platform? BuiltIn, string? Name)> Platforms { get; init; } = [];
 
     public int? Jobs { get; init; }
 

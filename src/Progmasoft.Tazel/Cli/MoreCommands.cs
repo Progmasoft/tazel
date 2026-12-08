@@ -28,9 +28,30 @@ internal sealed partial class Commands
     {
         RefuseWithoutSandbox();
         var (options, _) = TazelOptionsFile.Effective(workingDirectory);
-        var mode = query.Flags.Mode ?? BuildMode.Debug;
-        var platform = await PlatformChoice.ResolveAsync(query.Flags, options.Platform, workingDirectory, mode, TazelVersion)
+        var matrix = await PlatformChoice.ResolveMatrixAsync(query.Flags, options.Platform, workingDirectory, TazelVersion)
             .ConfigureAwait(false);
+        if (query.Kind == QueryKind.CQuery && matrix.Count > 1)
+        {
+            foreach (var (matrixPlatform, matrixMode) in matrix)
+            {
+                var matrixSettings = new Dsl.Build.Prelude.BuildSettingsRegistry(query.Flags.BuildSettings);
+                var matrixWorkspace = await Workspace.LoadAsync(workingDirectory, new BuildContext(matrixMode, matrixPlatform, matrixSettings),
+                    TazelVersion, reporter.Status, [query.Expression]).ConfigureAwait(false);
+                var matrixCurrent = CurrentPackage(matrixWorkspace);
+                var matrixTargets = new Query(matrixWorkspace, matrixCurrent).Evaluate(query.Expression);
+                var matrixSettingsSuffix = matrixWorkspace.NonDefaultBuildSettings.Count == 0
+                    ? ""
+                    : " " + string.Join(", ", matrixWorkspace.NonDefaultBuildSettings);
+                var matrixConfig = $"{matrixPlatform.DirectoryName}-{matrixMode.ToString().ToLowerInvariant()}{matrixSettingsSuffix}";
+                var matrixSelector = new Selector(matrixWorkspace, matrixPlatform);
+                var matrixMatched = matrixTargets.Where(target => matrixSelector.Incompatibility(target) is null).ToList();
+                QueryOutput.WriteTargets(reporter, matrixMatched, query.Format, matrixConfig);
+            }
+
+            return 0;
+        }
+
+        var (platform, mode) = matrix[0];
         var settingsRegistry = new Dsl.Build.Prelude.BuildSettingsRegistry(query.Flags.BuildSettings);
         var workspace = await Workspace.LoadAsync(workingDirectory, new BuildContext(mode, platform, settingsRegistry), TazelVersion,
             reporter.Status, [query.Expression]).ConfigureAwait(false);

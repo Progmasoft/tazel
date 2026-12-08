@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using System;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using Progmasoft.Tazel.Driver;
 using Progmasoft.Tazel.Dsl.Common;
@@ -9,7 +10,7 @@ using Progmasoft.Tazel.Project;
 
 namespace Progmasoft.Tazel.Cli;
 
-/// <summary>The platform a command builds for.</summary>
+/// <summary>The platform(s) and build mode(s) a command builds for.</summary>
 internal static class PlatformChoice
 {
     /// <summary>
@@ -28,5 +29,48 @@ internal static class PlatformChoice
         return flags.PlatformName is { } name
             ? await Workspace.LoadPlatformAsync(workingDirectory, name, mode, tazelVersion).ConfigureAwait(false)
             : fromOptions ?? Host.Platform;
+    }
+
+    /// <summary>
+    /// Resolves the Cartesian product of <c>--platform</c> and <c>--mode</c> lists, deduplicated by platform constraint
+    /// identity and mode, preserving command-line order.
+    /// </summary>
+    public static async Task<IReadOnlyList<(Platform Platform, BuildMode Mode)>> ResolveMatrixAsync(
+        BuildFlags flags, Platform? fromOptions, string workingDirectory, Version tazelVersion)
+    {
+        ArgumentNullException.ThrowIfNull(flags);
+        var modes = flags.Modes.Count > 0
+            ? flags.Modes
+            : [flags.Mode ?? BuildMode.Debug];
+
+        var platforms = new List<Platform>();
+        if (flags.Platforms.Count > 0)
+        {
+            foreach (var (builtIn, name) in flags.Platforms)
+            {
+                var resolved = builtIn ?? await Workspace.LoadPlatformAsync(workingDirectory, name!, modes[0], tazelVersion)
+                    .ConfigureAwait(false);
+                if (!platforms.Contains(resolved))
+                {
+                    platforms.Add(resolved);
+                }
+            }
+        }
+        else
+        {
+            platforms.Add(await ResolveAsync(flags, fromOptions, workingDirectory, modes[0], tazelVersion)
+                .ConfigureAwait(false));
+        }
+
+        var matrix = new List<(Platform Platform, BuildMode Mode)>(platforms.Count * modes.Count);
+        foreach (var platform in platforms)
+        {
+            foreach (var mode in modes)
+            {
+                matrix.Add((platform, mode));
+            }
+        }
+
+        return matrix;
     }
 }

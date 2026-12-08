@@ -148,4 +148,15 @@ public sealed class BuildGlobals
 
     /// <summary>The build this file is part of.</summary>
     public BuildContext Build { get; }
+
+    /// <summary>Transitions a dependency to the host execution platform (<c>Deps = [Exec("//tools:gen")]</c>).</summary>
+    public TargetReference Exec(string label, BuildMode? mode = null) => TargetReference.Exec(label, mode);
+
+    /// <summary>Transitions a dependency to another platform (<c>Deps = [OnPlatform("//firmware:image", "board")]</c>).</summary>
+    public TargetReference OnPlatform(string label, string platform, BuildMode? mode = null) =>
+        TargetReference.OnPlatform(label, platform, mode);
+
+    /// <summary>Transitions a dependency to another platform value.</summary>
+    public TargetReference OnPlatform(string label, Platform platform, BuildMode? mode = null) =>
+        TargetReference.OnPlatform(label, platform, mode);
 }

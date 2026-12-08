@@ -59,8 +59,22 @@ internal static class Runfiles
 }
 
 /// <summary>Runs tests: each with a small environment, its own temporary directory, a timeout, and retries when flaky.</summary>
-internal sealed class TestRunner(OutputLayout layout, int jobs, Reporter reporter, bool coverage = false, bool noCache = false)
+internal sealed class TestRunner(
+    OutputLayout layout,
+    int jobs,
+    Reporter reporter,
+    bool coverage = false,
+    bool noCache = false,
+    Platform? targetPlatform = null,
+    string? labelSuffix = null)
 {
+    /// <summary>Whether <paramref name="platform"/> binaries can run natively on this host.</summary>
+    public static bool CanRunOnHost(Platform platform)
+    {
+        ArgumentNullException.ThrowIfNull(platform);
+        return platform.Os == Host.Platform.Os && platform.Cpu == Host.Platform.Cpu;
+    }
+
     /// <summary>The timeout of a size, as in Bazel.</summary>
     public static TimeSpan TimeoutOf(TestSize size) => size switch
     {
@@ -75,11 +89,22 @@ internal sealed class TestRunner(OutputLayout layout, int jobs, Reporter reporte
         IReadOnlyList<(ProjectTarget Target, TargetProducts Products, bool Built)> tests, CancellationToken cancel)
     {
         using var slots = new SemaphoreSlim(Math.Max(1, jobs));
+        var canRun = targetPlatform is null || CanRunOnHost(targetPlatform);
         var outcomes = await Task.WhenAll(tests.Select(async test =>
         {
+            var displayLabel = labelSuffix is null ? test.Target.Label.ToString() : $"{test.Target.Label} ({labelSuffix})";
             if (!test.Built)
             {
-                return new TestOutcome(test.Target.Label.ToString(), TestStatus.NotBuilt, TimeSpan.Zero, "");
+                return new TestOutcome(displayLabel, TestStatus.NotBuilt, TimeSpan.Zero, "");
+            }
+
+            if (!canRun)
+            {
+                return new TestOutcome(
+                    displayLabel,
+                    TestStatus.NotTested,
+                    TimeSpan.Zero,
+                    $"built for {targetPlatform!.Name()}, not tested on {Host.Platform.Name()}");
             }
 
             var exclusive = test.Target.Settings.Tags.Contains("exclusive", StringComparer.Ordinal);
@@ -91,7 +116,8 @@ internal sealed class TestRunner(OutputLayout layout, int jobs, Reporter reporte
 
             try
             {
-                return await RunOneAsync(test.Target, test.Products, cancel).ConfigureAwait(false);
+                var outcome = await RunOneAsync(test.Target, test.Products, cancel).ConfigureAwait(false);
+                return labelSuffix is null ? outcome : outcome with { Label = displayLabel };
             }
             finally
             {

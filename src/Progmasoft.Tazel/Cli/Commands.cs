@@ -557,9 +557,14 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
         }
 
         var (options, _) = TazelOptionsFile.Effective(workingDirectory);
-        var mode = flags.Mode ?? BuildMode.Debug;
-        var platform = await PlatformChoice.ResolveAsync(flags, options.Platform, workingDirectory, mode, TazelVersion)
+        var matrix = await PlatformChoice.ResolveMatrixAsync(flags, options.Platform, workingDirectory, TazelVersion)
             .ConfigureAwait(false);
+        if (matrix.Count > 1)
+        {
+            return await RunMatrixBuildAsync(labels, flags, kind, matrix, cancel).ConfigureAwait(false);
+        }
+
+        var (platform, mode) = matrix[0];
         reporter.Status($"loading the module for {platform.Name()}, {mode.ToString().ToLowerInvariant()}");
         var settingsRegistry = new BuildSettingsRegistry(flags.BuildSettings);
         var workspace = await Workspace.LoadAsync(workingDirectory, new BuildContext(mode, platform, settingsRegistry), TazelVersion,
@@ -575,6 +580,137 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
             BuildKind.Run => built.Succeeded ? RunAfter(release, built, programArguments) : 1,
             _ => FinishBuild(built, selected.Count),
         };
+    }
+
+    private async Task<int> RunMatrixBuildAsync(
+        IReadOnlyList<string> labels,
+        BuildFlags flags,
+        BuildKind kind,
+        IReadOnlyList<(Platform Platform, BuildMode Mode)> matrix,
+        CancellationToken cancel)
+    {
+        var slices = new List<(Platform Platform, BuildMode Mode, Workspace Workspace, BuildOptions Options, ToolchainChooser Chooser, Planner Planner, List<(ProjectTarget Target, TargetProducts Products)> Planned)>();
+        var allGoals = new List<BuildAction>();
+        var allLayouts = new List<(OutputLayout Layout, List<BuildAction> Goals)>();
+        var warned = false;
+        foreach (var (platform, mode) in matrix)
+        {
+            reporter.Status($"loading the module for {platform.Name()}, {mode.ToString().ToLowerInvariant()}");
+            var settingsRegistry = new BuildSettingsRegistry(flags.BuildSettings);
+            var workspace = await Workspace.LoadAsync(workingDirectory, new BuildContext(mode, platform, settingsRegistry), TazelVersion,
+                reporter.Status, labels).ConfigureAwait(false);
+            if (!warned)
+            {
+                WarnAboutWhatThisTazelDoesNotDo(workspace.Main.Globals);
+                warned = true;
+            }
+
+            var buildOptions = OptionsOf(flags, workspace.Main.Globals.execution?.Settings, kind, platform, mode, workspace.NonDefaultBuildSettings);
+            var selected = Select(new Selector(workspace, platform), labels, kind, platform);
+            var chooser = new ToolchainChooser(workspace, platform);
+            var planner = new Planner(workspace, buildOptions, chooser);
+            var planned = selected.Select(target => (Target: target, Products: planner.Plan(target))).ToList();
+            planner.CheckCommandLineFeatures(planner.AllUsedCCToolchains);
+            var sliceGoals = planned.Select(entry => entry.Products.Main).OfType<BuildAction>().Distinct().ToList();
+            if (OutputChecks.Problems(sliceGoals, planner.Layout) is { Count: > 0 } collisions)
+            {
+                throw new ProjectException("the outputs of the build collide, so nothing ran:\n  " + string.Join("\n  ", collisions));
+            }
+
+            allGoals.AddRange(sliceGoals);
+            allLayouts.Add((planner.Layout, sliceGoals));
+            slices.Add((platform, mode, workspace, buildOptions, chooser, planner, planned));
+        }
+
+        var distinctGoals = allGoals.Distinct().ToList();
+        var totalTargets = slices.Sum(slice => slice.Planned.Count);
+        reporter.Status($"building {totalTargets} target{(totalTargets == 1 ? "" : "s")} across {matrix.Count} configurations");
+        var first = slices[0];
+        var cacheSettings = first.Workspace.Main.Globals.cache?.Settings;
+        var digests = new Digests();
+        var cacheRemote = RemoteOf(flags.NoRemote, flags.RemoteCache, cacheSettings?.Remote, "--remote-cache");
+        var executorRemote = RemoteOf(flags.NoRemote, flags.RemoteExecutor, first.Workspace.Main.Globals.execution?.Settings.Remote,
+            "--remote-executor");
+        using var remoteCache = cacheRemote is null ? null : Cache.RemoteServices.OpenStore(cacheRemote);
+        var remoteActions = remoteCache is null ? null : RemoteActionsOf(remoteCache, cacheRemote!.Settings, digests);
+        using var executorClient = executorRemote is null ? null : Cache.RemoteServices.OpenReapi(executorRemote);
+        var execution = executorClient is null
+            ? null
+            : new Cache.RemoteExecution(executorClient, digests, reporter.Warning, flags.RemoteRequired, Host.Platform);
+        var reasons = new RebuildReasonLog();
+        var timeline = new BuildTimeline();
+        using var store = ActionStore.Open(first.Planner.Layout.Full(ModuleFiles.StateDirectory), reporter.Status);
+        var localCache = cacheSettings?.Local ?? true;
+        var graph = localCache && first.Options.CachePolicy != CachePolicy.NoCache
+            ? ActionGraph.Open(first.Planner.Layout.Full(ModuleFiles.StateDirectory), digests, reporter.Status)
+            : null;
+        var actionCache = new ActionCache(digests, store, enabled: localCache);
+        if (flags.RemoteRequired)
+        {
+            CheckRemoteRequired(distinctGoals, execution, actionCache);
+        }
+
+        var executor = new Executor(first.Options.Jobs, first.Options.KeepGoing || kind is BuildKind.Test or BuildKind.Coverage,
+            actionCache, reporter, remoteActions, first.Options.CachePolicy,
+            first.Planner.Layout.Full($"{ModuleFiles.StateDirectory}/forced"), reasons, timeline, graph, execution,
+            flags.RemoteJobs ?? 64);
+        bool succeeded;
+        try
+        {
+            succeeded = await executor.RunAsync(distinctGoals, cancel).ConfigureAwait(false);
+        }
+        finally
+        {
+            WriteReasons(first.Planner.Layout.Full(ModuleFiles.StateDirectory), reasons, timeline);
+            SaveGraph(graph);
+        }
+
+        if (kind is BuildKind.Test or BuildKind.Coverage)
+        {
+            return await FinishMatrixTestsAsync(slices, executor, kind, cancel).ConfigureAwait(false);
+        }
+
+        if (!succeeded)
+        {
+            var failed = executor.Failed;
+            reporter.Error(ErrorCodes.ActionsFailed, $"{failed} action{(failed == 1 ? "" : "s")} failed",
+                "the FAILED lines above say what each one printed; --keep-going shows every failure at once",
+                Dsl.Custom.Jokes.ForProject($"{failed}"));
+            return 1;
+        }
+
+        reporter.Success($"built {totalTargets} target{(totalTargets == 1 ? "" : "s")} across {matrix.Count} configurations");
+        return 0;
+    }
+
+    private async Task<int> FinishMatrixTestsAsync(
+        IReadOnlyList<(Platform Platform, BuildMode Mode, Workspace Workspace, BuildOptions Options, ToolchainChooser Chooser, Planner Planner, List<(ProjectTarget Target, TargetProducts Products)> Planned)> slices,
+        Executor executor,
+        BuildKind kind,
+        CancellationToken cancel)
+    {
+        var allOutcomes = new List<TestOutcome>();
+        var allReported = true;
+        foreach (var slice in slices)
+        {
+            var suffix = $"{slice.Platform.Name()}, {slice.Mode.ToString().ToLowerInvariant()}";
+            var tests = slice.Planned.Select(entry => (entry.Target, entry.Products,
+                Built: entry.Products.Main is { } main && executor.Succeeded(main))).ToList();
+            var outcomes = await new TestRunner(slice.Planner.Layout, slice.Options.Jobs, reporter, slice.Options.Coverage,
+                    slice.Options.CachePolicy == CachePolicy.NoCache, slice.Platform, suffix)
+                .RunAsync(tests, cancel).ConfigureAwait(false);
+            allOutcomes.AddRange(outcomes);
+            if (kind == BuildKind.Coverage && TestRunner.CanRunOnHost(slice.Platform))
+            {
+                allReported &= await CoverageReport.WriteAsync(slice.Planner, slice.Chooser, tests, reporter, cancel)
+                    .ConfigureAwait(false);
+            }
+        }
+
+        reporter.TestSummary(allOutcomes);
+        var passed = allOutcomes.All(outcome =>
+            outcome.Status is TestStatus.Passed or TestStatus.Cached or TestStatus.Flaky or TestStatus.NotTested);
+        return passed && allReported ? 0 : 1;
     }
 
     private static BuildOptions OptionsOf(
@@ -633,7 +769,7 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
         var chooser = new ToolchainChooser(workspace, buildOptions.Platform);
         var planner = new Planner(workspace, buildOptions, chooser);
         var planned = selected.Select(target => (Target: target, Products: planner.Plan(target))).ToList();
-        planner.CheckCommandLineFeatures(chooser.UsedCC);
+        planner.CheckCommandLineFeatures(planner.AllUsedCCToolchains);
         var goals = planned.Select(entry => entry.Products.Main).OfType<BuildAction>().Distinct().ToList();
         if (OutputChecks.Problems(goals, planner.Layout) is { Count: > 0 } collisions)
         {
@@ -827,10 +963,11 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
         var tests = built.Planned.Select(entry => (entry.Target, entry.Products,
             Built: entry.Products.Main is { } main && built.Executor.Succeeded(main))).ToList();
         var outcomes = await new TestRunner(built.Planner.Layout, built.Options.Jobs, reporter, built.Options.Coverage,
-                built.Options.CachePolicy == CachePolicy.NoCache)
+                built.Options.CachePolicy == CachePolicy.NoCache, built.Options.Platform)
             .RunAsync(tests, cancel).ConfigureAwait(false);
         reporter.TestSummary(outcomes);
-        var passed = outcomes.All(outcome => outcome.Status is TestStatus.Passed or TestStatus.Cached or TestStatus.Flaky);
+        var passed = outcomes.All(outcome =>
+            outcome.Status is TestStatus.Passed or TestStatus.Cached or TestStatus.Flaky or TestStatus.NotTested);
         var reported = kind != BuildKind.Coverage ||
             await CoverageReport.WriteAsync(built.Planner, built.Chooser, tests, reporter, cancel).ConfigureAwait(false);
         return passed && reported ? 0 : 1;

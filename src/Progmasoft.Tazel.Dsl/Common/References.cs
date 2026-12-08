@@ -49,13 +49,69 @@ public sealed class Target
     public override string ToString() => Label;
 }
 
-/// <summary>A target that another depends on, by its label.</summary>
+/// <summary>How a dependency transitions to another configuration.</summary>
+public enum DependencyTransitionKind
+{
+    /// <summary>Stay in the dependent target's configuration.</summary>
+    None,
+
+    /// <summary>Build for the host execution platform (like Bazel's <c>cfg = "exec"</c>).</summary>
+    Exec,
+
+    /// <summary>Build for an explicit target platform (built-in name, MODULE.csx short name, or platform label).</summary>
+    OnPlatform,
+}
+
+/// <summary>A bounded configuration transition on a dependency edge (platform and/or build mode).</summary>
+public sealed record DependencyTransition(
+    DependencyTransitionKind Kind,
+    string? Platform = null,
+    BuildMode? Mode = null)
+{
+    /// <summary>No transition: inherit the dependent target's configuration.</summary>
+    public static DependencyTransition None { get; } = new(DependencyTransitionKind.None);
+
+    /// <summary>Transition to the host execution platform.</summary>
+    public static DependencyTransition Exec(BuildMode? mode = null) =>
+        new(DependencyTransitionKind.Exec, null, mode);
+
+    /// <summary>Transition to the named target platform (built-in name, MODULE.csx short name, or platform label).</summary>
+    public static DependencyTransition OnPlatform(string platform, BuildMode? mode = null)
+    {
+        ArgumentNullException.ThrowIfNull(platform);
+        if (string.IsNullOrWhiteSpace(platform))
+        {
+            throw new DslException("OnPlatform requires a non-empty platform name or label");
+        }
+
+        return new DependencyTransition(DependencyTransitionKind.OnPlatform, platform.Trim(), mode);
+    }
+
+    /// <inheritdoc/>
+    public override string ToString() => Kind switch
+    {
+        DependencyTransitionKind.Exec => Mode is { } m ? $"exec:{m.ToString().ToLowerInvariant()}" : "exec",
+        DependencyTransitionKind.OnPlatform => Mode is { } m
+            ? $"platform:{Platform}:{m.ToString().ToLowerInvariant()}"
+            : $"platform:{Platform}",
+        _ => "none",
+    };
+}
+
+/// <summary>A target that another depends on, by its label and optional configuration transition.</summary>
 public sealed class TargetReference
 {
-    private TargetReference(string label) => Label = label;
+    private TargetReference(string label, DependencyTransition transition)
+    {
+        Label = label;
+        Transition = transition;
+    }
 
     /// <summary>The label as written, such as <c>//:math</c>, <c>:math</c> or <c>@dep//:x</c>.</summary>
     public string Label { get; }
+
+    /// <summary>The configuration transition applied to this dependency edge.</summary>
+    public DependencyTransition Transition { get; }
 
     /// <summary>A label.</summary>
     public static implicit operator TargetReference(string label) => FromLabel(label);
@@ -64,11 +120,35 @@ public sealed class TargetReference
     public static TargetReference FromLabel(string label)
     {
         ArgumentNullException.ThrowIfNull(label);
-        return new TargetReference(label);
+        return new TargetReference(label, DependencyTransition.None);
+    }
+
+    /// <summary>A dependency built for the host execution platform (<c>Exec("//tools:gen")</c>).</summary>
+    public static TargetReference Exec(string label, BuildMode? mode = null)
+    {
+        ArgumentNullException.ThrowIfNull(label);
+        return new TargetReference(label, DependencyTransition.Exec(mode));
+    }
+
+    /// <summary>A dependency built for another platform (<c>OnPlatform("//firmware:image", "board")</c>).</summary>
+    public static TargetReference OnPlatform(string label, string platform, BuildMode? mode = null)
+    {
+        ArgumentNullException.ThrowIfNull(label);
+        return new TargetReference(label, DependencyTransition.OnPlatform(platform, mode));
+    }
+
+    /// <summary>A dependency built for another platform value.</summary>
+    public static TargetReference OnPlatform(string label, Platform platform, BuildMode? mode = null)
+    {
+        ArgumentNullException.ThrowIfNull(label);
+        ArgumentNullException.ThrowIfNull(platform);
+        return new TargetReference(label, DependencyTransition.OnPlatform(platform.Name(), mode));
     }
 
     /// <inheritdoc/>
-    public override string ToString() => Label;
+    public override string ToString() => Transition.Kind == DependencyTransitionKind.None
+        ? Label
+        : $"{Label} ({Transition})";
 }
 
 /// <summary>The targets a target depends on, by their labels: <c>["//:math", ":util", "@dep//:x"]</c>.</summary>
