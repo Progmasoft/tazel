@@ -145,7 +145,8 @@ public sealed class PluginHostProtocolBranchCoverageTests
 
         // Map & List (Dictionary, IReadOnlyDictionary, IDictionary, array, List, IReadOnlyList, IEnumerable, ICollection)
         var map = new Dictionary<string, string> { ["b"] = "2", ["a"] = "1" };
-        var decMap = (IDictionary<string, string>)PhCodec.Decode(PhCodec.Encode(map, typeof(Dictionary<string, string>)), typeof(IReadOnlyDictionary<string, string>))!;
+        var decMap = Assert.IsAssignableFrom<IDictionary<string, string>>(
+            PhCodec.Decode(PhCodec.Encode(map, typeof(Dictionary<string, string>)), typeof(IReadOnlyDictionary<string, string>)));
         Assert.Equal("1", decMap["a"]);
         Assert.NotNull(PhCodec.Decode(PhCodec.Encode(map, typeof(IDictionary<string, string>)), typeof(IDictionary<string, string>)));
 

@@ -96,35 +96,31 @@ public sealed class MicroVMGuestBranchCoverageTests : IDisposable
         using var dupHandle = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
         var accept2 = listener.AcceptAsync(ct);
         await dupHandle.ConnectAsync(IPAddress.Loopback, port, ct);
-        var peer = await accept2;
-        var fd = peer.Handle.ToInt32();
-        var vs = new GuestVsockStream(fd);
-        try
+        using var peer = await accept2;
+        var dupFd = Dup(peer.Handle.ToInt32());
+        Assert.True(dupFd >= 0);
+        using var vs = new GuestVsockStream(dupFd);
+        vs.Write([], 0, 0);
+        await vs.WriteAsync("hello"u8.ToArray(), 0, 5, ct);
+        await vs.WriteAsync("!"u8.ToArray().AsMemory(), ct);
+        var recv = new byte[6];
+        var total = 0;
+        while (total < 6)
         {
-            vs.Write([], 0, 0);
-            await vs.WriteAsync("hello"u8.ToArray(), 0, 5, ct);
-            await vs.WriteAsync("!"u8.ToArray().AsMemory(), ct);
-            var recv = new byte[6];
-            var total = 0;
-            while (total < 6)
-            {
-                total += await dupHandle.ReceiveAsync(recv.AsMemory(total), ct);
-            }
-
-            Assert.Equal("hello!", Encoding.ASCII.GetString(recv));
-
-            await dupHandle.SendAsync("world"u8.ToArray(), ct);
-            var readBuf = new byte[5];
-            var n = await vs.ReadAsync(readBuf.AsMemory(), ct);
-            Assert.True(n > 0);
-            Assert.StartsWith(Encoding.ASCII.GetString(readBuf, 0, n), "world", StringComparison.Ordinal);
+            total += await dupHandle.ReceiveAsync(recv.AsMemory(total), ct);
         }
-        finally
-        {
-            vs.Dispose();
-            GC.SuppressFinalize(peer);
-        }
+
+        Assert.Equal("hello!", Encoding.ASCII.GetString(recv));
+
+        await dupHandle.SendAsync("world"u8.ToArray(), ct);
+        var readBuf = new byte[5];
+        var n = await vs.ReadAsync(readBuf.AsMemory(), ct);
+        Assert.True(n > 0);
+        Assert.StartsWith(Encoding.ASCII.GetString(readBuf, 0, n), "world", StringComparison.Ordinal);
     }
+
+    [System.Runtime.InteropServices.DllImport("libc", EntryPoint = "dup", SetLastError = true)]
+    private static extern int Dup(int fd);
 
     [Fact]
     public Task GuestAgentServeAsyncHandlesAllProtocolMessagesOnLinux() =>
@@ -259,6 +255,7 @@ public sealed class MicroVMGuestBranchCoverageTests : IDisposable
             Assert.Equal(7, exit);
             Assert.Contains("out-line", stdout.ToString(), StringComparison.Ordinal);
             Assert.Contains("err-line", stderr.ToString(), StringComparison.Ordinal);
+            client.Socket.Shutdown(SocketShutdown.Send);
             await serve;
         }, ct);
 
@@ -293,6 +290,7 @@ public sealed class MicroVMGuestBranchCoverageTests : IDisposable
 
             Assert.Equal(0, exit);
             Assert.Equal("ping\n", stdout.ToString());
+            client.Socket.Shutdown(SocketShutdown.Send);
             await serve;
         }, ct);
 

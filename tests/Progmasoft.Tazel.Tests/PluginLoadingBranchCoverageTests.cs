@@ -28,7 +28,14 @@ public sealed class PluginLoadingBranchCoverageTests : IDisposable
     {
         if (Directory.Exists(_root))
         {
-            Directory.Delete(_root, recursive: true);
+            try
+            {
+                Directory.Delete(_root, recursive: true);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                // Collectible AssemblyLoadContext may still hold a file lock on Windows until GC completes.
+            }
         }
     }
 
