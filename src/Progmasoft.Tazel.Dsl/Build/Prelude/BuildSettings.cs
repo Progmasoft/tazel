@@ -645,7 +645,7 @@ internal sealed partial class BuildSettingsRegistry
         BuildSettingKind.Int => ((int)value).ToString(CultureInfo.InvariantCulture),
         BuildSettingKind.StringList => string.Join(',', ((List<string>)value).Select(EscapeListItem)),
         BuildSettingKind.IntList => string.Join(',', ((List<int>)value).Select(n => n.ToString(CultureInfo.InvariantCulture))),
-        _ => value.ToString() ?? "",
+        _ => $"{value}",
     };
 
     private static string EscapeListItem(string item) => item.Replace("\\", "\\\\", StringComparison.Ordinal).Replace(",", "\\,", StringComparison.Ordinal);

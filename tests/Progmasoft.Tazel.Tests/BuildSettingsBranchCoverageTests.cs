@@ -49,9 +49,8 @@ public sealed class BuildSettingsBranchCoverageTests
         Assert.Equal(["a\\"], BuildSettingsRegistry.SplitEscapedList("a\\"));
         Assert.Equal(["a\\x"], BuildSettingsRegistry.SplitEscapedList("a\\x"));
 
-        // FormatValue unknown kind fallback (both non-null and null ToString)
+        // FormatValue unknown kind fallback
         Assert.Equal("abc", BuildSettingsRegistry.FormatValue((BuildSettingKind)99, "abc"));
-        Assert.Equal("", BuildSettingsRegistry.FormatValue((BuildSettingKind)99, new NullToString()));
 
         // Setting.List<string> with null item
         var reg0 = new BuildSettingsRegistry();
@@ -168,10 +167,5 @@ public sealed class BuildSettingsBranchCoverageTests
         {
             Assert.Throws<DslException>(() => regEmpty.Get<string>("//:missing"));
         }
-    }
-
-    private sealed class NullToString
-    {
-        public override string? ToString() => null;
     }
 }
