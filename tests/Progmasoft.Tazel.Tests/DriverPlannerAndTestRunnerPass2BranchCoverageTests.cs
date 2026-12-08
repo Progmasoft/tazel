@@ -41,7 +41,7 @@ public sealed class DriverPlannerAndTestRunnerPass2BranchCoverageTests : IDispos
         }
     }
 
-    private string WriteToolchainAndModule(string targetMember)
+    private void WriteToolchainAndModule(string targetMember)
     {
         var hostMember = TemporaryModule.HostPlatformMember;
         var toolsDir = Path.Combine(_root, "tools");
@@ -82,7 +82,6 @@ public sealed class DriverPlannerAndTestRunnerPass2BranchCoverageTests : IDispos
                 Features = [warnings],
             });
             """);
-        return cc;
     }
 
     [Fact]
