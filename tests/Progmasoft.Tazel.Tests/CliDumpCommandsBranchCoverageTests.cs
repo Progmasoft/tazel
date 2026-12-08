@@ -104,7 +104,7 @@ public sealed class CliDumpCommandsBranchCoverageTests : IDisposable
         CadreCelesteStore.Save(graphPath, snapshot);
 
         var prevDir = Environment.GetEnvironmentVariable("TAZEL_DAEMON_DIR");
-        var daemonDir = Path.Combine(_root, "daemon");
+        var daemonDir = Path.Combine(Path.GetTempPath(), $"td-{Guid.NewGuid():N}"[..11]);
         Directory.CreateDirectory(daemonDir);
         Environment.SetEnvironmentVariable("TAZEL_DAEMON_DIR", daemonDir);
         try
@@ -164,6 +164,17 @@ public sealed class CliDumpCommandsBranchCoverageTests : IDisposable
         finally
         {
             Environment.SetEnvironmentVariable("TAZEL_DAEMON_DIR", prevDir);
+            try
+            {
+                if (Directory.Exists(daemonDir))
+                {
+                    Directory.Delete(daemonDir, recursive: true);
+                }
+            }
+            catch (IOException)
+            {
+                // Ignore transient cleanup lock on Windows.
+            }
         }
     }
 }
