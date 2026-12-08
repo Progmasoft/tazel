@@ -200,9 +200,9 @@ public sealed class PluginHostProtocolBranchCoverageTests
             Assert.Throws<PhProtoEx>(() => PhCodec.Decode(wBadUri.ToArray(), typeof(Uri)));
         }
 
-        // Duplicate map key on decode
+        // Duplicate map key on decode (tag 11 = Map)
         var wDupMap = new PhProto.PayloadWriter();
-        wDupMap.Byte(10);
+        wDupMap.Byte(11);
         wDupMap.Int(2);
         wDupMap.String("k");
         wDupMap.Byte(1);
@@ -250,34 +250,36 @@ public sealed class PluginHostProtocolBranchCoverageTests
         // Unsupported shape for a carried assembly type (Platform has no matching constructor/parameterless shape)
         Assert.Throws<NotSupportedException>(() => PhCodec.Encode(Platform.LinuxAmd64, typeof(object)));
 
-        // MaxDepth exceeded on Encode & Decode
-        List<object> deep = [];
-        var cur = deep;
-        for (var i = 0; i < 40; i++)
+        // MaxDepth exceeded on Encode & Decode using a 35-deep List<List<...<int>...>>
+        var deepType = typeof(int);
+        object deepVal = 1;
+        for (var i = 0; i < 35; i++)
         {
-            var next = new List<object>();
-            cur.Add(next);
-            cur = next;
+            deepType = typeof(List<>).MakeGenericType(deepType);
+            var list = (System.Collections.IList)Activator.CreateInstance(deepType)!;
+            list.Add(deepVal);
+            deepVal = list;
         }
 
-        Assert.Throws<NotSupportedException>(() => PhCodec.Encode(deep, typeof(List<object>)));
+        Assert.Throws<NotSupportedException>(() => PhCodec.Encode(deepVal, deepType));
 
         var wDeep = new PhProto.PayloadWriter();
-        for (var i = 0; i < 40; i++)
+        for (var i = 0; i < 35; i++)
         {
-            wDeep.Byte(11); // List
+            wDeep.Byte(10); // List
             wDeep.Int(1);
         }
 
-        wDeep.Byte(0);
-        Assert.Throws<PhProtoEx>(() => PhCodec.Decode(wDeep.ToArray(), typeof(List<object>)));
+        wDeep.Byte(3); // Int32
+        wDeep.Int(1);
+        Assert.Throws<PhProtoEx>(() => PhCodec.Decode(wDeep.ToArray(), deepType));
 
-        // MaxValues exceeded on Encode & Decode
+        // MaxValues exceeded on Encode & Decode (tag 10 = List)
         var bigArr = new int[PhCodec.MaxValues + 5];
         Assert.Throws<NotSupportedException>(() => PhCodec.Encode(bigArr, typeof(int[])));
 
         var wBig = new PhProto.PayloadWriter();
-        wBig.Byte(11);
+        wBig.Byte(10);
         wBig.Int(PhCodec.MaxValues + 5);
         for (var i = 0; i < PhCodec.MaxValues + 5; i++)
         {
