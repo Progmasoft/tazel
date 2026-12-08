@@ -133,7 +133,7 @@ public sealed class CacheRemoteActionsBranchCoverageTests : IDisposable
         File.WriteAllText(Path.Combine(_root, "out.d"), "out.o: hdr.h\n");
         var action = MakeAction("in.c", "out.o", "out.d", null);
 
-        var store = new MemoryRemoteStore();
+        using var store = new MemoryRemoteStore();
         var warnings = new List<string>();
         var digests = new Digests();
 
@@ -166,7 +166,7 @@ public sealed class CacheRemoteActionsBranchCoverageTests : IDisposable
         var dec = CacheEncryptionKey.ParseDecryption(decText, "test");
         var otherDec = CacheEncryptionKey.ParseDecryption(otherDecText, "test");
 
-        var sealedStore = new MemoryRemoteStore();
+        using var sealedStore = new MemoryRemoteStore();
         var writer = new RemoteActions(sealedStore, read: true, write: true, new Digests(), warnings.Add, trusted: pub, signing: sign, encrypting: enc, decrypting: dec);
         await writer.StoreAsync(action, ct);
         Assert.True(await writer.HoldsTrustedAsync(action, ct));
@@ -186,7 +186,7 @@ public sealed class CacheRemoteActionsBranchCoverageTests : IDisposable
         Assert.False(await strictReader.FetchAsync(action, ct));
 
         // Path traversal in cached ActionResult is refused
-        var badStore = new MemoryRemoteStore();
+        using var badStore = new MemoryRemoteStore();
         var key = plain.KeyOf(action)!;
         badStore.Actions[key] = ActionResultMessage.Encode([new OutputFile("../escape.o", new string('a', 64), 1, false)]);
         var badReader = new RemoteActions(badStore, read: true, write: false, new Digests(), warnings.Add);
