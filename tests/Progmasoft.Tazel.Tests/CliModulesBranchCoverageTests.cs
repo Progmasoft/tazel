@@ -41,18 +41,8 @@ public sealed class CliModulesBranchCoverageTests : IDisposable
     private static Reporter QuietReporter() =>
         new(MessageFormat.ScriptFriendlyStdio, TextWriter.Null, When.Never, quiet: false, When.Never);
 
-    private static ModulesCommand MakeCmd(
-        ModulesAction action,
-        IReadOnlyList<string>? args = null,
-        bool locked = false,
-        bool frozen = false,
-        bool offline = false,
-        bool duplicates = false,
-        string? invert = null,
-        int? depth = null,
-        string? path = null,
-        string format = "text") =>
-        new(PlainOutput, action, args ?? [], locked, frozen, offline, false, duplicates, invert, depth, path, format);
+    private static ModulesCommand MakeCmd(ModulesAction action, params string[] args) =>
+        new(PlainOutput, action, args, false, false, false, false, false, null, null, null, "text");
 
     private static LockDocument SampleDoc(
         IReadOnlyList<LockRequest>? requests = null,
@@ -76,22 +66,22 @@ public sealed class CliModulesBranchCoverageTests : IDisposable
         Assert.NotEmpty(await ModulesCommands.CheckLockedAsync(_root, TestVersion));
         Assert.Equal(1, await cmds.RunAsync(MakeCmd(ModulesAction.Verify), ct));
         Assert.Equal(1, await cmds.RunAsync(MakeCmd(ModulesAction.Export), ct));
-        Assert.Equal(1, await cmds.RunAsync(MakeCmd(ModulesAction.Graph, locked: true), ct));
-        Assert.Equal(1, await cmds.RunAsync(MakeCmd(ModulesAction.Deps, ["demo:app"]), ct));
-        Assert.Equal(1, await cmds.RunAsync(MakeCmd(ModulesAction.Explain, ["g:a"]), ct));
+        Assert.Equal(1, await cmds.RunAsync(MakeCmd(ModulesAction.Graph) with { Locked = true }, ct));
+        Assert.Equal(1, await cmds.RunAsync(MakeCmd(ModulesAction.Deps, "demo:app"), ct));
+        Assert.Equal(1, await cmds.RunAsync(MakeCmd(ModulesAction.Explain, "g:a"), ct));
 
         // Update offline with empty deps writes LOCK.sqlite3
         Assert.Equal(0, await cmds.UpdateAsync(new UpdateCommand(PlainOutput, false, false, true), ct));
         Assert.Empty(await ModulesCommands.CheckLockedAsync(_root, TestVersion));
         Assert.Equal(0, await cmds.RunAsync(MakeCmd(ModulesAction.Verify), ct));
-        Assert.Equal(0, await cmds.RunAsync(MakeCmd(ModulesAction.Resolve, locked: true), ct));
+        Assert.Equal(0, await cmds.RunAsync(MakeCmd(ModulesAction.Resolve) with { Locked = true }, ct));
 
         // Export to stdout ("-"), file, and missing parent dir
-        Assert.Equal(0, await cmds.RunAsync(MakeCmd(ModulesAction.Export, path: "-"), ct));
+        Assert.Equal(0, await cmds.RunAsync(MakeCmd(ModulesAction.Export) with { Path = "-" }, ct));
         var dumpPath = Path.Combine(_root, "out.json");
-        Assert.Equal(0, await cmds.RunAsync(MakeCmd(ModulesAction.Export, path: dumpPath), ct));
+        Assert.Equal(0, await cmds.RunAsync(MakeCmd(ModulesAction.Export) with { Path = dumpPath }, ct));
         Assert.True(File.Exists(dumpPath));
-        Assert.Equal(1, await cmds.RunAsync(MakeCmd(ModulesAction.Export, path: Path.Combine(_root, "no-such-dir", "out.json")), ct));
+        Assert.Equal(1, await cmds.RunAsync(MakeCmd(ModulesAction.Export) with { Path = Path.Combine(_root, "no-such-dir", "out.json") }, ct));
 
         // Diff: missing file, identical, added/removed/changed-version/changed-meta, markdown
         var aPath = Path.Combine(_root, "a.sqlite3");
@@ -112,10 +102,10 @@ public sealed class CliModulesBranchCoverageTests : IDisposable
             ]);
         Lockfile.Write(aPath, docA);
         Lockfile.Write(bPath, docB);
-        Assert.Equal(1, await cmds.RunAsync(MakeCmd(ModulesAction.Diff, ["missing.sqlite3"]), ct));
-        Assert.Equal(0, await cmds.RunAsync(MakeCmd(ModulesAction.Diff, [aPath, aPath]), ct));
-        Assert.Equal(1, await cmds.RunAsync(MakeCmd(ModulesAction.Diff, [aPath, bPath]), ct));
-        Assert.Equal(1, await cmds.RunAsync(MakeCmd(ModulesAction.Diff, [aPath, bPath], format: "markdown"), ct));
+        Assert.Equal(1, await cmds.RunAsync(MakeCmd(ModulesAction.Diff, "missing.sqlite3"), ct));
+        Assert.Equal(0, await cmds.RunAsync(MakeCmd(ModulesAction.Diff, aPath, aPath), ct));
+        Assert.Equal(1, await cmds.RunAsync(MakeCmd(ModulesAction.Diff, aPath, bPath), ct));
+        Assert.Equal(1, await cmds.RunAsync(MakeCmd(ModulesAction.Diff, aPath, bPath) with { Format = "markdown" }, ct));
 
         // Unknown action falls back to 1
         Assert.Equal(1, await cmds.RunAsync(MakeCmd((ModulesAction)999), ct));
@@ -150,21 +140,21 @@ public sealed class CliModulesBranchCoverageTests : IDisposable
 
         // Graph: normal, duplicates, depth, invert found, invert missing
         Assert.Equal(0, await cmds.RunAsync(MakeCmd(ModulesAction.Graph), ct));
-        Assert.Equal(0, await cmds.RunAsync(MakeCmd(ModulesAction.Graph, duplicates: true, depth: 2), ct));
-        Assert.Equal(0, await cmds.RunAsync(MakeCmd(ModulesAction.Graph, invert: "b"), ct));
-        Assert.Equal(1, await cmds.RunAsync(MakeCmd(ModulesAction.Graph, invert: "no:such"), ct));
+        Assert.Equal(0, await cmds.RunAsync(MakeCmd(ModulesAction.Graph) with { Duplicates = true, Depth = 2 }, ct));
+        Assert.Equal(0, await cmds.RunAsync(MakeCmd(ModulesAction.Graph) with { Invert = "b" }, ct));
+        Assert.Equal(1, await cmds.RunAsync(MakeCmd(ModulesAction.Graph) with { Invert = "no:such" }, ct));
 
         // Deps: with edges, without edges, missing
-        Assert.Equal(0, await cmds.RunAsync(MakeCmd(ModulesAction.Deps, ["g:a", "g:b"]), ct));
-        Assert.Equal(1, await cmds.RunAsync(MakeCmd(ModulesAction.Deps, ["no:such"]), ct));
+        Assert.Equal(0, await cmds.RunAsync(MakeCmd(ModulesAction.Deps, "g:a", "g:b"), ct));
+        Assert.Equal(1, await cmds.RunAsync(MakeCmd(ModulesAction.Deps, "no:such"), ct));
 
         // Explain: reachable, unreachable orphan, missing
-        Assert.Equal(0, await cmds.RunAsync(MakeCmd(ModulesAction.Explain, ["g:b"]), ct));
-        Assert.Equal(1, await cmds.RunAsync(MakeCmd(ModulesAction.Explain, ["g:orphan"]), ct));
-        Assert.Equal(1, await cmds.RunAsync(MakeCmd(ModulesAction.Explain, ["no:such"]), ct));
+        Assert.Equal(0, await cmds.RunAsync(MakeCmd(ModulesAction.Explain, "g:b"), ct));
+        Assert.Equal(1, await cmds.RunAsync(MakeCmd(ModulesAction.Explain, "g:orphan"), ct));
+        Assert.Equal(1, await cmds.RunAsync(MakeCmd(ModulesAction.Explain, "no:such"), ct));
 
         // Merge: missing files, clean merge (identical + subset + ours-only + theirs-only), disjoint conflict, alias conflict
-        Assert.Equal(1, await cmds.RunAsync(MakeCmd(ModulesAction.Merge, ["x", "y", "z"]), ct));
+        Assert.Equal(1, await cmds.RunAsync(MakeCmd(ModulesAction.Merge, "x", "y", "z"), ct));
         var baseP = Path.Combine(_root, "base.sqlite3");
         var oursP = Path.Combine(_root, "ours.sqlite3");
         var theirsP = Path.Combine(_root, "theirs.sqlite3");
@@ -174,17 +164,17 @@ public sealed class CliModulesBranchCoverageTests : IDisposable
         Lockfile.Write(baseP, SampleDoc(requests: [new("g", "a", "[1.0.0, 2.0.0)", null, null)], modules: [modA1]));
         Lockfile.Write(oursP, SampleDoc(requests: [new("g", "a", "[1.0.0, 2.0.0)", null, null), new("g", "b", "[1.0.0, 2.0.0)", null, null)], modules: [modA1, modB1]));
         Lockfile.Write(theirsP, SampleDoc(requests: [new("g", "a", "[1.0.0, 1.5.0)", null, null), new("g", "c", "[1.0.0, 2.0.0)", null, null)], modules: [modA1, modC1]));
-        Assert.Equal(0, await cmds.RunAsync(MakeCmd(ModulesAction.Merge, [baseP, oursP, theirsP]), ct));
+        Assert.Equal(0, await cmds.RunAsync(MakeCmd(ModulesAction.Merge, baseP, oursP, theirsP), ct));
 
         // Disjoint version range conflict
         Lockfile.Write(oursP, SampleDoc(requests: [new("g", "a", "[1.0.0, 1.1.0)", null, null)], modules: [modA1]));
         Lockfile.Write(theirsP, SampleDoc(requests: [new("g", "a", "[2.0.0, 3.0.0)", null, null)], modules: [modA1]));
-        Assert.Equal(1, await cmds.RunAsync(MakeCmd(ModulesAction.Merge, [baseP, oursP, theirsP]), ct));
+        Assert.Equal(1, await cmds.RunAsync(MakeCmd(ModulesAction.Merge, baseP, oursP, theirsP), ct));
 
         // Alias conflict
         Lockfile.Write(oursP, SampleDoc(requests: [new("g", "a", "[1.0.0, 2.0.0)", "alias1", null)], modules: [modA1]));
         Lockfile.Write(theirsP, SampleDoc(requests: [new("g", "a", "[1.0.0, 2.0.0)", "alias2", null)], modules: [modA1]));
-        Assert.Equal(1, await cmds.RunAsync(MakeCmd(ModulesAction.Merge, [baseP, oursP, theirsP]), ct));
+        Assert.Equal(1, await cmds.RunAsync(MakeCmd(ModulesAction.Merge, baseP, oursP, theirsP), ct));
 
         // TidyAsync: already tidy (no Dependencies.Define), then with used + unused dependencies
         Assert.Equal(0, await cmds.RunAsync(MakeCmd(ModulesAction.Tidy), ct));

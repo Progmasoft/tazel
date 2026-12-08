@@ -268,7 +268,11 @@ public sealed class CliCommandMakersBranchCoverageTests
         Assert.Contains("did you mean linux-amd64?", Assert.Throws<CommandLineException>(() => CommandLine.Parse(["build", "--platform", "linux-amd64!"])).Message, StringComparison.Ordinal);
         Assert.Contains("--platform takes", Assert.Throws<CommandLineException>(() => CommandLine.Parse(["build", "--platform", "bad!plat!"])).Message, StringComparison.Ordinal);
         Assert.Contains("takes an https://", Assert.Throws<CommandLineException>(() => CommandLine.Parse(["build", "--remote-cache", "ftp://bad"])).Message, StringComparison.Ordinal);
+    }
 
+    [Fact]
+    public void DocPluginsToolchainShellAndExplainCoverBranches()
+    {
         Assert.Equal(HelpLength.Short, Assert.IsType<DocCommand>(CommandLine.Parse(["doc", "--short"])).Length);
         Assert.Equal(HelpLength.Long, Assert.IsType<DocCommand>(CommandLine.Parse(["doc", "--long"])).Length);
         Assert.Contains("cannot be used together", Assert.Throws<CommandLineException>(() => CommandLine.Parse(["doc", "--short", "--long"])).Message, StringComparison.Ordinal);
