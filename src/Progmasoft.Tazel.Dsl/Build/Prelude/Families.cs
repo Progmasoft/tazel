@@ -150,13 +150,22 @@ public sealed class BuildGlobals
     public BuildContext Build { get; }
 
     /// <summary>Transitions a dependency to the host execution platform (<c>Deps = [Exec("//tools:gen")]</c>).</summary>
-    public TargetReference Exec(string label, BuildMode? mode = null) => TargetReference.Exec(label, mode);
+    public TargetReference Exec(string label) => TargetReference.Exec(label);
+
+    /// <summary>Transitions a dependency to the host execution platform in <paramref name="mode"/>.</summary>
+    public TargetReference Exec(string label, BuildMode mode) => TargetReference.Exec(label, mode);
 
     /// <summary>Transitions a dependency to another platform (<c>Deps = [OnPlatform("//firmware:image", "board")]</c>).</summary>
-    public TargetReference OnPlatform(string label, string platform, BuildMode? mode = null) =>
+    public TargetReference OnPlatform(string label, string platform) => TargetReference.OnPlatform(label, platform);
+
+    /// <summary>Transitions a dependency to another platform in <paramref name="mode"/>.</summary>
+    public TargetReference OnPlatform(string label, string platform, BuildMode mode) =>
         TargetReference.OnPlatform(label, platform, mode);
 
     /// <summary>Transitions a dependency to another platform value.</summary>
-    public TargetReference OnPlatform(string label, Platform platform, BuildMode? mode = null) =>
+    public TargetReference OnPlatform(string label, Platform platform) => TargetReference.OnPlatform(label, platform);
+
+    /// <summary>Transitions a dependency to another platform value in <paramref name="mode"/>.</summary>
+    public TargetReference OnPlatform(string label, Platform platform, BuildMode mode) =>
         TargetReference.OnPlatform(label, platform, mode);
 }

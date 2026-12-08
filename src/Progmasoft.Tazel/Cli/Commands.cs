@@ -582,16 +582,23 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
         };
     }
 
-    private async Task<int> RunMatrixBuildAsync(
+    private sealed record MatrixSlice(
+        Platform Platform,
+        BuildMode Mode,
+        Workspace Workspace,
+        BuildOptions Options,
+        ToolchainChooser Chooser,
+        Planner Planner,
+        List<(ProjectTarget Target, TargetProducts Products)> Planned);
+
+    private async Task<(List<MatrixSlice> Slices, List<BuildAction> Goals)> PlanMatrixSlicesAsync(
         IReadOnlyList<string> labels,
         BuildFlags flags,
         BuildKind kind,
-        IReadOnlyList<(Platform Platform, BuildMode Mode)> matrix,
-        CancellationToken cancel)
+        IReadOnlyList<(Platform Platform, BuildMode Mode)> matrix)
     {
-        var slices = new List<(Platform Platform, BuildMode Mode, Workspace Workspace, BuildOptions Options, ToolchainChooser Chooser, Planner Planner, List<(ProjectTarget Target, TargetProducts Products)> Planned)>();
+        var slices = new List<MatrixSlice>();
         var allGoals = new List<BuildAction>();
-        var allLayouts = new List<(OutputLayout Layout, List<BuildAction> Goals)>();
         var warned = false;
         foreach (var (platform, mode) in matrix)
         {
@@ -618,11 +625,20 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
             }
 
             allGoals.AddRange(sliceGoals);
-            allLayouts.Add((planner.Layout, sliceGoals));
-            slices.Add((platform, mode, workspace, buildOptions, chooser, planner, planned));
+            slices.Add(new MatrixSlice(platform, mode, workspace, buildOptions, chooser, planner, planned));
         }
 
-        var distinctGoals = allGoals.Distinct().ToList();
+        return (slices, allGoals.Distinct().ToList());
+    }
+
+    private async Task<int> RunMatrixBuildAsync(
+        IReadOnlyList<string> labels,
+        BuildFlags flags,
+        BuildKind kind,
+        IReadOnlyList<(Platform Platform, BuildMode Mode)> matrix,
+        CancellationToken cancel)
+    {
+        var (slices, distinctGoals) = await PlanMatrixSlicesAsync(labels, flags, kind, matrix).ConfigureAwait(false);
         var totalTargets = slices.Sum(slice => slice.Planned.Count);
         reporter.Status($"building {totalTargets} target{(totalTargets == 1 ? "" : "s")} across {matrix.Count} configurations");
         var first = slices[0];
@@ -670,6 +686,11 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
             return await FinishMatrixTestsAsync(slices, executor, kind, cancel).ConfigureAwait(false);
         }
 
+        return FinishMatrixBuild(executor, succeeded, totalTargets, matrix.Count);
+    }
+
+    private int FinishMatrixBuild(Executor executor, bool succeeded, int totalTargets, int configurationCount)
+    {
         if (!succeeded)
         {
             var failed = executor.Failed;
@@ -679,12 +700,12 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
             return 1;
         }
 
-        reporter.Success($"built {totalTargets} target{(totalTargets == 1 ? "" : "s")} across {matrix.Count} configurations");
+        reporter.Success($"built {totalTargets} target{(totalTargets == 1 ? "" : "s")} across {configurationCount} configurations");
         return 0;
     }
 
     private async Task<int> FinishMatrixTestsAsync(
-        IReadOnlyList<(Platform Platform, BuildMode Mode, Workspace Workspace, BuildOptions Options, ToolchainChooser Chooser, Planner Planner, List<(ProjectTarget Target, TargetProducts Products)> Planned)> slices,
+        IReadOnlyList<MatrixSlice> slices,
         Executor executor,
         BuildKind kind,
         CancellationToken cancel)

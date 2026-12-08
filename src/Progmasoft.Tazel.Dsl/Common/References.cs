@@ -72,11 +72,18 @@ public sealed record DependencyTransition(
     public static DependencyTransition None { get; } = new(DependencyTransitionKind.None);
 
     /// <summary>Transition to the host execution platform.</summary>
-    public static DependencyTransition Exec(BuildMode? mode = null) =>
-        new(DependencyTransitionKind.Exec, null, mode);
+    public static DependencyTransition Exec() => new(DependencyTransitionKind.Exec);
+
+    /// <summary>Transition to the host execution platform in <paramref name="mode"/>.</summary>
+    public static DependencyTransition Exec(BuildMode mode) => new(DependencyTransitionKind.Exec, null, mode);
 
     /// <summary>Transition to the named target platform (built-in name, MODULE.csx short name, or platform label).</summary>
-    public static DependencyTransition OnPlatform(string platform, BuildMode? mode = null)
+    public static DependencyTransition OnPlatform(string platform) => OnPlatformInternal(platform, null);
+
+    /// <summary>Transition to the named target platform in <paramref name="mode"/>.</summary>
+    public static DependencyTransition OnPlatform(string platform, BuildMode mode) => OnPlatformInternal(platform, mode);
+
+    private static DependencyTransition OnPlatformInternal(string platform, BuildMode? mode)
     {
         ArgumentNullException.ThrowIfNull(platform);
         if (string.IsNullOrWhiteSpace(platform))
@@ -124,21 +131,43 @@ public sealed class TargetReference
     }
 
     /// <summary>A dependency built for the host execution platform (<c>Exec("//tools:gen")</c>).</summary>
-    public static TargetReference Exec(string label, BuildMode? mode = null)
+    public static TargetReference Exec(string label)
+    {
+        ArgumentNullException.ThrowIfNull(label);
+        return new TargetReference(label, DependencyTransition.Exec());
+    }
+
+    /// <summary>A dependency built for the host execution platform in <paramref name="mode"/>.</summary>
+    public static TargetReference Exec(string label, BuildMode mode)
     {
         ArgumentNullException.ThrowIfNull(label);
         return new TargetReference(label, DependencyTransition.Exec(mode));
     }
 
     /// <summary>A dependency built for another platform (<c>OnPlatform("//firmware:image", "board")</c>).</summary>
-    public static TargetReference OnPlatform(string label, string platform, BuildMode? mode = null)
+    public static TargetReference OnPlatform(string label, string platform)
+    {
+        ArgumentNullException.ThrowIfNull(label);
+        return new TargetReference(label, DependencyTransition.OnPlatform(platform));
+    }
+
+    /// <summary>A dependency built for another platform in <paramref name="mode"/>.</summary>
+    public static TargetReference OnPlatform(string label, string platform, BuildMode mode)
     {
         ArgumentNullException.ThrowIfNull(label);
         return new TargetReference(label, DependencyTransition.OnPlatform(platform, mode));
     }
 
     /// <summary>A dependency built for another platform value.</summary>
-    public static TargetReference OnPlatform(string label, Platform platform, BuildMode? mode = null)
+    public static TargetReference OnPlatform(string label, Platform platform)
+    {
+        ArgumentNullException.ThrowIfNull(label);
+        ArgumentNullException.ThrowIfNull(platform);
+        return new TargetReference(label, DependencyTransition.OnPlatform(platform.Name()));
+    }
+
+    /// <summary>A dependency built for another platform value in <paramref name="mode"/>.</summary>
+    public static TargetReference OnPlatform(string label, Platform platform, BuildMode mode)
     {
         ArgumentNullException.ThrowIfNull(label);
         ArgumentNullException.ThrowIfNull(platform);
