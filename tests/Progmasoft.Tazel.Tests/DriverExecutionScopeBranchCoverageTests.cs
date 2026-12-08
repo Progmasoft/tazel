@@ -122,10 +122,11 @@ public sealed class DriverExecutionScopeBranchCoverageTests : IDisposable
 
         // Which: relative with '/', missing full path, existing full path, missing bare name, Linux /usr/bin tool
         Assert.Null(runner.Which("rel/tool"));
-        Assert.Null(runner.Which(Path.Combine(_root, "nope")));
+        Assert.Null(runner.Which(Path.Combine(_root, "nope").Replace('\\', '/')));
         var existingFile = Path.Combine(_root, "tool");
         File.WriteAllText(existingFile, "x");
-        Assert.Equal(existingFile, runner.Which(existingFile));
+        var existingSlash = existingFile.Replace('\\', '/');
+        Assert.Equal(existingSlash, runner.Which(existingSlash));
         Assert.Null(runner.Which("definitely-not-a-guest-tool-xyz"));
         if (OperatingSystem.IsLinux() && File.Exists("/usr/bin/env"))
         {
