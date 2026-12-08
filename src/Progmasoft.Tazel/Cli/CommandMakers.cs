@@ -288,10 +288,19 @@ internal static class CommandMakers
     private static Command MakeRun(ScannedCommand scanned, OutputOptions output)
     {
         var positional = scanned.Positional;
-        return positional.Count > 1
-            ? throw new CommandLineException(
-                $"tazel run takes one target; the program's own arguments go after --: tazel run {positional[0]} -- {string.Join(' ', positional.Skip(1))}")
-            : new RunCommand(output, positional.FirstOrDefault(), Flags(scanned), scanned.AfterDashes);
+        if (positional.Count > 1)
+        {
+            throw new CommandLineException(
+                $"tazel run takes one target; the program's own arguments go after --: tazel run {positional[0]} -- {string.Join(' ', positional.Skip(1))}");
+        }
+
+        var flags = Flags(scanned);
+        if (flags.Platforms.Count > 1 || flags.Modes.Count > 1)
+        {
+            throw new CommandLineException("tazel run takes one platform and one mode");
+        }
+
+        return new RunCommand(output, positional.FirstOrDefault(), flags, scanned.AfterDashes);
     }
 
     private static Command MakeQuery(ScannedCommand scanned, OutputOptions output, QueryKind kind)
@@ -575,7 +584,9 @@ internal static class CommandMakers
             throw new CommandLineException("--no-remote cannot be used with --remote-required, which needs a remote executor");
         }
 
-        var (platform, platformName) = PlatformOf(scanned.Last("platform"));
+        var platforms = PlatformsOf(scanned.All("platform"));
+        var modes = ModesOf(scanned.All("mode"));
+        var firstPlatform = platforms.Count > 0 ? platforms[0] : (BuiltIn: (Platform?)null, Name: (string?)null);
         var flags = new BuildFlags
         {
             RemoteCache = RemoteAddress(scanned.Last("remote-cache"), "--remote-cache"),
@@ -590,14 +601,11 @@ internal static class CommandMakers
             },
             RemoteJobs = remoteJobs,
             RemoteRequired = scanned.Has("remote-required"),
-            Mode = scanned.Last("mode") switch
-            {
-                "debug" => BuildMode.Debug,
-                "release" => BuildMode.Release,
-                _ => null,
-            },
-            Platform = platform,
-            PlatformName = platformName,
+            Mode = modes.Count > 0 ? modes[0] : null,
+            Modes = modes,
+            Platform = firstPlatform.BuiltIn,
+            PlatformName = firstPlatform.Name,
+            Platforms = platforms,
             Jobs = jobs,
             KeepGoing = scanned.Has("keep-going"),
             Recompile = scanned.Has("recompile"),
@@ -615,6 +623,46 @@ internal static class CommandMakers
         flags.ZigCompilerOptions.AddRange(scanned.All("zig-compiler-options"));
         flags.BuildSettings.AddRange(scanned.Settings);
         return flags;
+    }
+
+    private static List<BuildMode> ModesOf(IEnumerable<string> raw)
+    {
+        var list = new List<BuildMode>();
+        foreach (var item in raw)
+        {
+            var mode = item switch
+            {
+                "debug" => BuildMode.Debug,
+                "release" => BuildMode.Release,
+                _ => throw new CommandLineException($"--mode takes debug, release, not '{item}'"),
+            };
+            if (!list.Contains(mode))
+            {
+                list.Add(mode);
+            }
+        }
+
+        return list;
+    }
+
+    private static List<(Platform? BuiltIn, string? Name)> PlatformsOf(IEnumerable<string> raw)
+    {
+        var list = new List<(Platform? BuiltIn, string? Name)>();
+        foreach (var item in raw)
+        {
+            if (string.IsNullOrWhiteSpace(item))
+            {
+                throw new CommandLineException("--platform has an empty entry");
+            }
+
+            var parsed = PlatformOf(item);
+            if (!list.Contains(parsed))
+            {
+                list.Add(parsed);
+            }
+        }
+
+        return list;
     }
 
     /// <summary>
@@ -718,7 +766,13 @@ internal static class CommandMakers
                     : "--platform belongs to tazel toolchain which");
         }
 
-        return new ToolchainCommand(output, action, Flags(scanned));
+        var flags = Flags(scanned);
+        if (flags.Platforms.Count > 1)
+        {
+            throw new CommandLineException("tazel toolchain which takes one platform");
+        }
+
+        return new ToolchainCommand(output, action, flags);
     }
 
     /// <summary>The address of <paramref name="option"/>: an absolute URL; what its scheme allows is checked with its settings.</summary>

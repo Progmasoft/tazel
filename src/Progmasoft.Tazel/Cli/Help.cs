@@ -11,9 +11,9 @@ internal static class Help
 {
     private const string BuildOptions = """
         Options of build, run, test, coverage, cquery and aquery:
-          --mode debug|release          debug (the default) or optimized
-          --platform <name>             the platform to build for: a built-in name, the label of a platform of the
-                                        module, or a name MODULE.csx gives one; default: tazel_options.txt, else
+          --mode debug|release[,...]    debug (the default), release, or a comma-separated matrix list
+          --platform <name>[,...]       the platform(s) to build for: built-in name(s), platform label(s) of the
+                                        module, or MODULE.csx short name(s); default: tazel_options.txt, else
                                         this machine's
           --jobs <n>                    how many actions run at once; default: MODULE.csx, else the processors
           --keep-going                  go on with what does not depend on a failed action

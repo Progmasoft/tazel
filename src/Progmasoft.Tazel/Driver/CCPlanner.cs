@@ -538,12 +538,15 @@ internal sealed partial class Planner
         tool.Prefix.Any(argument => argument.Contains("-gnu", StringComparison.Ordinal) ||
             argument.Contains("mingw", StringComparison.Ordinal));
 
-    /// <summary>Every target <paramref name="target"/> depends on, near or far, each once.</summary>
+    /// <summary>Every same-configuration target <paramref name="target"/> depends on, near or far, each once.</summary>
     private static List<ProjectTarget> Closure(ProjectTarget target)
     {
         var seen = new HashSet<ProjectTarget>();
         var order = new List<ProjectTarget>();
-        var stack = new Stack<ProjectTarget>(target.Dependencies.AsEnumerable().Reverse());
+        var stack = new Stack<ProjectTarget>(target.DependencyEdges
+            .Where(edge => edge.Transition.Kind == DependencyTransitionKind.None)
+            .Select(edge => edge.Target)
+            .Reverse());
         while (stack.Count > 0)
         {
             var next = stack.Pop();
@@ -553,7 +556,10 @@ internal sealed partial class Planner
             }
 
             order.Add(next);
-            foreach (var deeper in next.Dependencies.AsEnumerable().Reverse())
+            foreach (var deeper in next.DependencyEdges
+                .Where(edge => edge.Transition.Kind == DependencyTransitionKind.None)
+                .Select(edge => edge.Target)
+                .Reverse())
             {
                 stack.Push(deeper);
             }
