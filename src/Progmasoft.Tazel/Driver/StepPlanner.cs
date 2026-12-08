@@ -28,9 +28,9 @@ internal sealed partial class Planner
         var outputs = settings.Outputs.Select(output => $"{directory}/{output}").ToList();
         var dependencies = new Dictionary<string, string>(StringComparer.Ordinal);
         var prerequisites = new List<BuildAction>();
-        foreach (var dependency in target.Dependencies)
+        foreach (var edge in target.DependencyEdges)
         {
-            var planned = Plan(dependency);
+            var (planned, depPlanner) = PlanDependency(edge, target);
             if (planned.Main is { } main)
             {
                 prerequisites.Add(main);
@@ -39,7 +39,7 @@ internal sealed partial class Planner
             prerequisites.AddRange(planned.HeaderActions);
             if ((planned.Executable ?? planned.Library) is { } made)
             {
-                dependencies[dependency.Label.ToString()] = Layout.Full(made);
+                dependencies[edge.Target.Label.ToString()] = depPlanner.Layout.Full(made);
             }
         }
 

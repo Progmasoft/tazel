@@ -32,6 +32,9 @@ internal enum TestStatus
     TimedOut,
     Flaky,
     NotBuilt,
+
+    /// <summary>Built for a target platform that cannot run on this host without a runner.</summary>
+    NotTested,
 }
 
 /// <summary>One line of the summary of <c>tazel test</c>.</summary>
@@ -302,6 +305,8 @@ internal sealed class Reporter : IDisposable
     {
         ArgumentNullException.ThrowIfNull(outcomes);
         var failed = outcomes.Count(o => o.Status is TestStatus.Failed or TestStatus.TimedOut or TestStatus.NotBuilt);
+        var notTested = outcomes.Count(o => o.Status == TestStatus.NotTested);
+        var passed = outcomes.Count - failed - notTested;
         if (_writer is not null)
         {
             foreach (var outcome in outcomes)
@@ -310,8 +315,17 @@ internal sealed class Reporter : IDisposable
                     new Field("seconds", outcome.Duration.TotalSeconds)));
             }
 
-            Send(new Message("test-summary", new Field("passed", outcomes.Count - failed), new Field("failed", failed),
-                new Field("total", outcomes.Count)));
+            if (notTested > 0)
+            {
+                Send(new Message("test-summary", new Field("passed", passed), new Field("failed", failed),
+                    new Field("not-tested", notTested), new Field("total", outcomes.Count)));
+            }
+            else
+            {
+                Send(new Message("test-summary", new Field("passed", passed), new Field("failed", failed),
+                    new Field("total", outcomes.Count)));
+            }
+
             return;
         }
 
@@ -325,6 +339,7 @@ internal sealed class Reporter : IDisposable
                 TestStatus.Flaky => "[yellow]FLAKY[/]",
                 TestStatus.TimedOut => "[red]TIMEOUT[/]",
                 TestStatus.NotBuilt => "[red]NOT BUILT[/]",
+                TestStatus.NotTested => "[yellow]BUILT, NOT TESTED[/]",
                 _ => "[red]FAILED[/]",
             };
             table.AddRow(Markup.Escape(outcome.Label), status, $"{outcome.Duration.TotalSeconds:0.0} s");
@@ -333,9 +348,11 @@ internal sealed class Reporter : IDisposable
         lock (_lock)
         {
             Console.Write(table);
-            Console.MarkupLine(failed == 0
-                ? $"[green]{outcomes.Count} test{(outcomes.Count == 1 ? "" : "s")} passed[/]"
-                : $"[red]{failed} of {outcomes.Count} test{(outcomes.Count == 1 ? "" : "s")} failed[/]");
+            Console.MarkupLine(failed > 0
+                ? $"[red]{failed} of {outcomes.Count} test{(outcomes.Count == 1 ? "" : "s")} failed[/]"
+                : notTested > 0
+                    ? $"[yellow]{passed} test{(passed == 1 ? "" : "s")} passed, {notTested} built, not tested[/]"
+                    : $"[green]{outcomes.Count} test{(outcomes.Count == 1 ? "" : "s")} passed[/]");
         }
     }
 
@@ -433,6 +450,7 @@ internal sealed class Reporter : IDisposable
         TestStatus.Flaky => "flaky",
         TestStatus.TimedOut => "timed-out",
         TestStatus.NotBuilt => "not-built",
+        TestStatus.NotTested => "built-not-tested",
         _ => "failed",
     };
 

@@ -19,7 +19,7 @@ internal static class PlatformWire
     public static string Encode(Platform platform)
     {
         ArgumentNullException.ThrowIfNull(platform);
-        if (platform.IsBuiltIn)
+        if (platform.Label is null)
         {
             return JsonSerializer.Serialize(new WirePlatform { BuiltIn = platform.DisplayName }, Options);
         }

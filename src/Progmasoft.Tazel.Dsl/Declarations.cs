@@ -101,10 +101,7 @@ internal sealed class DeclarationScope(string packagePath, string file, string? 
         var place = Place(line);
         if (!_names.Add(name))
         {
-            var first = _places.GetValueOrDefault(name);
-            throw new DslException(first is null
-                ? $"{place}: '{name}' is declared twice in this file"
-                : $"{place}: '{name}' is declared twice in this file (first at {first})");
+            throw new DslException($"{place}: '{name}' is declared twice in this file (first at {_places[name]})");
         }
 
         _places[name] = place;
@@ -116,10 +113,7 @@ internal sealed class DeclarationScope(string packagePath, string file, string? 
         var place = Place(line);
         if (!_names.Add(name))
         {
-            var first = _places.GetValueOrDefault(name);
-            throw new DslException(first is null
-                ? $"{place}: '{name}' is declared twice in this file"
-                : $"{place}: '{name}' is declared twice in this file (first at {first})");
+            throw new DslException($"{place}: '{name}' is declared twice in this file (first at {_places[name]})");
         }
 
         _places[name] = place;

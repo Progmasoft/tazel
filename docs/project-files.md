@@ -279,6 +279,11 @@ Zig.Toolchain("zig", new()
   MODULE.csx makes `--platform=board` work too. A platform without `Os` and `Cpu`, two values of one setting, or `Os`,
   `Cpu` or `Abi` given in `Constraints` is an error of its BUILD.csx. A target's `TargetConstraints` take constraint
   values as well as platforms, and conditions ask `Build.Platform.Has(cuda)`.
+- Dependencies may transition to another configuration in one graph: `Depends = [Exec("//tools:gen")]` builds a tool
+  for the host execution platform, and `Depends = [OnPlatform("//firmware:image", "board")]` builds a dependency for a
+  named platform. `--platform=a,b` and `--mode=debug,release` take comma-separated lists to build or test a matrix in
+  one invocation (combinations that cannot execute on the host are reported as `built, not tested`). A module may also
+  declare its release matrix in `MODULE.csx` with `release = Release.Define(new() { Platforms = [...], Targets = ["//app"] });`.
 - A binary toolchain can come from an archive pinned by its SHA-256 (never a module):
 
   ```cs

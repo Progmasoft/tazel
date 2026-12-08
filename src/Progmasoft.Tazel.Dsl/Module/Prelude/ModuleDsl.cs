@@ -478,13 +478,52 @@ public sealed class Toolchains
             {
                 labels.Add(entry.Label);
             }
-            else if (entry.Fetch is not null)
+            else
             {
-                fetched.Add(entry.Fetch);
+                fetched.Add(entry.Fetch!);
             }
         }
 
         return new Toolchains(labels, fetched);
+    }
+}
+
+/// <summary>The release matrix of a module, used by <c>tazel dist</c> and matrix builds.</summary>
+public sealed class ReleaseSettings
+{
+    /// <summary>The platforms of the release matrix (built-in names, MODULE.csx short names, or platform labels).</summary>
+    public IReadOnlyList<string> Platforms { get; init; } = [];
+
+    /// <summary>The target labels of the release matrix (for example <c>["//app"]</c>).</summary>
+    public IReadOnlyList<string> Targets { get; init; } = [];
+
+    /// <summary>The build modes of the release matrix; empty defaults to release.</summary>
+    public IReadOnlyList<BuildMode> Modes { get; init; } = [];
+}
+
+/// <summary>The named release matrix declared in <c>MODULE.csx</c>.</summary>
+public sealed class Release
+{
+    private Release(ReleaseSettings settings) => Settings = settings;
+
+    /// <summary>The release matrix settings.</summary>
+    public ReleaseSettings Settings { get; }
+
+    /// <summary>Declares the module's release matrix.</summary>
+    public static Release Define(ReleaseSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        if (settings.Platforms.Any(string.IsNullOrWhiteSpace))
+        {
+            throw new DslException("Release.Define: Platforms cannot contain an empty platform name");
+        }
+
+        if (settings.Targets.Any(string.IsNullOrWhiteSpace))
+        {
+            throw new DslException("Release.Define: Targets cannot contain an empty target label");
+        }
+
+        return new Release(settings);
     }
 }
 
@@ -514,4 +553,7 @@ public sealed class ModuleGlobals
 
     /// <summary>The short names of its platforms, for <c>--platform</c>.</summary>
     public PlatformNames? platforms { get; set; }
+
+    /// <summary>The module's release matrix, for <c>tazel dist</c>.</summary>
+    public Release? release { get; set; }
 }

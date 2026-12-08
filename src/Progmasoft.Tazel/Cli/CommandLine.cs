@@ -50,9 +50,9 @@ internal static class CommandLine
         new("verbose", OptionKind.Flag, null, "version"),
         new("message-format", OptionKind.Value, ["rich-stdio", "script-friendly-stdio", "jsonl", "xml"]),
         new("help", OptionKind.Flag, null),
-        // A built-in name, or a platform of the module: its label or a short name of MODULE.csx; CommandMakers checks it.
-        new("platform", OptionKind.Value, null, [.. Building, "toolchain"]),
-        new("mode", OptionKind.Value, ["debug", "release"], Building),
+        // Built-in name(s), or platform(s) of the module: label(s) or short name(s) of MODULE.csx; CommandMakers checks them.
+        new("platform", OptionKind.List, null, [.. Building, "toolchain"]),
+        new("mode", OptionKind.List, ["debug", "release"], Building),
         new("jobs", OptionKind.Value, null, Building),
         new("keep-going", OptionKind.Flag, null, Building),
         new("recompile", OptionKind.Flag, null, "build", "run", "test", "coverage"),
