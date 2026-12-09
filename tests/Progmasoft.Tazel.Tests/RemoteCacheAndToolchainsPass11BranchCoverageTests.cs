@@ -67,6 +67,7 @@ public sealed class RemoteCacheAndToolchainsPass11BranchCoverageTests : IDisposa
     {
         public override Task<Re.ServerCapabilities> GetCapabilities(Re.GetCapabilitiesRequest request, ServerCallContext context)
         {
+            ArgumentNullException.ThrowIfNull(request);
             if (state.CapabilitiesError is { } code)
             {
                 throw new RpcException(new Grpc.Core.Status(code, "simulated capabilities failure"));
@@ -78,8 +79,11 @@ public sealed class RemoteCacheAndToolchainsPass11BranchCoverageTests : IDisposa
 
     private sealed class FakeActionCacheService : Re.ActionCache.ActionCacheBase
     {
-        public override Task<Re.ActionResult> GetActionResult(Re.GetActionResultRequest request, ServerCallContext context) =>
+        public override Task<Re.ActionResult> GetActionResult(Re.GetActionResultRequest request, ServerCallContext context)
+        {
+            ArgumentNullException.ThrowIfNull(request);
             throw new RpcException(new Grpc.Core.Status(StatusCode.NotFound, "not found"));
+        }
     }
 
     private static async Task<(WebApplication App, string GrpcUrl)> StartReapiAsync(FakeReapiState state, CancellationToken cancel)
@@ -310,7 +314,7 @@ public sealed class RemoteCacheAndToolchainsPass11BranchCoverageTests : IDisposa
             Environment.SetEnvironmentVariable("PATH", binClangOnly);
             Assert.Null(ToolchainChooser.HostToolsOf(Family.CC));
 
-            // 3. clang + ar (no llvm-ar, no clang++) -> HostClang uses ar and clang as clang++ fallback
+            // Clang with ar only falls back to clang for C++ and ar for archiving.
             var binClangFallback = Path.Combine(_root, "bin-clang-fallback");
             Directory.CreateDirectory(binClangFallback);
             CreateStubExecutable(binClangFallback, "clang");
@@ -320,7 +324,7 @@ public sealed class RemoteCacheAndToolchainsPass11BranchCoverageTests : IDisposa
             var clangTc = new ToolchainChooser(workspace, Host.Platform).CC(Family.CC);
             Assert.Equal(clangTc.C.Program, clangTc.Cpp.Program);
 
-            // 4. gcc only (no g++) -> null; gcc + g++ (no ar) -> null; gcc + g++ + ar -> "gcc on PATH"; gcc + g++ + gcc-ar -> "gcc on PATH"
+            // GCC discovery requires gcc, g++, and either ar or gcc-ar.
             var binGcc = Path.Combine(_root, "bin-gcc");
             Directory.CreateDirectory(binGcc);
             CreateStubExecutable(binGcc, "gcc");
