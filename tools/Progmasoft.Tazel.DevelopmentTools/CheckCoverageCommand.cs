@@ -125,30 +125,30 @@ internal static class CheckCoverageCommand
         return (linesByPkg, branchesByPkg);
     }
 
+    private static TValue GetOrAdd<TValue>(Dictionary<string, TValue> map, string key) where TValue : new()
+    {
+        if (!map.TryGetValue(key, out var existing))
+        {
+            existing = new TValue();
+            map[key] = existing;
+        }
+
+        return existing;
+    }
+
     private static void MergePackage(
         XElement package,
         Dictionary<string, Dictionary<(string File, string Line), int>> linesByPkg,
         Dictionary<string, Dictionary<(string File, string Line), (int Covered, int Total)>> branchesByPkg)
     {
         var pkgName = (string?)package.Attribute("name") ?? "unknown";
-        if (!linesByPkg.TryGetValue(pkgName, out var pkgLines))
-        {
-            pkgLines = [];
-            linesByPkg[pkgName] = pkgLines;
-        }
+        var pkgLines = GetOrAdd(linesByPkg, pkgName);
+        var pkgBranches = GetOrAdd(branchesByPkg, pkgName);
 
-        if (!branchesByPkg.TryGetValue(pkgName, out var pkgBranches))
-        {
-            pkgBranches = [];
-            branchesByPkg[pkgName] = pkgBranches;
-        }
-
-        var classes = package.Element("classes")?.Elements("class") ?? [];
-        foreach (var cls in classes)
+        foreach (var cls in package.Element("classes")?.Elements("class") ?? [])
         {
             var filename = (string?)cls.Attribute("filename") ?? string.Empty;
-            var lines = cls.Element("lines")?.Elements("line") ?? [];
-            foreach (var line in lines)
+            foreach (var line in cls.Element("lines")?.Elements("line") ?? [])
             {
                 MergeLine(filename, line, pkgLines, pkgBranches);
             }
@@ -161,21 +161,27 @@ internal static class CheckCoverageCommand
         Dictionary<(string File, string Line), int> pkgLines,
         Dictionary<(string File, string Line), (int Covered, int Total)> pkgBranches)
     {
-        var number = (string?)line.Attribute("number") ?? string.Empty;
-        var key = (filename, number);
+        var key = (filename, (string?)line.Attribute("number") ?? string.Empty);
         var hits = int.Parse((string?)line.Attribute("hits") ?? "0", CultureInfo.InvariantCulture);
         if (!pkgLines.TryGetValue(key, out var prevHits) || hits > prevHits)
         {
             pkgLines[key] = hits;
         }
 
+        MergeBranch(key, line, pkgBranches);
+    }
+
+    private static void MergeBranch(
+        (string File, string Line) key,
+        XElement line,
+        Dictionary<(string File, string Line), (int Covered, int Total)> pkgBranches)
+    {
         if (!string.Equals((string?)line.Attribute("branch"), "True", StringComparison.OrdinalIgnoreCase))
         {
             return;
         }
 
-        var cond = (string?)line.Attribute("condition-coverage") ?? string.Empty;
-        var match = ConditionPattern.Match(cond);
+        var match = ConditionPattern.Match((string?)line.Attribute("condition-coverage") ?? string.Empty);
         if (!match.Success)
         {
             return;
