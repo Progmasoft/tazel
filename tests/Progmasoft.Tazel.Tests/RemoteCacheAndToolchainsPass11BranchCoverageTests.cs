@@ -68,6 +68,7 @@ public sealed class RemoteCacheAndToolchainsPass11BranchCoverageTests : IDisposa
         public override Task<Re.ServerCapabilities> GetCapabilities(Re.GetCapabilitiesRequest request, ServerCallContext context)
         {
             ArgumentNullException.ThrowIfNull(request);
+            ArgumentNullException.ThrowIfNull(context);
             if (state.CapabilitiesError is { } code)
             {
                 throw new RpcException(new Grpc.Core.Status(code, "simulated capabilities failure"));
@@ -82,6 +83,7 @@ public sealed class RemoteCacheAndToolchainsPass11BranchCoverageTests : IDisposa
         public override Task<Re.ActionResult> GetActionResult(Re.GetActionResultRequest request, ServerCallContext context)
         {
             ArgumentNullException.ThrowIfNull(request);
+            ArgumentNullException.ThrowIfNull(context);
             throw new RpcException(new Grpc.Core.Status(StatusCode.NotFound, "not found"));
         }
     }
@@ -324,7 +326,7 @@ public sealed class RemoteCacheAndToolchainsPass11BranchCoverageTests : IDisposa
             var clangTc = new ToolchainChooser(workspace, Host.Platform).CC(Family.CC);
             Assert.Equal(clangTc.C.Program, clangTc.Cpp.Program);
 
-            // GCC discovery requires gcc, g++, and either ar or gcc-ar.
+            // GNU toolchain discovery requires the C compiler, C++ compiler, and an archiver.
             var binGcc = Path.Combine(_root, "bin-gcc");
             Directory.CreateDirectory(binGcc);
             CreateStubExecutable(binGcc, "gcc");
