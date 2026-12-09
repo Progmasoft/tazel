@@ -40,9 +40,9 @@ public sealed class ProjectGitAndRuntimePass6BranchCoverageTests : IDisposable
                 Directory.Delete(_root, recursive: true);
             }
         }
-        catch (IOException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // Ignore transient cleanup lock on Windows.
+            // Ignore read-only .git object files or transient cleanup locks on Windows.
         }
     }
 
