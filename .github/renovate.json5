@@ -28,5 +28,9 @@
     { matchManagers: ["nuget"], groupName: "NuGet packages and tools" },
     // Stable versions only.
     { matchManagers: ["nuget"], ignoreUnstable: true },
+    // global.json names the SDK's 1xx feature band (10.0.100, rolling forward to the latest feature band installed).
+    // Linux distributions build the .NET SDK from source and ship only the 1xx band (10.0.1xx); the 2xx-4xx bands come
+    // only from Microsoft's own builds. Raising the pin to, say, 10.0.404 makes every build fail on those machines.
+    { matchManagers: ["nuget"], matchDepNames: ["dotnet-sdk"], enabled: false },
   ],
 }
