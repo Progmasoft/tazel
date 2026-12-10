@@ -42,6 +42,8 @@ jobs:
 
       - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
         with:
+          # The newest 10.0 SDK, with every security fix; global.json only sets the lowest one (10.0.100).
+          dotnet-version: 10.0.x
           global-json-file: global.json
 
       # Zig for the Zig tests; checked against the SHA-256 that ziglang.org publishes.
@@ -149,6 +151,8 @@ jobs:
 
       - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
         with:
+          # The newest 10.0 SDK, with every security fix; global.json only sets the lowest one (10.0.100).
+          dotnet-version: 10.0.x
           global-json-file: global.json
 
       # The reference of the project-file types; every DocFX warning fails it.
@@ -178,6 +182,8 @@ jobs:
 
       - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
         with:
+          # The newest 10.0 SDK, with every security fix; global.json only sets the lowest one (10.0.100).
+          dotnet-version: 10.0.x
           global-json-file: global.json
 
       # The runners have KVM; the device is opened to the runner's user, and virtiofsd and the kernel's build tools are
