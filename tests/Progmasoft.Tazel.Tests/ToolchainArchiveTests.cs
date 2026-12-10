@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Formats.Tar;
 using System.IO;
 using System.IO.Compression;
+using System.Linq;
 using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
@@ -216,6 +217,28 @@ public sealed class ToolchainArchiveTests : IDisposable
     [InlineData("")]
     public void PathsInsideTheArchiveAreChecked(string path) =>
         Assert.Throws<DslException>(() => Toolchain.Archive("https://example.com/a.tar.xz", new string('a', 64)).File(path));
+
+    [Theory]
+    [InlineData("escape")]
+    [InlineData("upper")]
+    public void AHandWrittenReferenceWithABadSha256IsNotAReference(string kind)
+    {
+        // 64 characters, as a SHA-256, but a path out of the store, or not lower-case hexadecimal.
+        var sha256 = kind == "escape" ? string.Concat(Enumerable.Repeat("../", 21)) + "x" : new string('A', 64);
+        Assert.Equal(64, sha256.Length);
+        var reference = $"tazel-toolchain:{sha256}:bin/zig:https://example.com/zig.tar.xz";
+        Assert.False(ToolchainArchives.IsReference(reference));
+        Assert.Throws<ProjectException>(() => ToolchainArchives.Resolve(reference, "test"));
+        Assert.False(Directory.Exists(Path.Combine(_home, "Toolchains")));
+    }
+
+    [Theory]
+    [InlineData("../../etc/passwd", "https://example.com/a.tar.xz")]
+    [InlineData("bin//zig", "https://example.com/a.tar.xz")]
+    [InlineData("bin/zig", "http://example.com/a.tar.xz")]
+    [InlineData("bin/zig", "file:///etc/a.tar.xz")]
+    public void AHandWrittenReferenceWithABadPathOrAddressIsNotAReference(string path, string url) =>
+        Assert.False(ToolchainArchives.IsReference($"tazel-toolchain:{new string('a', 64)}:{path}:{url}"));
 
     [Fact]
     public async Task ToolchainFetchDownloadsWhatTheRegisteredToolchainsName()
