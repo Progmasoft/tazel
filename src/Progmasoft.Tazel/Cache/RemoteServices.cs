@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using System;
+using System.Collections.Generic;
 using System.Net.Http;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
@@ -17,12 +18,13 @@ internal static class RemoteServices
     /// The cache at <paramref name="remote"/>: Bazel's HTTP cache for <c>https://</c> and <c>http://</c>, a REAPI cache for
     /// <c>grpcs://</c>, <c>grpc://</c> and <c>grpc+unix://</c>.
     /// </summary>
-    public static IRemoteStore OpenStore(Remote remote)
+    public static IRemoteStore OpenStore(Remote remote, RemoteOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(remote);
+        options ??= RemoteOptions.None;
         if (GrpcChannel.IsGrpc(remote.Url))
         {
-            return new ReapiStore(OpenReapi(remote));
+            return new ReapiStore(OpenReapi(remote, options.CacheHeaders, options.Timeout));
         }
 
         var certificate = ClientCertificateOf(remote.Settings);
@@ -32,11 +34,14 @@ internal static class RemoteServices
             {
                 EnableMultipleHttp2Connections = true,
                 SslOptions = { ClientCertificates = [certificate] },
-            });
+            }, options.CacheHeaders, options.Timeout);
     }
 
     /// <summary>The REAPI client of <paramref name="remote"/>, which must be a gRPC address.</summary>
-    public static ReapiClient OpenReapi(Remote remote)
+    public static ReapiClient OpenReapi(Remote remote) => OpenReapi(remote, [], null);
+
+    /// <summary>The REAPI client of <paramref name="remote"/>, with extra headers and a time limit for each call.</summary>
+    public static ReapiClient OpenReapi(Remote remote, IReadOnlyList<(string Name, string Value)> headers, TimeSpan? timeout)
     {
         ArgumentNullException.ThrowIfNull(remote);
         if (!GrpcChannel.IsGrpc(remote.Url))
@@ -45,8 +50,8 @@ internal static class RemoteServices
                 $"remote execution speaks the Remote Execution API, at a grpcs://, grpc:// or grpc+unix:// address, not {remote.Url}");
         }
 
-        return new ReapiClient(GrpcChannel.For(remote.Url, remote.Settings.Token, ClientCertificateOf(remote.Settings)),
-            remote.Settings.Instance);
+        return new ReapiClient(GrpcChannel.For(remote.Url, remote.Settings.Token, ClientCertificateOf(remote.Settings),
+            extraHeaders: headers, callTimeout: timeout), remote.Settings.Instance);
     }
 
     /// <summary>

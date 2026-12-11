@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using System;
+using System.Collections.Generic;
 using System.Net.Http;
 using System.Net.Sockets;
 using System.Security.Cryptography.X509Certificates;
@@ -76,12 +77,16 @@ internal sealed class GrpcChannel : IDisposable
     private readonly Grpc.Net.Client.GrpcChannel _channel;
     private readonly Metadata _headers;
 
-    internal GrpcChannel(Uri address, Grpc.Net.Client.GrpcChannel channel, Metadata headers)
+    internal GrpcChannel(Uri address, Grpc.Net.Client.GrpcChannel channel, Metadata headers, TimeSpan? callTimeout = null)
     {
         Address = address;
         _channel = channel;
         _headers = headers;
+        CallTimeout = callTimeout;
     }
+
+    /// <summary><c>--remote-timeout</c>: the time limit of one call in place of the client's own; null for none given.</summary>
+    public TimeSpan? CallTimeout { get; }
 
     /// <summary>The address as MODULE.csx wrote it.</summary>
     public Uri Address { get; }
@@ -104,7 +109,7 @@ internal sealed class GrpcChannel : IDisposable
     /// otherwise one is made that pools HTTP/2 connections and presents <paramref name="clientCertificate"/>.
     /// </summary>
     public static GrpcChannel For(Uri address, string? token, X509Certificate2? clientCertificate = null,
-        HttpMessageHandler? handler = null)
+        HttpMessageHandler? handler = null, IReadOnlyList<(string Name, string Value)>? extraHeaders = null, TimeSpan? callTimeout = null)
     {
         ArgumentNullException.ThrowIfNull(address);
         Uri target;
@@ -142,6 +147,11 @@ internal sealed class GrpcChannel : IDisposable
             headers.Add("authorization", token.StartsWith("Bearer ", StringComparison.Ordinal) ? token : $"Bearer {token}");
         }
 
+        foreach (var (name, value) in extraHeaders ?? [])
+        {
+            headers.Add(name, value);
+        }
+
         var channel = Grpc.Net.Client.GrpcChannel.ForAddress(target, new Grpc.Net.Client.GrpcChannelOptions
         {
             HttpHandler = handler ?? MakeHandler(socket, clientCertificate),
@@ -151,7 +161,7 @@ internal sealed class GrpcChannel : IDisposable
             // Tazel retries what it decides to retry (RemoteExecution); the channel does not repeat calls on its own.
             MaxRetryAttempts = 0,
         });
-        return new GrpcChannel(address, channel, headers);
+        return new GrpcChannel(address, channel, headers, callTimeout);
     }
 
     /// <summary>The options of one call: the token, the deadline, and <paramref name="cancel"/>.</summary>
