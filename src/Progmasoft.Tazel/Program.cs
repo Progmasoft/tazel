@@ -60,6 +60,11 @@ internal static class Program
 
         using var reporter = new Reporter(command.Output.Format, output, command.Output.Color, command.Output.Quiet,
             command.Output.Progress);
+        foreach (var warning in command.Warnings)
+        {
+            reporter.Warning(warning);
+        }
+
         try
         {
             ApplyDotnetSettings(command, directory);

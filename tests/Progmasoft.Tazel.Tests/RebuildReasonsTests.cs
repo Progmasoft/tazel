@@ -143,7 +143,7 @@ public sealed class RebuildReasonsTests
     [InlineData(RebuildCause.InputChanged, "src/a.h", "aaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbb", "src/a.h changed (aaaaaaaaaaaa -> bbbbbbbbbbbb)")]
     [InlineData(RebuildCause.InputAdded, "src/b.h", null, "cccccccccccccccc", "src/b.h is read for the first time")]
     [InlineData(RebuildCause.OutputChanged, "out/a.o", "aaaaaaaaaaaaaaaa", null, "out/a.o, which it writes, was changed or removed since")]
-    [InlineData(RebuildCause.Forced, null, null, null, "--no-cache, --recompile or a disabled local cache ran it regardless")]
+    [InlineData(RebuildCause.Forced, null, null, null, "--nocache, --recompile or a disabled local cache ran it regardless")]
     public async Task LogWhyNamesEachCause(RebuildCause cause, string? file, string? was, string? now, string expected)
     {
         using var module = new TemporaryModule()

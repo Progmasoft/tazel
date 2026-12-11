@@ -172,7 +172,7 @@ internal sealed class Executor(
             Directory.CreateDirectory(Path.GetDirectoryName(action.Full(file))!);
         }
 
-        // --no-cache writes no record, and so erases none: a later build checks the old one against the files.
+        // --nocache writes no record, and so erases none: a later build checks the old one against the files.
         var writes = policy != CachePolicy.NoCache;
         if (writes)
         {
@@ -264,7 +264,7 @@ internal sealed class Executor(
     }
 
     /// <summary>
-    /// Whether <paramref name="action"/> runs whatever the caches say: every action with <c>--no-cache</c>, the
+    /// Whether <paramref name="action"/> runs whatever the caches say: every action with <c>--nocache</c>, the
     /// compilations with <c>--recompile</c>. A link or an archive under <c>--recompile</c> runs only when the objects it
     /// reads came out different.
     /// </summary>
@@ -301,7 +301,7 @@ internal sealed class Executor(
         }
     }
 
-    // --no-cache writes no record, in the graph either.
+    // --nocache writes no record, in the graph either.
     private async Task RecordInGraphAsync(BuildAction action, bool writes, CancellationToken cancel)
     {
         if (writes && graph is not null)

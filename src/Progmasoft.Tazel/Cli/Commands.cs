@@ -812,7 +812,7 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
         var reasons = new RebuildReasonLog();
         var timeline = new BuildTimeline();
         using var store = ActionStore.Open(planner.Layout.Full(ModuleFiles.StateDirectory), reporter.Status);
-        // The Cadre Celeste graph is a cache too: --no-cache and a module without a local cache neither read nor write it.
+        // The Cadre Celeste graph is a cache too: --nocache and a module without a local cache neither read nor write it.
         var localCache = cacheSettings?.Local ?? true;
         var graph = localCache && buildOptions.CachePolicy != CachePolicy.NoCache
             ? ActionGraph.Open(planner.Layout.Full(ModuleFiles.StateDirectory), digests, reporter.Status)
@@ -884,7 +884,7 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
     }
 
     /// <summary>
-    /// The remote of a build: none with --no-remote, the address of <paramref name="option"/> when it is given, with the
+    /// The remote of a build: none with --noremote, the address of <paramref name="option"/> when it is given, with the
     /// keys of MODULE.csx's remote, else MODULE.csx's own.
     /// </summary>
     private static Dsl.Module.Prelude.Remote? RemoteOf(bool none, Uri? given, Dsl.Module.Prelude.Remote? module, string option)

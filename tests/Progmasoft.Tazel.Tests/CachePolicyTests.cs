@@ -52,11 +52,11 @@ public sealed class CachePolicyTests
     {
         foreach (var command in new[] { "build", "run", "test", "coverage" })
         {
-            Assert.NotNull(CommandLine.Parse([command, "//...", "--recompile", "--no-cache"]));
+            Assert.NotNull(CommandLine.Parse([command, "//...", "--recompile", "--nocache"]));
         }
 
         Assert.Throws<CommandLineException>(() => CommandLine.Parse(["query", "//...", "--recompile"]));
-        Assert.Throws<CommandLineException>(() => CommandLine.Parse(["clean", "--no-cache"]));
+        Assert.Throws<CommandLineException>(() => CommandLine.Parse(["clean", "--nocache"]));
     }
 
     [Fact]
@@ -82,7 +82,7 @@ public sealed class CachePolicyTests
         await Ok(module, "build", "//:app");
         var records = Records(module);
         Assert.NotEmpty(records);
-        var forced = await Ok(module, "build", "//:app", "--no-cache");
+        var forced = await Ok(module, "build", "//:app", "--nocache");
         Assert.Equal(2, Count(forced, "Compiling"));
         Assert.Equal(1, Count(forced, "Archiving"));
         Assert.Equal(1, Count(forced, "Linking"));
@@ -99,7 +99,7 @@ public sealed class CachePolicyTests
         using var module = Sample();
         Assert.Contains("PASSED", await Ok(module, "test", "//:math_test"), StringComparison.Ordinal);
         Assert.Contains("PASSED (cached)", await Ok(module, "test", "//:math_test"), StringComparison.Ordinal);
-        var forced = await Ok(module, "test", "//:math_test", "--no-cache");
+        var forced = await Ok(module, "test", "//:math_test", "--nocache");
         Assert.Contains("PASSED", forced, StringComparison.Ordinal);
         Assert.DoesNotContain("(cached)", forced, StringComparison.Ordinal);
         Assert.Contains("PASSED (cached)", await Ok(module, "test", "//:math_test"), StringComparison.Ordinal);
@@ -118,12 +118,12 @@ public sealed class CachePolicyTests
         var flagLiteral = flag.Replace("\\", "/", StringComparison.Ordinal);
         module.Write("gate.c", $"#include <stdio.h>\nint main(void) {{ FILE *f = fopen(\"{flagLiteral}\", \"r\"); if (f) {{ fclose(f); return 1; }} return 0; }}\n");
         Assert.Contains("PASSED", await Ok(module, "test", "//:gate_test"), StringComparison.Ordinal);
-        // Trigger a failure under --no-cache without changing declared test inputs.
+        // Trigger a failure under --nocache without changing declared test inputs.
         File.WriteAllText(flag, "fail");
-        var (status, output) = await module.TazelAsync(".", ["--color", "never", "test", "//:gate_test", "--no-cache"]);
+        var (status, output) = await module.TazelAsync(".", ["--color", "never", "test", "//:gate_test", "--nocache"]);
         Assert.NotEqual(0, status);
         Assert.Contains("FAILED", output, StringComparison.Ordinal);
-        // The earlier recorded pass must survive the --no-cache run.
+        // The earlier recorded pass must survive the --nocache run.
         File.Delete(flag);
         Assert.Contains("PASSED (cached)", await Ok(module, "test", "//:gate_test"), StringComparison.Ordinal);
     }
@@ -134,7 +134,7 @@ public sealed class CachePolicyTests
         Assert.SkipWhen(Host.Which("cc") is null && Host.Which("gcc") is null && Host.Which("clang") is null, "no C compiler");
         using var module = Sample();
         await Ok(module, "build", "//:app");
-        Assert.Equal(1, Count(await Ok(module, "build", "//:app", "--recompile", "--no-cache"), "Linking"));
+        Assert.Equal(1, Count(await Ok(module, "build", "//:app", "--recompile", "--nocache"), "Linking"));
     }
 
     [Theory]

@@ -147,7 +147,7 @@ internal sealed class TestRunner(
         var runfiles = Runfiles.Prepare(target, products, layout);
         // Keyed by the canonical label within the configuration (Next.md §14.1.1), never by a lossy file name.
         var name = OutputLayout.TestKey(target.Label.ToString());
-        // Coverage needs the run itself, a test tagged no-cache runs every time, and so does every test of --no-cache.
+        // Coverage needs the run itself, a test tagged no-cache runs every time, and so does every test of --nocache.
         var key = coverage || noCache || target.Settings.Tags.Contains("no-cache", StringComparer.Ordinal)
             ? null
             : CacheKey(target, settings, products, runfiles);
@@ -158,7 +158,7 @@ internal sealed class TestRunner(
             return cached;
         }
 
-        // --no-cache never writes or deletes the recorded pass.
+        // --nocache never writes or deletes the recorded pass.
         Forget(run, keepPass: noCache);
         var attempts = settings.Flaky ? 3 : 1;
         var watch = Stopwatch.StartNew();

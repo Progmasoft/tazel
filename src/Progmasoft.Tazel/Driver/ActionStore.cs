@@ -38,7 +38,7 @@ internal sealed record ActionRecord(
 /// <summary>
 /// The index of action records of a module, <c>.tazel/state.sqlite3</c>. It is a cache: a database of another schema,
 /// or one that is not a database, is replaced by an empty one, and every action runs once. The connection opens on first
-/// use, so a build that reads and writes no record (<c>--no-cache</c>) does not touch the file. One connection serves
+/// use, so a build that reads and writes no record (<c>--nocache</c>) does not touch the file. One connection serves
 /// the whole process, one statement at a time; builds of one module in different processes are kept apart by the state
 /// lock, not by SQLite.
 /// </summary>
