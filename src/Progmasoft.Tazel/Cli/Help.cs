@@ -77,6 +77,14 @@ internal static class Help
 
             {Labels}
 
+            Test options of test and coverage:
+              --test-arg <argument>         an argument after each test's own; may repeat
+              --test-env NAME=value|NAME    a variable for every test, after its own; NAME alone passes Tazel's value
+              --test-filter <pattern>       given to each test as TESTBRIDGE_TEST_ONLY, for runners that read it
+              --test-timeout <s>|<s,s,s,s>  one time limit for every test, or by size (small, medium, large,
+                                            enormous) for tests without a Timeout; -1 keeps the default
+              --local-test-jobs <n>         how many tests run at once; default: --jobs
+
             {BuildOptions}
             """),
         ["coverage"] = new("tazel coverage [labels] [options]: runs the tests with coverage and writes its report.", $"""
@@ -89,6 +97,14 @@ internal static class Help
             build. Zig tests run without coverage.
 
             {Labels}
+
+            Test options of test and coverage:
+              --test-arg <argument>         an argument after each test's own; may repeat
+              --test-env NAME=value|NAME    a variable for every test, after its own; NAME alone passes Tazel's value
+              --test-filter <pattern>       given to each test as TESTBRIDGE_TEST_ONLY, for runners that read it
+              --test-timeout <s>|<s,s,s,s>  one time limit for every test, or by size (small, medium, large,
+                                            enormous) for tests without a Timeout; -1 keeps the default
+              --local-test-jobs <n>         how many tests run at once; default: --jobs
 
             {BuildOptions}
             """),

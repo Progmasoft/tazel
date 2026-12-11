@@ -104,6 +104,11 @@ A misspelt command, option or value gets a hint that keeps how it was written: `
 | `--noremote` | build, run, test, coverage | neither a remote cache nor a remote executor |
 | `--remote-download-outputs all\|toplevel` | build, run, test, coverage | which outputs of remote actions come to this machine; `toplevel` is the default |
 | `--remote-jobs <n>` | build, run, test, coverage | how many actions run remotely at once; 64 by default |
+| `--test-arg <argument>` | test, coverage | an argument after each test's own `Arguments`; may repeat |
+| `--test-env NAME=value`, `--test-env NAME` | test, coverage | a variable for every test, set after the target's own `EnvironmentVariables`; `NAME` alone passes Tazel's own value, and nothing when Tazel has none. The variables Tazel sets for a test (`TEST_TMPDIR`, `HOME`, the shard variables and the others) are refused |
+| `--test-filter <pattern>` | test, coverage | given to each test as `TESTBRIDGE_TEST_ONLY`, as Bazel does; runners that read it (GoogleTest, Catch3) run only the matching cases |
+| `--test-timeout <seconds>` | test, coverage | one time limit for every test, its own `Timeout` included; or four, separated by commas, for small, medium, large and enormous tests without a `Timeout`, with `-1` for the default of a size |
+| `--local-test-jobs <n>` | test, coverage | how many tests run at once on this machine, apart from `--jobs`, which counts build actions; a test tagged `exclusive` still runs alone |
 | `--remote-required` | build, run, test, coverage | nothing runs on this machine: an action that would is `error[E0512]` |
 
 Before 0.8.0 four of these options had other names: `--no-cache` (now `--nocache`), `--no-remote` (`--noremote`),

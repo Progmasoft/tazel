@@ -44,6 +44,9 @@ internal sealed record BuildOptions
 
     /// <summary>What the build may take from its caches: <c>--recompile</c> and <c>--nocache</c>.</summary>
     public CachePolicy CachePolicy { get; init; } = CachePolicy.Normal;
+
+    /// <summary>How the tests of the command run; it changes no output of the build.</summary>
+    public TestOptions Test { get; init; } = TestOptions.None;
 }
 
 /// <summary>Where a build writes, below the state directory of the main module.</summary>
