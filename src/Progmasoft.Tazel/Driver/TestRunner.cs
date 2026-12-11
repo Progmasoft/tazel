@@ -91,6 +91,9 @@ internal sealed class TestRunner(
     public async Task<IReadOnlyList<TestOutcome>> RunAsync(
         IReadOnlyList<(ProjectTarget Target, TargetProducts Products, bool Built)> tests, CancellationToken cancel)
     {
+        // Recorded passes and failures live in the module's state.sqlite3, keyed by configuration and label.
+        using var store = ActionStore.Open(layout.Full(ModuleFiles.StateDirectory));
+        state = store;
         tests = Choose(tests);
 
         // Streamed output comes from one test at a time, so the lines of two tests never mix.
@@ -173,27 +176,18 @@ internal sealed class TestRunner(
         return chosen;
     }
 
-    /// <summary>The file that records a test whose last run failed.</summary>
-    private string FailedFile(ProjectTarget target) =>
-        Path.Combine(layout.Full(layout.TestLogs), FailedDirectory, OutputLayout.TestKey(target.Label.ToString()));
+    /// <summary>The store of recorded passes and failures, open while <see cref="RunAsync"/> runs.</summary>
+    private ActionStore? state;
+
+    /// <summary>The configuration of the tests in the store: <c>&lt;platform&gt;-&lt;mode&gt;[-coverage]/&lt;fingerprint&gt;</c>.</summary>
+    private string Configuration => $"{layout.ConfigurationName}/{layout.Fingerprint}";
 
     /// <summary>Whether the last run of <paramref name="target"/> in this configuration failed.</summary>
-    private bool FailedLast(ProjectTarget target) => File.Exists(FailedFile(target));
+    private bool FailedLast(ProjectTarget target) => state!.ReadTest(Configuration, target.Label.ToString())?.Failed == true;
 
     /// <summary>Records how the run of a test ended: a failure is kept until it passes again.</summary>
-    private void Remember(ProjectTarget target, TestStatus status)
-    {
-        var file = FailedFile(target);
-        if (status is TestStatus.Failed or TestStatus.TimedOut or TestStatus.Inconsistent)
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-            File.WriteAllText(file, target.Label + "\n");
-        }
-        else if (File.Exists(file))
-        {
-            File.Delete(file);
-        }
-    }
+    private void Remember(ProjectTarget target, TestStatus status) =>
+        state!.WriteFailed(Configuration, target.Label.ToString(), status is TestStatus.Failed or TestStatus.TimedOut or TestStatus.Inconsistent);
 
     /// <summary>Whether the log of <paramref name="outcome"/> is printed after the tests, by <c>--test-output</c>.</summary>
     private bool Printed(TestOutcome outcome) => test.Output switch
@@ -203,9 +197,9 @@ internal sealed class TestRunner(
         _ => false,
     };
 
-    /// <summary>Where a test's runs go: its runfiles, its log directory, and the file that remembers its pass.</summary>
+    /// <summary>Where a test's runs go: its runfiles and its log directory; and the key its pass is recorded under.</summary>
     private sealed record TestRun(
-        ProjectTarget Target, ITestSettings Settings, TargetProducts Products, string Runfiles, string Logs, string Passed, string? Key)
+        ProjectTarget Target, ITestSettings Settings, TargetProducts Products, string Runfiles, string Logs, string? Key)
     {
         public string Label => Target.Label.ToString();
 
@@ -225,8 +219,7 @@ internal sealed class TestRunner(
                   target.Settings.Tags.Contains("no-cache", StringComparer.Ordinal)
             ? null
             : CacheKey(target, settings, products, runfiles);
-        var run = new TestRun(target, settings, products, runfiles, layout.Full($"{layout.TestLogs}/{name}"),
-            Path.Combine(layout.Full(layout.TestLogs), PassedDirectory, name), key);
+        var run = new TestRun(target, settings, products, runfiles, layout.Full($"{layout.TestLogs}/{name}"), key);
         if (await CachedAsync(run, cancel).ConfigureAwait(false) is { } cached)
         {
             return cached;
@@ -256,7 +249,7 @@ internal sealed class TestRunner(
         }
 
         var outcome = Passing(status)
-            ? await PassedAsync(run, status, watch.Elapsed, log, cancel).ConfigureAwait(false)
+            ? Passed(run, status, watch.Elapsed, log)
             : new TestOutcome(run.Label, status, watch.Elapsed, log.ToString());
         return outcome with { LogFile = run.LogFile };
     }
@@ -308,11 +301,11 @@ internal sealed class TestRunner(
     }
 
     /// <summary>Clears what an earlier run left: its logs, and its pass unless <paramref name="keepPass"/>.</summary>
-    private static void Forget(TestRun run, bool keepPass)
+    private void Forget(TestRun run, bool keepPass)
     {
-        if (!keepPass && File.Exists(run.Passed))
+        if (!keepPass)
         {
-            File.Delete(run.Passed);
+            state!.WritePass(Configuration, run.Label, null);
         }
 
         if (Directory.Exists(run.Logs))
@@ -325,20 +318,16 @@ internal sealed class TestRunner(
         File.WriteAllText(Path.Combine(run.Logs, LabelFile), run.Label + "\n");
     }
 
-    /// <summary>The directory below the test logs of a configuration that keeps the recorded passes.</summary>
+    /// <summary>The directory below the test logs of a configuration where Tazel before schema 2 kept recorded passes.</summary>
     public const string PassedDirectory = ".passed";
-
-    /// <summary>The directory below the test logs of a configuration that names the tests whose last run failed.</summary>
-    public const string FailedDirectory = ".failed";
 
     /// <summary>The file in a test's log directory that names its label.</summary>
     public const string LabelFile = "label";
 
     /// <summary>The outcome of a test that passed with the same key, or null when it has to run.</summary>
-    private static async Task<TestOutcome?> CachedAsync(TestRun run, CancellationToken cancel)
+    private async Task<TestOutcome?> CachedAsync(TestRun run, CancellationToken cancel)
     {
-        if (run.Key is null || !File.Exists(run.Passed) || !File.Exists(run.LogFile) ||
-            await File.ReadAllTextAsync(run.Passed, cancel).ConfigureAwait(false) != run.Key)
+        if (run.Key is null || !File.Exists(run.LogFile) || state!.ReadTest(Configuration, run.Label)?.Passed != run.Key)
         {
             return null;
         }
@@ -348,13 +337,11 @@ internal sealed class TestRunner(
     }
 
     /// <summary>A test that passed; a first-time pass is remembered, a flaky one is not, so the next run shows it.</summary>
-    private static async Task<TestOutcome> PassedAsync(
-        TestRun run, TestStatus status, TimeSpan elapsed, StringBuilder log, CancellationToken cancel)
+    private TestOutcome Passed(TestRun run, TestStatus status, TimeSpan elapsed, StringBuilder log)
     {
         if (run.Key is not null && status == TestStatus.Passed)
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(run.Passed)!);
-            await File.WriteAllTextAsync(run.Passed, run.Key, cancel).ConfigureAwait(false);
+            state!.WritePass(Configuration, run.Label, run.Key);
         }
 
         return new TestOutcome(run.Label, status, elapsed, log.ToString());

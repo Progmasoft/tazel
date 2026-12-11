@@ -18,6 +18,9 @@
   and `coverage`.
 - `--test-failed-first` and `--test-only-failed` choose and order tests by whether their last run failed;
   `--test-tag-filters` and `--test-size-filters` choose them by tag and size, as Bazel's options of those names.
+- Test results move into `.tazel/state.sqlite3` (schema 2, table `tests`): the recorded passes, which were files in
+  `testlogs/.passed/`, and whether each test's last run failed. The index of an earlier Tazel is replaced once, so every
+  action and test runs once after the upgrade; `tazel cache repair` deletes the old `testlogs/.passed/` files.
 
 ## 0.7.0 - 2026-12-07
 
