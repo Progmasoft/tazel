@@ -59,6 +59,8 @@ internal static class CommandLine
         new("jobs", OptionKind.Value, null, Building),
         new("local-resources", OptionKind.ListAlways, null, [.. Building, "dump"]),
         new("io-priority", OptionKind.Value, ["normal", "low", "idle"], Building),
+        new("cpu-load-scheduling", OptionKind.Flag, null, Building),
+        new("memory-load-scheduling", OptionKind.Flag, null, Building),
         new("keep-going", OptionKind.Flag, null, Building),
         new("recompile", OptionKind.Flag, null, "build", "run", "test", "coverage"),
         new("nocache", OptionKind.Flag, null, "build", "run", "test", "coverage"),

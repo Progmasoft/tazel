@@ -44,6 +44,8 @@ internal static class ShellCompletion
         "--jobs",
         "--local-resources",
         "--io-priority",
+        "--cpu-load-scheduling",
+        "--memory-load-scheduling",
         "--keep-going",
         "--recompile",
         "--nocache",

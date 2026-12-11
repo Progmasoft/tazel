@@ -56,6 +56,12 @@ internal sealed record BuildFlags
 
     public int? Jobs { get; init; }
 
+    /// <summary><c>--cpu-load-scheduling</c>: local actions start by the machine's measured processor load.</summary>
+    public bool CpuLoadScheduling { get; init; }
+
+    /// <summary><c>--memory-load-scheduling</c>: local actions start by the machine's measured memory in use.</summary>
+    public bool MemoryLoadScheduling { get; init; }
+
     /// <summary><c>--io-priority</c>: the I/O priority of Tazel and of what it starts.</summary>
     public Driver.IoPriorityLevel IoPriority { get; init; }
 
