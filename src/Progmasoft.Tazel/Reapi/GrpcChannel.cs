@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Net;
 using System.Net.Http;
 using System.Net.Sockets;
 using System.Security.Cryptography.X509Certificates;
@@ -109,7 +110,8 @@ internal sealed class GrpcChannel : IDisposable
     /// otherwise one is made that pools HTTP/2 connections and presents <paramref name="clientCertificate"/>.
     /// </summary>
     public static GrpcChannel For(Uri address, string? token, X509Certificate2? clientCertificate = null,
-        HttpMessageHandler? handler = null, IReadOnlyList<(string Name, string Value)>? extraHeaders = null, TimeSpan? callTimeout = null)
+        HttpMessageHandler? handler = null, IReadOnlyList<(string Name, string Value)>? extraHeaders = null, TimeSpan? callTimeout = null,
+        int? maxConnections = null, Uri? proxy = null)
     {
         ArgumentNullException.ThrowIfNull(address);
         Uri target;
@@ -154,7 +156,7 @@ internal sealed class GrpcChannel : IDisposable
 
         var channel = Grpc.Net.Client.GrpcChannel.ForAddress(target, new Grpc.Net.Client.GrpcChannelOptions
         {
-            HttpHandler = handler ?? MakeHandler(socket, clientCertificate),
+            HttpHandler = handler ?? MakeHandler(socket, clientCertificate, maxConnections, proxy),
             DisposeHttpClient = true,
             MaxReceiveMessageSize = MaxReceiveMessage,
             MaxSendMessageSize = MaxReceiveMessage,
@@ -198,8 +200,19 @@ internal sealed class GrpcChannel : IDisposable
 
     public void Dispose() => _channel.Dispose();
 
-    private static SocketsHttpHandler MakeHandler(string? socket, X509Certificate2? clientCertificate)
+    /// <summary>
+    /// The HTTP handler of a remote: pooled HTTP/2 connections, the client certificate, at most
+    /// <paramref name="maxConnections"/> to one server, and the proxy of <c>--remote-proxy</c>: an HTTP proxy, or a
+    /// <c>unix://</c> socket every connection goes through.
+    /// </summary>
+    internal static SocketsHttpHandler MakeHandler(string? socket, X509Certificate2? clientCertificate, int? maxConnections = null,
+        Uri? proxy = null)
     {
+        if (proxy is { Scheme: "unix" })
+        {
+            socket = proxy.AbsolutePath;
+        }
+
         var handler = new SocketsHttpHandler
         {
             EnableMultipleHttp2Connections = true,
@@ -210,6 +223,17 @@ internal sealed class GrpcChannel : IDisposable
         if (clientCertificate is not null)
         {
             handler.SslOptions.ClientCertificates = [clientCertificate];
+        }
+
+        if (maxConnections is { } most)
+        {
+            handler.MaxConnectionsPerServer = most;
+        }
+
+        if (proxy is { Scheme: "http" or "https" })
+        {
+            handler.Proxy = new WebProxy(proxy);
+            handler.UseProxy = true;
         }
 
         if (socket is not null)

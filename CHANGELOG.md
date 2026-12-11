@@ -5,6 +5,8 @@
 
 ## Unreleased
 
+- `--remote-retries`, `--[no]remote-local-fallback`, `--remote-default-exec-properties`, `--remote-max-connections`,
+  `--remote-proxy` (`http://` or `unix:/path`) and `--remote-print-execution-messages`.
 - Remote caches in S3 (`s3://<bucket>/<prefix>`, with `Region` and `Endpoint` for S3-compatible stores, credentials from
   the AWS chain) and in Redis (`redis://`, `rediss://`, with `TimeToLive` and `MaxBlobSize`), spoken directly through
   AWSSDK.S3 and StackExchange.Redis. `tazel license` now lists Google.Protobuf, Grpc.Net.Client and the two new

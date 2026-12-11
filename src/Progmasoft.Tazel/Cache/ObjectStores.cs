@@ -123,9 +123,19 @@ internal sealed class BlobStore(IBlobs blobs, string host, char separator, strin
 internal sealed class S3Blobs(IAmazonS3 client, string bucket) : IBlobs
 {
     /// <summary>The client of the bucket of <paramref name="region"/> or at <paramref name="endpoint"/>.</summary>
-    public static IAmazonS3 Client(string? region, string? endpoint, TimeSpan? timeout)
+    public static IAmazonS3 Client(string? region, string? endpoint, TimeSpan? timeout, int? maxConnections = null, Uri? proxy = null)
     {
         var config = new AmazonS3Config();
+        if (maxConnections is { } most)
+        {
+            config.MaxConnectionsPerServer = most;
+        }
+
+        if (proxy is not null)
+        {
+            config.SetWebProxy(new WebProxy(proxy));
+        }
+
         if (region is not null)
         {
             config.RegionEndpoint = Amazon.RegionEndpoint.GetBySystemName(region);

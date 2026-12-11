@@ -694,10 +694,11 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
         var remoteActions = remoteCache is null ? null : RemoteActionsOf(remoteCache, cacheRemote!.Settings, digests);
         using var executorClient = executorRemote is null
             ? null
-            : Cache.RemoteServices.OpenReapi(executorRemote, flags.Remote.ExecHeaders, flags.Remote.Timeout);
+            : Cache.RemoteServices.OpenReapi(executorRemote, flags.Remote.ExecHeaders, flags.Remote.Timeout, flags.Remote);
         var execution = executorClient is null
             ? null
-            : new Cache.RemoteExecution(executorClient, digests, reporter.Warning, flags.RemoteRequired, Host.Platform);
+            : new Cache.RemoteExecution(executorClient, digests, reporter.Warning, flags.RemoteRequired, Host.Platform, flags.Remote,
+                reporter.Status);
         var reasons = new RebuildReasonLog();
         var timeline = new BuildTimeline();
         using var store = ActionStore.Open(first.Planner.Layout.Full(ModuleFiles.StateDirectory), reporter.Status);
@@ -888,10 +889,11 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
         var remoteActions = remoteCache is null ? null : RemoteActionsOf(remoteCache, cacheRemote!.Settings, digests);
         using var executorClient = executorRemote is null
             ? null
-            : Cache.RemoteServices.OpenReapi(executorRemote, flags.Remote.ExecHeaders, flags.Remote.Timeout);
+            : Cache.RemoteServices.OpenReapi(executorRemote, flags.Remote.ExecHeaders, flags.Remote.Timeout, flags.Remote);
         var execution = executorClient is null
             ? null
-            : new Cache.RemoteExecution(executorClient, digests, reporter.Warning, flags.RemoteRequired, Host.Platform);
+            : new Cache.RemoteExecution(executorClient, digests, reporter.Warning, flags.RemoteRequired, Host.Platform, flags.Remote,
+                reporter.Status);
         var reasons = new RebuildReasonLog();
         var timeline = new BuildTimeline();
         using var store = ActionStore.Open(planner.Layout.Full(ModuleFiles.StateDirectory), reporter.Status);
