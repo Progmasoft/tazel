@@ -23,7 +23,7 @@ internal static class CommandLine
     /// <summary>The commands, as <c>tazel help</c> lists them.</summary>
     public static IReadOnlyList<string> Commands { get; } =
         ["build", "run", "test", "coverage", "query", "cquery", "aquery", "new", "init", "git", "log", "doctor", "dump", "ide", "modules", "update", "fetch", "vendor", "clean", "trash", "trace", "package", "custom",
-            "cache", "explain", "version", "help", "license", "shell-completion", "dotnet", "limited-time", "options", "custom-cmds", "envs", "tool", "ignore", "toolchain", "plugins", "doc"];
+            "cache", "explain", "version", "help", "license", "shell-completion", "dotnet", "limited-time", "options", "custom-cmds", "envs", "tool", "ignore", "toolchain", "plugins", "doc", "machine-readable"];
 
     private static readonly string[] Building = ["build", "run", "test", "coverage", "cquery", "aquery", "ide"];
     private static readonly string[] BuildSettingsScoped = [.. Building, "toolchain"];
@@ -91,7 +91,7 @@ internal static class CommandLine
         new("invert", OptionKind.Value, null, "modules"),
         new("depth", OptionKind.Value, null, "modules"),
         new("path", OptionKind.Value, null, "modules"),
-        new("format", OptionKind.Value, ["text", "markdown"], "modules"),
+        new("format", OptionKind.Value, ["text", "markdown", "proto", "json"], "modules", "machine-readable"),
         new("feature", OptionKind.List, null, Building),
         new("nofeature", OptionKind.List, null, Building),
         new("compiler-options", OptionKind.List, null, Building),
@@ -111,13 +111,19 @@ internal static class CommandLine
         new("memory", OptionKind.Value, ["true", "false"], "dump"),
         new("filter", OptionKind.Value, null, "dump"),
         new("label", OptionKind.Value, null, "dump"),
-        new("output", OptionKind.Value, null, "query", "cquery", "aquery", "license", "version", "dump", "ide", "trace"),
+        new("output", OptionKind.Value, null, "query", "cquery", "aquery", "license", "version", "dump", "ide", "trace", "machine-readable"),
     ];
 
     /// <summary>
     /// Names an option had before 0.8.0, and the option each now stands for. They keep working through 0.8.x and 0.9.x
     /// with a warning, and are removed in 1.0.0.
     /// </summary>
+    /// <summary>Every option of the command line, for <c>tazel machine-readable cli</c>.</summary>
+    internal static IReadOnlyList<OptionSpec> OptionSpecs => Options;
+
+    /// <summary>The former names of options that still work with a warning, each with its new name.</summary>
+    internal static IReadOnlyDictionary<string, string> RenamedOptions => Renamed;
+
     private static readonly Dictionary<string, string> Renamed = new(StringComparer.Ordinal)
     {
         ["no-cache"] = "nocache",

@@ -316,6 +316,9 @@ internal sealed record ToolchainCommand(OutputOptions Output, ToolchainAction Ac
 internal sealed record PluginsCommand(OutputOptions Output, string Action, string? Argument, bool AllowPrograms) : Command(Output);
 
 /// <summary><c>tazel doc [&lt;subject&gt; [&lt;subtopic&gt;...]] [--short|--long]</c>.</summary>
+/// <summary><c>tazel machine-readable cli</c>: the command line described, as JSON or protobuf, to a file or standard output.</summary>
+internal sealed record MachineReadableCliCommand(OutputOptions Output, bool Json, string? File) : Command(Output);
+
 internal sealed record DocCommand(OutputOptions Output, string? Subject, IReadOnlyList<string> Path, HelpLength Length) : Command(Output);
 
 /// <summary><c>tazel cache keygen</c>: a key pair for signing the results of a remote cache.</summary>

@@ -86,6 +86,8 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
                 // diagnostics, which go to standard error.
                 Console.Out.Write(Documentation.Render(doc.Subject, doc.Path, doc.Length));
                 return 0;
+            case MachineReadableCliCommand machine:
+                return WriteMachineReadable(machine);
             case LicenseCommand license:
                 reporter.Plain(LicenseText.Format(license.Format));
                 return 0;
@@ -279,6 +281,43 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
 
         reporter.Strong(entry.Title is null ? entry.Term : $"{entry.Term} — {entry.Title}");
         reporter.Plain(entry.Text);
+        return 0;
+    }
+
+    // JSON and protobuf go to standard output as they are, whatever --color and --message-format say, or to a file.
+    // Binary protobuf is never written to a terminal.
+    private int WriteMachineReadable(MachineReadableCliCommand machine)
+    {
+        var version = TazelVersion.ToString(3);
+        if (machine.File is { } file)
+        {
+            var path = Path.GetFullPath(Path.Combine(workingDirectory, file));
+            if (machine.Json)
+            {
+                File.WriteAllText(path, MachineReadable.Json(version));
+            }
+            else
+            {
+                File.WriteAllBytes(path, MachineReadable.Proto(version));
+            }
+
+            return 0;
+        }
+
+        if (machine.Json)
+        {
+            Console.Out.Write(MachineReadable.Json(version));
+            return 0;
+        }
+
+        if (!Console.IsOutputRedirected)
+        {
+            throw new CommandLineException(
+                "tazel machine-readable cli does not write binary protobuf to a terminal; redirect standard output, give --output <file>, or use --format json");
+        }
+
+        using var stdout = Console.OpenStandardOutput();
+        stdout.Write(MachineReadable.Proto(version));
         return 0;
     }
 

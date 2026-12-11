@@ -5,6 +5,8 @@
 
 ## Unreleased
 
+- `tazel machine-readable cli [--format proto|json] [--output <file>]` describes every command, option and value for
+  tools, as the message `tazel.cli.v1.Cli` of `cli.proto`, shipped in the source tree.
 - `--nouser-options`, `--noproject-options` and `--nooptions` leave the user's, the other or every layer of
   `tazel_options.txt` unread, for any command.
 - Renamed options, after Bazel's spelling of negations (`--no<name>`): `--no-cache` is `--nocache`, `--no-remote` is
