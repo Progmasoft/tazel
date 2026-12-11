@@ -85,6 +85,9 @@ A misspelt command, option or value gets a hint that keeps how it was written: `
 | `--quiet` | all | only problems and the output of what was run |
 | `--message-format rich-stdio\|script-friendly-stdio\|jsonl\|xml` | all | how messages are printed; `rich-stdio` is the default |
 | `--dotnet-settings Name=Value[,...]` | all | the .NET runtime of this Tazel process ([below](#the-net-runtime-of-tazel)) |
+| `--nouser-options` | all | the user's `tazel_options.txt`, in `$TAZEL_HOME/User/`, is not read |
+| `--noproject-options` | all | the other layers of `tazel_options.txt` are not read: the directories above, this machine's for the project in `$TAZEL_HOME/Projects/<key>/`, and the current directory's |
+| `--nooptions` | all | no `tazel_options.txt` is read, as Bazel's `--ignore_all_rc_files`; every option keeps its default |
 | `--help`, `-h` | all | the help of the command |
 | `--mode debug\|release` | build, run, test | `debug` is the default |
 | `--platform <name>` | build, run, test, toolchain which | the platform to build for: a built-in name, the label of a platform the module declares (`//platforms:board`), or a short name MODULE.csx gives one |

@@ -538,6 +538,9 @@ internal static class Help
           --progress always|auto|never  the [done/total] counter; default: auto
           --quiet                       only problems and the program's own output
           --dotnet-settings Name=Value  the .NET runtime of this process (tazel help dotnet --long)
+          --nouser-options              do not read the user's tazel_options.txt ($TAZEL_HOME/User/)
+          --noproject-options           do not read the other tazel_options.txt files (above, project, here)
+          --nooptions                   read no tazel_options.txt
           --message-format rich-stdio|script-friendly-stdio|jsonl|xml
                                         how messages are printed; default: rich-stdio
           --help, -h                    the help of the command

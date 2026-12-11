@@ -35,6 +35,9 @@ internal static class CommandLine
         new("progress", OptionKind.Value, ["always", "auto", "never"]),
         new("quiet", OptionKind.Flag, null),
         new("dotnet-settings", OptionKind.ListAlways, null),
+        new("nouser-options", OptionKind.Flag, null),
+        new("noproject-options", OptionKind.Flag, null),
+        new("nooptions", OptionKind.Flag, null),
         new("user", OptionKind.Flag, null, "options", "custom-cmds", "envs"),
         new("project", OptionKind.Flag, null, "options", "custom-cmds", "envs"),
         new("local", OptionKind.Flag, null, "options", "custom-cmds", "envs"),
@@ -148,9 +151,12 @@ internal static class CommandLine
             .Distinct(StringComparer.Ordinal)
             .Select(written => $"{written} is deprecated and is removed in Tazel 1.0.0; use --{Renamed[written[2..]]}")
             .ToList();
+        var skipped = (scanned.Has("nouser-options") ? Dsl.Options.SkippedOptions.User : 0) |
+                      (scanned.Has("noproject-options") ? Dsl.Options.SkippedOptions.Project : 0) |
+                      (scanned.Has("nooptions") ? Dsl.Options.SkippedOptions.All : 0);
         return warnings.Count == 0
-            ? Make(scanned) with { DotnetSettings = settings }
-            : Make(scanned) with { DotnetSettings = settings, Warnings = warnings };
+            ? Make(scanned) with { DotnetSettings = settings, SkippedOptions = skipped }
+            : Make(scanned) with { DotnetSettings = settings, SkippedOptions = skipped, Warnings = warnings };
     }
 
     private static Command Make(ScannedCommand scanned)
