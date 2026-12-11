@@ -91,6 +91,21 @@ internal sealed class TestRunner(
     public async Task<IReadOnlyList<TestOutcome>> RunAsync(
         IReadOnlyList<(ProjectTarget Target, TargetProducts Products, bool Built)> tests, CancellationToken cancel)
     {
+        // The filters choose the tests, and the test history chooses among them and their order.
+        tests = tests.Where(t => this.test.Selects((ITestSettings)t.Target.Settings, t.Target.Settings.Tags)).ToList();
+        if (this.test.OnlyFailed)
+        {
+            tests = tests.Where(t => FailedLast(t.Target)).ToList();
+            if (tests.Count == 0)
+            {
+                reporter.Status("no test of these labels failed in its last run");
+            }
+        }
+        else if (this.test.FailedFirst)
+        {
+            tests = tests.OrderBy(t => FailedLast(t.Target) ? 0 : 1).ToList();
+        }
+
         // Streamed output comes from one test at a time, so the lines of two tests never mix.
         var capacity = this.test.Output == TestOutputMode.Streamed ? 1 : Math.Max(1, this.test.LocalJobs ?? jobs);
         using var slots = new SemaphoreSlim(capacity);
@@ -129,6 +144,7 @@ internal sealed class TestRunner(
                 }
 
                 var outcome = await RunOneAsync(test.Target, test.Products, cancel).ConfigureAwait(false);
+                Remember(test.Target, outcome.Status);
                 if (!this.test.KeepGoing && outcome.Status is TestStatus.Failed or TestStatus.TimedOut or TestStatus.Inconsistent)
                 {
                     Volatile.Write(ref stopped, true);
@@ -147,6 +163,28 @@ internal sealed class TestRunner(
         }
 
         return outcomes.OrderBy(o => o.Label, StringComparer.Ordinal).ToList();
+    }
+
+    /// <summary>The file that records a test whose last run failed.</summary>
+    private string FailedFile(ProjectTarget target) =>
+        Path.Combine(layout.Full(layout.TestLogs), FailedDirectory, OutputLayout.TestKey(target.Label.ToString()));
+
+    /// <summary>Whether the last run of <paramref name="target"/> in this configuration failed.</summary>
+    private bool FailedLast(ProjectTarget target) => File.Exists(FailedFile(target));
+
+    /// <summary>Records how the run of a test ended: a failure is kept until it passes again.</summary>
+    private void Remember(ProjectTarget target, TestStatus status)
+    {
+        var file = FailedFile(target);
+        if (status is TestStatus.Failed or TestStatus.TimedOut or TestStatus.Inconsistent)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            File.WriteAllText(file, target.Label + "\n");
+        }
+        else if (File.Exists(file))
+        {
+            File.Delete(file);
+        }
     }
 
     /// <summary>Whether the log of <paramref name="outcome"/> is printed after the tests, by <c>--test-output</c>.</summary>
@@ -281,6 +319,9 @@ internal sealed class TestRunner(
 
     /// <summary>The directory below the test logs of a configuration that keeps the recorded passes.</summary>
     public const string PassedDirectory = ".passed";
+
+    /// <summary>The directory below the test logs of a configuration that names the tests whose last run failed.</summary>
+    public const string FailedDirectory = ".failed";
 
     /// <summary>The file in a test's log directory that names its label.</summary>
     public const string LabelFile = "label";

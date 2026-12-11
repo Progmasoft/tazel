@@ -90,6 +90,10 @@ internal static class Help
               --test-summary <mode>         short (default), terse (only tests that did not pass), detailed, none
               --notest-keep-going           no test starts after one fails; --test-keep-going is the default
               --cache-test-results <mode>   auto (default), yes (repeated runs too), or no; --nocache-test-results
+              --test-failed-first           the tests that failed in their last run start first
+              --test-only-failed            only the tests that failed in their last run
+              --test-tag-filters <tags>     tags separated by commas: a test needs one, and none with -
+              --test-size-filters <sizes>   small, medium, large, enormous; with - to leave one out
 
             {BuildOptions}
             """),
@@ -117,6 +121,10 @@ internal static class Help
               --test-summary <mode>         short (default), terse (only tests that did not pass), detailed, none
               --notest-keep-going           no test starts after one fails; --test-keep-going is the default
               --cache-test-results <mode>   auto (default), yes (repeated runs too), or no; --nocache-test-results
+              --test-failed-first           the tests that failed in their last run start first
+              --test-only-failed            only the tests that failed in their last run
+              --test-tag-filters <tags>     tags separated by commas: a test needs one, and none with -
+              --test-size-filters <sizes>   small, medium, large, enormous; with - to leave one out
 
             {BuildOptions}
             """),

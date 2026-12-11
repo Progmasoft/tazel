@@ -115,6 +115,10 @@ A misspelt command, option or value gets a hint that keeps how it was written: `
 | `--test-summary short\|terse\|detailed\|none` | test, coverage | the table after the tests: a row for every test (the default), rows only for the tests that did not pass, every row with the file that keeps its log, or no table |
 | `--test-keep-going`, `--notest-keep-going` | test, coverage | whether tests still start after one fails; the default keeps going. Under `--notest-keep-going` the tests not started are reported `NOT RUN`; the last of the two options wins |
 | `--cache-test-results auto\|yes\|no`, `--nocache-test-results` | test, coverage | when an earlier pass stands for a run: `auto` (the default) unless the test is tagged `no-cache` or `--runs-per-test` asks for runs; `yes` for repeated runs too; `no` never, keeping the recorded passes as `--nocache` does. `--nocache-test-results` is `no`; the last of the two wins |
+| `--test-failed-first` | test, coverage | the tests whose last run in this configuration failed start first, the rest after |
+| `--test-only-failed` | test, coverage | only the tests whose last run in this configuration failed; a test that passes again leaves the list. The list is kept below the test logs, in `testlogs/.failed/` |
+| `--test-tag-filters <tags>` | test, coverage | tags separated by commas, as Bazel's `--test_tag_filters`: a test runs when it has one of the tags given without `-` (or any, when none is), and none of those given with `-` |
+| `--test-size-filters <sizes>` | test, coverage | `small`, `medium`, `large`, `enormous`, separated by commas, as Bazel's `--test_size_filters`: a test runs when its `TestSize` is one given without `-` (or any, when none is), and none given with `-` |
 | `--remote-required` | build, run, test, coverage | nothing runs on this machine: an action that would is `error[E0512]` |
 
 Before 0.8.0 four of these options had other names: `--no-cache` (now `--nocache`), `--no-remote` (`--noremote`),

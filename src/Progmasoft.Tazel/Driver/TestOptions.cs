@@ -116,6 +116,73 @@ internal sealed record TestOptions
     /// <summary><c>--cache-test-results</c>: when an earlier pass stands for a run.</summary>
     public TestCacheResults CacheResults { get; init; } = TestCacheResults.Auto;
 
+    /// <summary><c>--test-failed-first</c>: the tests that failed in their last run start first.</summary>
+    public bool FailedFirst { get; init; }
+
+    /// <summary><c>--test-only-failed</c>: only the tests that failed in their last run run.</summary>
+    public bool OnlyFailed { get; init; }
+
+    /// <summary><c>--test-tag-filters</c>: tags a test needs one of (none for any), and tags it may not have.</summary>
+    public (IReadOnlyList<string> Wanted, IReadOnlyList<string> Unwanted) Tags { get; init; } = ([], []);
+
+    /// <summary><c>--test-size-filters</c>: sizes a test needs one of (none for any), and sizes it may not have.</summary>
+    public (IReadOnlyList<TestSize> Wanted, IReadOnlyList<TestSize> Unwanted) Sizes { get; init; } = ([], []);
+
+    /// <summary>Whether a test with <paramref name="settings"/> passes the tag and size filters.</summary>
+    public bool Selects(ITestSettings settings, IEnumerable<string> tags)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        ArgumentNullException.ThrowIfNull(tags);
+        var own = tags.ToHashSet(StringComparer.Ordinal);
+        return (Tags.Wanted.Count == 0 || Tags.Wanted.Any(own.Contains)) && !Tags.Unwanted.Any(own.Contains) &&
+               (Sizes.Wanted.Count == 0 || Sizes.Wanted.Contains(settings.TestSize)) && !Sizes.Unwanted.Contains(settings.TestSize);
+    }
+
+    /// <summary>
+    /// Reads <c>--test-tag-filters</c>: tags separated by commas, each one wanted, or unwanted after <c>-</c>, as
+    /// Bazel's <c>--test_tag_filters</c>.
+    /// </summary>
+    public static (IReadOnlyList<string> Wanted, IReadOnlyList<string> Unwanted) ParseTagFilters(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        var (wanted, unwanted) = (new List<string>(), new List<string>());
+        foreach (var part in text.Split(','))
+        {
+            var unwantedTag = part.StartsWith('-');
+            var tag = unwantedTag ? part[1..] : part;
+            if (tag.Length == 0 || tag.Any(c => char.IsWhiteSpace(c) || c == ','))
+            {
+                throw new FormatException($"--test-tag-filters takes tags separated by commas, each with - before it to leave it out, not '{text}'");
+            }
+
+            (unwantedTag ? unwanted : wanted).Add(tag);
+        }
+
+        return (wanted, unwanted);
+    }
+
+    /// <summary>Reads <c>--test-size-filters</c>: small, medium, large or enormous, separated by commas, with <c>-</c> to leave one out.</summary>
+    public static (IReadOnlyList<TestSize> Wanted, IReadOnlyList<TestSize> Unwanted) ParseSizeFilters(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        var (wanted, unwanted) = (new List<TestSize>(), new List<TestSize>());
+        foreach (var part in text.Split(','))
+        {
+            var unwantedSize = part.StartsWith('-');
+            var size = (unwantedSize ? part[1..] : part) switch
+            {
+                "small" => TestSize.Small,
+                "medium" => TestSize.Medium,
+                "large" => TestSize.Large,
+                "enormous" => TestSize.Enormous,
+                _ => throw new FormatException($"--test-size-filters takes small, medium, large or enormous, each with - before it to leave it out, not '{part}'"),
+            };
+            (unwantedSize ? unwanted : wanted).Add(size);
+        }
+
+        return (wanted, unwanted);
+    }
+
     /// <summary>How many attempts a test with <paramref name="settings"/> gets in each of its runs.</summary>
     public int AttemptsOf(ITestSettings settings)
     {
