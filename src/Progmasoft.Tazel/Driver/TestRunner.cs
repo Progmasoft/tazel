@@ -91,8 +91,10 @@ internal sealed class TestRunner(
     public async Task<IReadOnlyList<TestOutcome>> RunAsync(
         IReadOnlyList<(ProjectTarget Target, TargetProducts Products, bool Built)> tests, CancellationToken cancel)
     {
-        var capacity = Math.Max(1, test.LocalJobs ?? jobs);
+        // Streamed output comes from one test at a time, so the lines of two tests never mix.
+        var capacity = this.test.Output == TestOutputMode.Streamed ? 1 : Math.Max(1, this.test.LocalJobs ?? jobs);
         using var slots = new SemaphoreSlim(capacity);
+        var stopped = false;
         var canRun = targetPlatform is null || CanRunOnHost(targetPlatform);
         var outcomes = await Task.WhenAll(tests.Select(async test =>
         {
@@ -120,7 +122,18 @@ internal sealed class TestRunner(
 
             try
             {
+                // Under --notest-keep-going, no test starts once one has failed.
+                if (Volatile.Read(ref stopped))
+                {
+                    return new TestOutcome(displayLabel, TestStatus.NotRun, TimeSpan.Zero, "not run: an earlier test failed under --notest-keep-going");
+                }
+
                 var outcome = await RunOneAsync(test.Target, test.Products, cancel).ConfigureAwait(false);
+                if (!this.test.KeepGoing && outcome.Status is TestStatus.Failed or TestStatus.TimedOut or TestStatus.Inconsistent)
+                {
+                    Volatile.Write(ref stopped, true);
+                }
+
                 return labelSuffix is null ? outcome : outcome with { Label = displayLabel };
             }
             finally
@@ -128,13 +141,21 @@ internal sealed class TestRunner(
                 slots.Release(held);
             }
         })).ConfigureAwait(false);
-        foreach (var outcome in outcomes.Where(o => o.Status is TestStatus.Failed or TestStatus.TimedOut or TestStatus.Inconsistent))
+        foreach (var outcome in outcomes.Where(Printed))
         {
             reporter.TestLog(outcome.Label, outcome.Log);
         }
 
         return outcomes.OrderBy(o => o.Label, StringComparer.Ordinal).ToList();
     }
+
+    /// <summary>Whether the log of <paramref name="outcome"/> is printed after the tests, by <c>--test-output</c>.</summary>
+    private bool Printed(TestOutcome outcome) => test.Output switch
+    {
+        TestOutputMode.Errors => outcome.Status is TestStatus.Failed or TestStatus.TimedOut or TestStatus.Inconsistent,
+        TestOutputMode.All => outcome.Status is not (TestStatus.NotBuilt or TestStatus.NotTested or TestStatus.NotRun) && outcome.Log.Length > 0,
+        _ => false,
+    };
 
     /// <summary>Where a test's runs go: its runfiles, its log directory, and the file that remembers its pass.</summary>
     private sealed record TestRun(
@@ -151,9 +172,11 @@ internal sealed class TestRunner(
         var runfiles = Runfiles.Prepare(target, products, layout);
         // Keyed by the canonical label within the configuration (Next.md §14.1.1), never by a lossy file name.
         var name = OutputLayout.TestKey(target.Label.ToString());
-        // Coverage needs the run itself, a test tagged no-cache runs every time, and so does every test of --nocache
-        // and of --runs-per-test, which asks for the runs.
-        var key = coverage || noCache || test.RunsPerTest > 1 || target.Settings.Tags.Contains("no-cache", StringComparer.Ordinal)
+        // Coverage needs the run itself, a test tagged no-cache runs every time, and so does every test of --nocache,
+        // of --cache-test-results=no, and of --runs-per-test, which asks for the runs, unless --cache-test-results=yes.
+        var key = coverage || noCache || test.CacheResults == TestCacheResults.No ||
+                  (test.RunsPerTest > 1 && test.CacheResults != TestCacheResults.Yes) ||
+                  target.Settings.Tags.Contains("no-cache", StringComparer.Ordinal)
             ? null
             : CacheKey(target, settings, products, runfiles);
         var run = new TestRun(target, settings, products, runfiles, layout.Full($"{layout.TestLogs}/{name}"),
@@ -163,8 +186,8 @@ internal sealed class TestRunner(
             return cached;
         }
 
-        // --nocache never writes or deletes the recorded pass.
-        Forget(run, keepPass: noCache);
+        // --nocache and --cache-test-results=no never write or delete the recorded pass.
+        Forget(run, keepPass: noCache || test.CacheResults == TestCacheResults.No);
         var watch = Stopwatch.StartNew();
         var log = new StringBuilder();
         var runs = new List<TestStatus>();
@@ -186,9 +209,10 @@ internal sealed class TestRunner(
             await File.WriteAllTextAsync(run.LogFile, log.ToString(), cancel).ConfigureAwait(false);
         }
 
-        return Passing(status)
+        var outcome = Passing(status)
             ? await PassedAsync(run, status, watch.Elapsed, log, cancel).ConfigureAwait(false)
             : new TestOutcome(run.Label, status, watch.Elapsed, log.ToString());
+        return outcome with { LogFile = run.LogFile };
     }
 
     private static bool Passing(TestStatus status) => status is TestStatus.Passed or TestStatus.Flaky;
@@ -271,7 +295,7 @@ internal sealed class TestRunner(
         }
 
         var previous = await File.ReadAllTextAsync(run.LogFile, cancel).ConfigureAwait(false);
-        return new TestOutcome(run.Label, TestStatus.Cached, TimeSpan.Zero, previous);
+        return new TestOutcome(run.Label, TestStatus.Cached, TimeSpan.Zero, previous, run.LogFile);
     }
 
     /// <summary>A test that passed; a first-time pass is remembered, a flaky one is not, so the next run shows it.</summary>
@@ -305,7 +329,8 @@ internal sealed class TestRunner(
 
             Runfiles.AddLibraryPath(environment, run.Products, layout);
             List<string> command = [layout.Full(run.Products.Executable!), .. settings.Arguments, .. test.Arguments];
-            var result = await Processes.RunAsync(command, run.Runfiles, environment, timeout, cancel).ConfigureAwait(false);
+            Action<string>? stream = test.Output == TestOutputMode.Streamed ? line => reporter.TestLine(run.Label, line) : null;
+            var result = await Processes.RunAsync(command, run.Runfiles, environment, timeout, cancel, stream).ConfigureAwait(false);
             if (settings.ShardCount > 1)
             {
                 log.Append(CultureInfo.InvariantCulture, $"--- shard {shard + 1} of {settings.ShardCount} ---\n");
@@ -361,6 +386,12 @@ internal sealed class TestRunner(
 
         text.Append(CultureInfo.InvariantCulture,
             $"shards {settings.ShardCount}\ntimeout {test.TimeoutOf(settings).Ticks}\nattempts {test.AttemptsOf(settings)}\n");
+        if (test.RunsPerTest > 1)
+        {
+            // Only --cache-test-results=yes keeps the pass of repeated runs, and it stands for that many runs alone.
+            text.Append(CultureInfo.InvariantCulture, $"runs {test.RunsPerTest}\n");
+        }
+
         return Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString())));
     }
 

@@ -31,7 +31,8 @@ internal static class Processes
         string directory,
         IReadOnlyDictionary<string, string> environment,
         TimeSpan? timeout,
-        CancellationToken cancel)
+        CancellationToken cancel,
+        Action<string>? line = null)
     {
         ArgumentNullException.ThrowIfNull(command);
         ArgumentNullException.ThrowIfNull(environment);
@@ -56,8 +57,8 @@ internal static class Processes
 
         var output = new StringBuilder();
         using var process = new Process { StartInfo = start };
-        process.OutputDataReceived += (_, line) => Append(output, line.Data);
-        process.ErrorDataReceived += (_, line) => Append(output, line.Data);
+        process.OutputDataReceived += (_, received) => Append(output, received.Data, line);
+        process.ErrorDataReceived += (_, received) => Append(output, received.Data, line);
         try
         {
             process.Start();
@@ -217,7 +218,7 @@ internal static class Processes
         return environment;
     }
 
-    private static void Append(StringBuilder output, string? line)
+    private static void Append(StringBuilder output, string? line, Action<string>? stream = null)
     {
         if (line is null)
         {
@@ -227,6 +228,7 @@ internal static class Processes
         lock (output)
         {
             output.Append(line).Append('\n');
+            stream?.Invoke(line);
         }
     }
 

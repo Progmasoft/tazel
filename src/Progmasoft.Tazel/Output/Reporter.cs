@@ -38,10 +38,13 @@ internal enum TestStatus
 
     /// <summary>Built for a target platform that cannot run on this host without a runner.</summary>
     NotTested,
+
+    /// <summary>Not started, because an earlier test failed under <c>--notest-keep-going</c>.</summary>
+    NotRun,
 }
 
 /// <summary>One line of the summary of <c>tazel test</c>.</summary>
-internal sealed record TestOutcome(string Label, TestStatus Status, TimeSpan Duration, string Log);
+internal sealed record TestOutcome(string Label, TestStatus Status, TimeSpan Duration, string Log, string? LogFile = null);
 
 /// <summary>
 /// Everything Tazel prints, in the format of <c>--message-format</c>: through Spectre.Console, or as messages of a
@@ -304,12 +307,13 @@ internal sealed class Reporter : IDisposable
     }
 
     /// <summary>The summary of <c>tazel test</c>, a table of the tests and how each ended.</summary>
-    public void TestSummary(IReadOnlyList<TestOutcome> outcomes)
+    public void TestSummary(IReadOnlyList<TestOutcome> outcomes, Driver.TestSummaryMode summary = Driver.TestSummaryMode.Short)
     {
         ArgumentNullException.ThrowIfNull(outcomes);
         var failed = outcomes.Count(o => o.Status is TestStatus.Failed or TestStatus.TimedOut or TestStatus.Inconsistent or TestStatus.NotBuilt);
         var notTested = outcomes.Count(o => o.Status == TestStatus.NotTested);
-        var passed = outcomes.Count - failed - notTested;
+        var notRun = outcomes.Count(o => o.Status == TestStatus.NotRun);
+        var passed = outcomes.Count - failed - notTested - notRun;
         if (_writer is not null)
         {
             foreach (var outcome in outcomes)
@@ -318,10 +322,11 @@ internal sealed class Reporter : IDisposable
                     new Field("seconds", outcome.Duration.TotalSeconds)));
             }
 
-            if (notTested > 0)
+            if (notTested > 0 || notRun > 0)
             {
                 Send(new Message("test-summary", new Field("passed", passed), new Field("failed", failed),
-                    new Field("not-tested", notTested), new Field("total", outcomes.Count)));
+                    new Field("not-tested", notTested > 0 ? notTested : null), new Field("not-run", notRun > 0 ? notRun : null),
+                    new Field("total", outcomes.Count)));
             }
             else
             {
@@ -332,8 +337,21 @@ internal sealed class Reporter : IDisposable
             return;
         }
 
+        if (summary == Driver.TestSummaryMode.None)
+        {
+            return;
+        }
+
         var table = new Table().Border(TableBorder.Rounded).AddColumn("Test").AddColumn("Result").AddColumn(new TableColumn("Time").RightAligned());
-        foreach (var outcome in outcomes)
+        if (summary == Driver.TestSummaryMode.Detailed)
+        {
+            table.AddColumn("Log");
+        }
+
+        var rows = summary == Driver.TestSummaryMode.Terse
+            ? outcomes.Where(o => o.Status is not (TestStatus.Passed or TestStatus.Cached)).ToList()
+            : outcomes;
+        foreach (var outcome in rows)
         {
             var status = outcome.Status switch
             {
@@ -344,19 +362,46 @@ internal sealed class Reporter : IDisposable
                 TestStatus.TimedOut => "[red]TIMEOUT[/]",
                 TestStatus.NotBuilt => "[red]NOT BUILT[/]",
                 TestStatus.NotTested => "[yellow]BUILT, NOT TESTED[/]",
+                TestStatus.NotRun => "[grey]NOT RUN[/]",
                 _ => "[red]FAILED[/]",
             };
-            table.AddRow(Markup.Escape(outcome.Label), status, $"{outcome.Duration.TotalSeconds:0.0} s");
+            if (summary == Driver.TestSummaryMode.Detailed)
+            {
+                table.AddRow(Markup.Escape(outcome.Label), status, $"{outcome.Duration.TotalSeconds:0.0} s",
+                    Markup.Escape(outcome.LogFile ?? ""));
+            }
+            else
+            {
+                table.AddRow(Markup.Escape(outcome.Label), status, $"{outcome.Duration.TotalSeconds:0.0} s");
+            }
         }
 
         lock (_lock)
         {
-            Console.Write(table);
+            if (rows.Count > 0)
+            {
+                Console.Write(table);
+            }
+
             Console.MarkupLine(failed > 0
-                ? $"[red]{failed} of {outcomes.Count} test{(outcomes.Count == 1 ? "" : "s")} failed[/]"
+                ? $"[red]{failed} of {outcomes.Count} test{(outcomes.Count == 1 ? "" : "s")} failed{(notRun > 0 ? $", {notRun} not run" : "")}[/]"
                 : notTested > 0
                     ? $"[yellow]{passed} test{(passed == 1 ? "" : "s")} passed, {notTested} built, not tested[/]"
                     : $"[green]{outcomes.Count} test{(outcomes.Count == 1 ? "" : "s")} passed[/]");
+        }
+    }
+
+    /// <summary>A line a test printed, as it came, under <c>--test-output=streamed</c>.</summary>
+    public void TestLine(string label, string line)
+    {
+        if (Send(new Message("test-output", new Field("label", label), new Field("text", line))))
+        {
+            return;
+        }
+
+        lock (_lock)
+        {
+            Console.WriteLine(line);
         }
     }
 
@@ -456,6 +501,7 @@ internal sealed class Reporter : IDisposable
         TestStatus.TimedOut => "timed-out",
         TestStatus.NotBuilt => "not-built",
         TestStatus.NotTested => "built-not-tested",
+        TestStatus.NotRun => "not-run",
         _ => "failed",
     };
 

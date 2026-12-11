@@ -10,6 +10,51 @@ using Progmasoft.Tazel.Dsl.Common;
 
 namespace Progmasoft.Tazel.Driver;
 
+/// <summary><c>--test-output</c>: which test logs are printed.</summary>
+internal enum TestOutputMode
+{
+    /// <summary>None: the table only.</summary>
+    Summary,
+
+    /// <summary>The logs of the tests that failed, after they ran; the default.</summary>
+    Errors,
+
+    /// <summary>The log of every test, after they ran.</summary>
+    All,
+
+    /// <summary>One test at a time, its output printed as it comes.</summary>
+    Streamed,
+}
+
+/// <summary><c>--test-summary</c>: how the table after the tests looks.</summary>
+internal enum TestSummaryMode
+{
+    /// <summary>A row for every test; the default.</summary>
+    Short,
+
+    /// <summary>Rows only for the tests that did not pass.</summary>
+    Terse,
+
+    /// <summary>A row for every test, with the file that keeps its log.</summary>
+    Detailed,
+
+    /// <summary>No table and no total.</summary>
+    None,
+}
+
+/// <summary><c>--cache-test-results</c>: when a test's earlier pass stands for a run.</summary>
+internal enum TestCacheResults
+{
+    /// <summary>Unless the test is tagged no-cache or <c>--runs-per-test</c> asks for runs; the default.</summary>
+    Auto,
+
+    /// <summary>Unless the test is tagged no-cache, <c>--runs-per-test</c> included.</summary>
+    Yes,
+
+    /// <summary>Never: every test runs.</summary>
+    No,
+}
+
 /// <summary>
 /// How the tests of one command run, from its command line: arguments and environment variables added to every
 /// test, the filter given to their runners, their time limits, and how many run at once.
@@ -58,6 +103,18 @@ internal sealed record TestOptions
     /// <c>--flaky_test_attempts</c>; null for the default, three for a test marked <c>Flaky</c> and one for the rest.
     /// </summary>
     public int? FlakyAttempts { get; init; }
+
+    /// <summary><c>--test-output</c>: which logs are printed.</summary>
+    public TestOutputMode Output { get; init; } = TestOutputMode.Errors;
+
+    /// <summary><c>--test-summary</c>: how the table looks.</summary>
+    public TestSummaryMode Summary { get; init; } = TestSummaryMode.Short;
+
+    /// <summary><c>--test-keep-going</c>: false after <c>--notest-keep-going</c>, when no test starts after one fails.</summary>
+    public bool KeepGoing { get; init; } = true;
+
+    /// <summary><c>--cache-test-results</c>: when an earlier pass stands for a run.</summary>
+    public TestCacheResults CacheResults { get; init; } = TestCacheResults.Auto;
 
     /// <summary>How many attempts a test with <paramref name="settings"/> gets in each of its runs.</summary>
     public int AttemptsOf(ITestSettings settings)

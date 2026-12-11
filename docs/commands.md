@@ -111,6 +111,10 @@ A misspelt command, option or value gets a hint that keeps how it was written: `
 | `--local-test-jobs <n>` | test, coverage | how many tests run at once on this machine, apart from `--jobs`, which counts build actions; a test tagged `exclusive` still runs alone |
 | `--runs-per-test <n>` | test, coverage | each test runs `n` times (1 to 1000), and none comes from the cache; a test whose runs disagree is reported `FLAKY (runs disagree)` and fails, with each run's result in its log |
 | `--flaky-test-attempts <n>\|default` | test, coverage | how many attempts each test gets before it fails (1 to 10), as Bazel's `--flaky_test_attempts`; `default` gives three to a test marked `Flaky` and one to the rest. A test that passes on a later attempt is reported `FLAKY` and passes |
+| `--test-output summary\|errors\|all\|streamed` | test, coverage | which test logs are printed: none, those of the tests that failed (the default), every one, or each line as it comes, with the tests run one at a time |
+| `--test-summary short\|terse\|detailed\|none` | test, coverage | the table after the tests: a row for every test (the default), rows only for the tests that did not pass, every row with the file that keeps its log, or no table |
+| `--test-keep-going`, `--notest-keep-going` | test, coverage | whether tests still start after one fails; the default keeps going. Under `--notest-keep-going` the tests not started are reported `NOT RUN`; the last of the two options wins |
+| `--cache-test-results auto\|yes\|no`, `--nocache-test-results` | test, coverage | when an earlier pass stands for a run: `auto` (the default) unless the test is tagged `no-cache` or `--runs-per-test` asks for runs; `yes` for repeated runs too; `no` never, keeping the recorded passes as `--nocache` does. `--nocache-test-results` is `no`; the last of the two wins |
 | `--remote-required` | build, run, test, coverage | nothing runs on this machine: an action that would is `error[E0512]` |
 
 Before 0.8.0 four of these options had other names: `--no-cache` (now `--nocache`), `--no-remote` (`--noremote`),

@@ -86,6 +86,10 @@ internal static class Help
               --local-test-jobs <n>         how many tests run at once; default: --jobs
               --runs-per-test <n>           each test runs n times; runs that disagree fail it as flaky
               --flaky-test-attempts <n>     attempts before a test fails; default: 3 if Flaky, else 1
+              --test-output <mode>          summary, errors (default), all, or streamed (one test at a time)
+              --test-summary <mode>         short (default), terse (only tests that did not pass), detailed, none
+              --notest-keep-going           no test starts after one fails; --test-keep-going is the default
+              --cache-test-results <mode>   auto (default), yes (repeated runs too), or no; --nocache-test-results
 
             {BuildOptions}
             """),
@@ -109,6 +113,10 @@ internal static class Help
               --local-test-jobs <n>         how many tests run at once; default: --jobs
               --runs-per-test <n>           each test runs n times; runs that disagree fail it as flaky
               --flaky-test-attempts <n>     attempts before a test fails; default: 3 if Flaky, else 1
+              --test-output <mode>          summary, errors (default), all, or streamed (one test at a time)
+              --test-summary <mode>         short (default), terse (only tests that did not pass), detailed, none
+              --notest-keep-going           no test starts after one fails; --test-keep-going is the default
+              --cache-test-results <mode>   auto (default), yes (repeated runs too), or no; --nocache-test-results
 
             {BuildOptions}
             """),
