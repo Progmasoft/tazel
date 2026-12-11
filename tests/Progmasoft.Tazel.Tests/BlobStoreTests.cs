@@ -27,19 +27,28 @@ public sealed class BlobStoreTests
 
         public Exception? Fail { get; set; }
 
-        public Task<byte[]?> GetAsync(string name, CancellationToken cancel) =>
-            Fail is { } fail ? Task.FromException<byte[]?>(fail) : Task.FromResult(Blobs.TryGetValue(name, out var bytes) ? bytes : null);
+        public Task<byte[]?> GetAsync(string name, CancellationToken cancel)
+        {
+            cancel.ThrowIfCancellationRequested();
+            return Fail is { } fail ? Task.FromException<byte[]?>(fail) : Task.FromResult(Blobs.TryGetValue(name, out var bytes) ? bytes : null);
+        }
 
-        public Task<bool> ExistsAsync(string name, CancellationToken cancel) => Task.FromResult(Blobs.ContainsKey(name));
+        public Task<bool> ExistsAsync(string name, CancellationToken cancel)
+        {
+            cancel.ThrowIfCancellationRequested();
+            return Task.FromResult(Blobs.ContainsKey(name));
+        }
 
         public Task PutAsync(string name, byte[] bytes, CancellationToken cancel)
         {
+            cancel.ThrowIfCancellationRequested();
             Blobs[name] = bytes;
             return Task.CompletedTask;
         }
 
         public void Dispose()
         {
+            // The blobs live in this object alone; there is nothing to let go of.
         }
     }
 

@@ -27,22 +27,14 @@ internal static class RemoteServices
             return new ReapiStore(OpenReapi(remote, options.CacheHeaders, options.Timeout));
         }
 
-        var settings = remote.Settings;
-        switch (remote.Url.Scheme)
+        if (remote.Url.Scheme == "s3")
         {
-            case "s3":
-                // s3://bucket/prefix: the prefix, if any, ends with a slash before ac/ and cas/.
-                var prefix = remote.Url.AbsolutePath.Trim('/');
-                return new BlobStore(new S3Blobs(S3Blobs.Client(settings.Region, settings.Endpoint, options.Timeout), remote.Url.Host),
-                    $"s3://{remote.Url.Host}", '/', prefix.Length == 0 ? "" : prefix + "/");
-            case "redis" or "rediss":
-                if (remote.Url.Scheme == "redis")
-                {
-                    said?.Invoke($"{remote.Url} carries the cache without TLS: use it on a network you trust, or rediss://");
-                }
+            return OpenS3(remote, options);
+        }
 
-                return new BlobStore(new RedisBlobs(RedisBlobs.Connect(remote.Url, settings.Token, options.Timeout), settings.TimeToLive),
-                    remote.Url.Host, ':', maxBlobSize: settings.MaxBlobSize?.Bytes ?? DefaultMaxBlobSize, said: said);
+        if (remote.Url.Scheme is "redis" or "rediss")
+        {
+            return OpenRedis(remote, options, said);
         }
 
         var certificate = ClientCertificateOf(remote.Settings);
@@ -53,6 +45,27 @@ internal static class RemoteServices
                 EnableMultipleHttp2Connections = true,
                 SslOptions = { ClientCertificates = [certificate] },
             }, options.CacheHeaders, options.Timeout);
+    }
+
+    // s3://bucket/prefix: the prefix, if any, ends with a slash before ac/ and cas/.
+    private static BlobStore OpenS3(Remote remote, RemoteOptions options)
+    {
+        var settings = remote.Settings;
+        var prefix = remote.Url.AbsolutePath.Trim('/');
+        return new BlobStore(new S3Blobs(S3Blobs.Client(settings.Region, settings.Endpoint, options.Timeout), remote.Url.Host),
+            $"s3://{remote.Url.Host}", '/', prefix.Length == 0 ? "" : prefix + "/");
+    }
+
+    private static BlobStore OpenRedis(Remote remote, RemoteOptions options, Action<string>? said)
+    {
+        if (remote.Url.Scheme == "redis")
+        {
+            said?.Invoke($"{remote.Url} carries the cache without TLS: use it on a network you trust, or rediss://");
+        }
+
+        var settings = remote.Settings;
+        return new BlobStore(new RedisBlobs(RedisBlobs.Connect(remote.Url, settings.Token, options.Timeout), settings.TimeToLive),
+            remote.Url.Host, ':', maxBlobSize: settings.MaxBlobSize?.Bytes ?? DefaultMaxBlobSize, said: said);
     }
 
     /// <summary>The largest blob a Redis cache stores without a MaxBlobSize of its own: 4 MiB, since Redis is memory.</summary>
