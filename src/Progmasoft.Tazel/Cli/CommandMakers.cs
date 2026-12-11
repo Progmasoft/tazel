@@ -63,6 +63,7 @@ internal static class CommandMakers
         ["toolchain"] = MakeToolchain,
         ["plugins"] = MakePlugins,
         ["doc"] = MakeDoc,
+        ["machine-readable"] = MakeMachineReadable,
     };
 
     /// <summary>Dispatches a scanned command to its typed maker, defaulting to <c>tazel help</c>.</summary>
@@ -230,7 +231,9 @@ internal static class CommandMakers
             scanned.Last("invert"),
             depth,
             scanned.Last("path"),
-            scanned.Last("format") ?? "text");
+            scanned.Last("format") is null or "text" or "markdown"
+                ? scanned.Last("format") ?? "text"
+                : throw new CommandLineException($"tazel modules takes --format text or markdown, not '{scanned.Last("format")}'"));
     }
 
     private static void ValidateModulesArgs(ModulesAction action, List<string> args)
@@ -756,6 +759,19 @@ internal static class CommandMakers
         throw new CommandLineException(
             $"--platform takes a built-in platform ({string.Join(", ", Platforms.Names)}), the label of a platform of the " +
             $"module or a name MODULE.csx gives one, not '{text}'{(near is null ? "" : $"; did you mean {near}?")}");
+    }
+
+    private static MachineReadableCliCommand MakeMachineReadable(ScannedCommand scanned, OutputOptions output)
+    {
+        if (scanned.Positional is not ["cli"])
+        {
+            throw new CommandLineException("tazel machine-readable takes one subcommand, cli: tazel machine-readable cli [--format proto|json] [--output <file>]");
+        }
+
+        var format = scanned.Last("format") ?? "proto";
+        return format is "proto" or "json"
+            ? new MachineReadableCliCommand(output, format == "json", scanned.Last("output"))
+            : throw new CommandLineException($"tazel machine-readable cli takes --format proto or json, not '{format}'");
     }
 
     private static DocCommand MakeDoc(ScannedCommand scanned, OutputOptions output)

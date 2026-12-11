@@ -106,6 +106,7 @@ internal static class ShellCompletion
         ("toolchain", "List toolchains, show which one a platform takes, and check this machine's"),
         ("plugins", "Trust, untrust and list the plugins that may run"),
         ("doc", "Print the documentation as Markdown, offline"),
+        ("machine-readable", "Describe the command line for tools"),
     ];
 
     /// <summary>Parses a shell name, case-sensitively.</summary>

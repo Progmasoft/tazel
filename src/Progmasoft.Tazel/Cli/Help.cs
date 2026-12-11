@@ -395,6 +395,15 @@ internal static class Help
             Tazel ships with, always to standard output.
               --output, -o text|md|markdown|rst   output format; default: text
             """),
+        ["machine-readable"] = new("tazel machine-readable cli [--format proto|json] [--output <file>]: describes the command line for tools.", """
+            tazel machine-readable cli [--format proto|json] [--output <file>]
+
+            Writes every command, every option and the values an option takes, from the model the command line and
+            tazel help use, as the message tazel.cli.v1.Cli of cli.proto (schema 1), in protobuf or in its JSON mapping.
+            Binary protobuf goes to --output or to a redirected standard output, never to a terminal.
+              --format proto|json   protobuf (the default) or JSON
+              --output <file>       the file to write; default: standard output
+            """),
         ["shell-completion"] = new("tazel shell-completion bash|zsh|fish|powershell: prints a shell completion script.", """
             tazel shell-completion bash|zsh|fish|powershell
 
@@ -613,6 +622,10 @@ internal static class Help
             Exit status: 0 when the command did what it was asked, 1 when it failed, 2 for a command line it cannot take.
             """.TrimEnd();
     }
+
+    /// <summary>The line <c>tazel help</c> gives <paramref name="command"/>, or null for a command without one.</summary>
+    internal static string? SummaryOf(string command) =>
+        Topics.TryGetValue(command, out var topic) ? Summary(topic.Short) : null;
 
     private static string Summary(string text)
     {
