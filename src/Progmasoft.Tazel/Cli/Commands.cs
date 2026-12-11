@@ -612,6 +612,7 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
         var buildOptions = OptionsOf(flags, workspace.Main.Globals.execution?.Settings, kind, platform, mode, workspace.NonDefaultBuildSettings,
             ResourcesOf(flags));
         var selected = Select(new Selector(workspace, platform), labels, kind, platform);
+        CheckResources(selected, buildOptions);
         var built = await RunBuildAsync(workspace, buildOptions, flags, selected, kind, cancel).ConfigureAwait(false);
         return kind switch
         {
@@ -655,6 +656,7 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
             var buildOptions = OptionsOf(flags, workspace.Main.Globals.execution?.Settings, kind, platform, mode, workspace.NonDefaultBuildSettings,
             ResourcesOf(flags));
             var selected = Select(new Selector(workspace, platform), labels, kind, platform);
+            CheckResources(selected, buildOptions);
             var chooser = new ToolchainChooser(workspace, platform);
             var planner = new Planner(workspace, buildOptions, chooser);
             var planned = selected.Select(target => (Target: target, Products: planner.Plan(target))).ToList();
@@ -759,7 +761,7 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
             var tests = slice.Planned.Select(entry => (entry.Target, entry.Products,
                 Built: entry.Products.Main is { } main && executor.Succeeded(main))).ToList();
             var outcomes = await new TestRunner(slice.Planner.Layout, slice.Options.Jobs, reporter, slice.Options.Coverage,
-                    slice.Options.CachePolicy == CachePolicy.NoCache, slice.Platform, suffix, slice.Options.Test)
+                    slice.Options.CachePolicy == CachePolicy.NoCache, slice.Platform, suffix, slice.Options.Test, slice.Options.Resources)
                 .RunAsync(tests, cancel).ConfigureAwait(false);
             allOutcomes.AddRange(outcomes);
             if (kind == BuildKind.Coverage && TestRunner.CanRunOnHost(slice.Platform))
@@ -822,6 +824,20 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
         };
 
     /// <summary>The targets of a command: tests for test and coverage, one program for run, anything for build.</summary>
+    // A test that needs more than the whole limit would wait forever: it is an error before anything is built.
+    private static void CheckResources(List<ProjectTarget> selected, BuildOptions options)
+    {
+        var pool = new ResourcePool(options.Resources);
+        foreach (var target in selected)
+        {
+            if (target.Settings is ITestSettings test && pool.TooMuch(test.Resources) is { } tooMuch)
+            {
+                throw new CommandLineException(
+                    $"{target.Label} needs {tooMuch}; raise the limit with --local-resources or tazel_options.txt, or lower the test's Resources");
+            }
+        }
+    }
+
     private List<ProjectTarget> Select(Selector selector, IReadOnlyList<string> labels, BuildKind kind, Platform platform)
     {
         var selected = kind switch
@@ -1047,7 +1063,8 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
         var tests = built.Planned.Select(entry => (entry.Target, entry.Products,
             Built: entry.Products.Main is { } main && built.Executor.Succeeded(main))).ToList();
         var outcomes = await new TestRunner(built.Planner.Layout, built.Options.Jobs, reporter, built.Options.Coverage,
-                built.Options.CachePolicy == CachePolicy.NoCache, built.Options.Platform, test: built.Options.Test)
+                built.Options.CachePolicy == CachePolicy.NoCache, built.Options.Platform, test: built.Options.Test,
+                resources: built.Options.Resources)
             .RunAsync(tests, cancel).ConfigureAwait(false);
         reporter.TestSummary(outcomes, built.Options.Test.Summary);
         var passed = outcomes.All(outcome =>

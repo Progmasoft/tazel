@@ -156,6 +156,9 @@ public interface ITestSettings : IRunSettings
 
     /// <summary>Whether the test runs on this machine even when execution is remote.</summary>
     bool RunLocally { get; }
+
+    /// <summary>What it takes from the local pool of <c>--local-resources</c> while it runs; default one CPU.</summary>
+    ResourceNeeds Resources { get; }
 }
 
 /// <summary>An executable.</summary>
@@ -200,4 +203,7 @@ public class CCTestSettings : CCExecutableSettings, ITestSettings
 
     /// <inheritdoc/>
     public bool RunLocally { get; init; }
+
+    /// <inheritdoc/>
+    public ResourceNeeds Resources { get; init; } = new();
 }

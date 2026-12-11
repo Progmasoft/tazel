@@ -5,6 +5,8 @@
 
 ## Unreleased
 
+- A test's `Resources = new() { Cpus = 2, Memory = 512L.Mebibytes(), Custom = new() { ["GPU"] = 1 } }` takes that much
+  from the pool of `--local-resources` while it runs; one that needs more than a whole limit is an error before the build.
 - `--local-resources Name=Value[,...]` and `local-resources` in `tazel_options.txt`: `CPU`, `Memory` and declared
   resources, with `host-cpus`, `host-cores` and `host-ram` read from the cgroup quota or Job Object limit. No more than
   `CPU` local actions run at once; `tazel dump --executor` shows the limits and where each came from.

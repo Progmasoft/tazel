@@ -80,6 +80,39 @@ internal static class TargetChecks
         {
             throw new ProjectException($"{place}: Timeout must be longer than nothing");
         }
+
+        CheckResources(test.Resources, place);
+    }
+
+    private static void CheckResources(ResourceNeeds resources, string place)
+    {
+        if (resources.Cpus < 1)
+        {
+            throw new ProjectException($"{place}: Resources.Cpus is at least 1");
+        }
+
+        if (resources.Memory.Bytes < 0)
+        {
+            throw new ProjectException($"{place}: Resources.Memory cannot be less than nothing");
+        }
+
+        foreach (var (name, amount) in resources.Custom)
+        {
+            if (name is "CPU" or "Memory")
+            {
+                throw new ProjectException($"{place}: Resources.Custom cannot name {name}; Cpus and Memory say how much of it a test takes");
+            }
+
+            if (name.Length == 0 || !char.IsAsciiLetter(name[0]) || !name.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_'))
+            {
+                throw new ProjectException($"{place}: '{name}' in Resources.Custom is not a resource name: letters, digits, '.' and '_', starting with a letter");
+            }
+
+            if (amount < 1)
+            {
+                throw new ProjectException($"{place}: Resources.Custom[\"{name}\"] is at least 1");
+            }
+        }
     }
 
     private static void CheckStepOutputs(PluginApi.Steps.StepSettings step, string place)

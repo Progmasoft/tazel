@@ -67,7 +67,8 @@ internal sealed class TestRunner(
     bool noCache = false,
     Platform? targetPlatform = null,
     string? labelSuffix = null,
-    TestOptions? test = null)
+    TestOptions? test = null,
+    IReadOnlyList<ResourceLimit>? resources = null)
 {
     private readonly TestOptions test = test ?? TestOptions.None;
 
@@ -99,6 +100,7 @@ internal sealed class TestRunner(
         // Streamed output comes from one test at a time, so the lines of two tests never mix.
         var capacity = this.test.Output == TestOutputMode.Streamed ? 1 : Math.Max(1, this.test.LocalJobs ?? jobs);
         using var slots = new SemaphoreSlim(capacity);
+        var pool = new ResourcePool(resources ?? []);
         var stopped = false;
         var canRun = targetPlatform is null || CanRunOnHost(targetPlatform);
         var outcomes = await Task.WhenAll(tests.Select(async test =>
@@ -118,6 +120,13 @@ internal sealed class TestRunner(
                     $"built for {targetPlatform!.Name()}, not tested on {Host.Platform.Name()}");
             }
 
+            // The build refuses this before it starts; a runner given other limits still never waits for it forever.
+            var needs = ((ITestSettings)test.Target.Settings).Resources;
+            if (pool.TooMuch(needs) is { } tooMuch)
+            {
+                return new TestOutcome(displayLabel, TestStatus.Failed, TimeSpan.Zero, $"not run: it needs {tooMuch} of --local-resources");
+            }
+
             var exclusive = test.Target.Settings.Tags.Contains("exclusive", StringComparer.Ordinal);
             var held = exclusive ? capacity : 1;
             for (var i = 0; i < held; i++)
@@ -125,6 +134,7 @@ internal sealed class TestRunner(
                 await slots.WaitAsync(cancel).ConfigureAwait(false);
             }
 
+            await pool.AcquireAsync(needs, cancel).ConfigureAwait(false);
             try
             {
                 // Under --notest-keep-going, no test starts once one has failed.
@@ -144,6 +154,7 @@ internal sealed class TestRunner(
             }
             finally
             {
+                pool.Release(needs);
                 slots.Release(held);
             }
         })).ConfigureAwait(false);
