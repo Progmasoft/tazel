@@ -52,6 +52,7 @@ internal static class Help
                                         write no result to the remote cache; neither turns on what MODULE.csx turns off
           --remote-retries <n>          more tries of a remote run that failed for the server's sake; default: 2
           --noremote-local-fallback     an action whose remote runs all failed fails instead of running here
+          --noremote-cache-compression  blobs travel uncompressed even when the REAPI server offers zstd
           --remote-default-exec-properties name=value
                                         platform properties under the platform's own; may repeat
           --remote-max-connections <n>  connections to one server at most

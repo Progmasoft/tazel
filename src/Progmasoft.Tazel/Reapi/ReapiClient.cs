@@ -3,12 +3,16 @@
 
 using System;
 using System.Collections.Generic;
+using System.Buffers;
 using System.IO;
+using System.IO.Compression;
+using System.IO.Pipelines;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Google.Protobuf;
 using Grpc.Core;
+using Progmasoft.LibZstd;
 using Bs = Google.Bytestream;
 using Re = Build.Bazel.Remote.Execution.V2;
 
@@ -22,14 +26,15 @@ internal sealed record Blob(Digest Digest, byte[]? Bytes, string? Path)
 
 /// <summary>
 /// A client of the Remote Execution API v2: <c>Capabilities</c>, <c>ContentAddressableStorage</c>, <c>ActionCache</c>,
-/// <c>Execution</c> and <c>google.bytestream.ByteStream</c>, with SHA-256 digests and no compression, over the
-/// clients generated from the vendored .proto files.
+/// <c>Execution</c> and <c>google.bytestream.ByteStream</c>, with SHA-256 digests, over the clients generated from the
+/// vendored .proto files.
 /// </summary>
 /// <remarks>
 /// Small blobs travel in batches (<c>BatchUpdateBlobs</c>, <c>BatchReadBlobs</c>) up to the server's
 /// <c>max_batch_total_size_bytes</c>, at most 4 MiB, the message limit most servers keep; larger ones are streamed with
-/// <c>ByteStream</c> in chunks. A server never sends more bytes for a blob than its digest says. The client checks no
-/// hash of what it reads: its callers do, so a bad blob is a miss where the caller decides.
+/// <c>ByteStream</c> in chunks, zstd-compressed (<c>compressed-blobs/zstd/</c>) when the server offers zstd and
+/// <see cref="Compression"/> allows it. A server never sends more bytes for a blob than its digest says, compressed or
+/// not. The client checks no hash of what it reads: its callers do, so a bad blob is a miss where the caller decides.
 /// </remarks>
 internal sealed class ReapiClient : IDisposable
 {
@@ -72,6 +77,15 @@ internal sealed class ReapiClient : IDisposable
 
     /// <summary>The instance name every request carries.</summary>
     public string Instance { get; }
+
+    /// <summary>
+    /// Whether streamed blobs travel zstd-compressed when the server offers zstd (<c>--noremote-cache-compression</c>
+    /// makes it false). Batched blobs always travel as they are.
+    /// </summary>
+    public bool Compression { get; init; } = true;
+
+    /// <summary>The zstd level of uploads: zstd's default, fast and still small.</summary>
+    private const int CompressionLevel = 3;
 
     /// <summary>What the server offers, asked once.</summary>
     public async Task<ServerCapabilities> CapabilitiesAsync(CancellationToken cancel)
@@ -127,7 +141,15 @@ internal sealed class ReapiClient : IDisposable
         {
             if (blob.Digest.Size + PerBlobOverhead > limit)
             {
-                await WriteAsync(blob, cancel).ConfigureAwait(false);
+                if (await UsesZstdAsync(cancel).ConfigureAwait(false))
+                {
+                    await WriteCompressedAsync(blob, cancel).ConfigureAwait(false);
+                }
+                else
+                {
+                    await WriteAsync(blob, cancel).ConfigureAwait(false);
+                }
+
                 continue;
             }
 
@@ -179,6 +201,11 @@ internal sealed class ReapiClient : IDisposable
 
             await destination.WriteAsync(bytes, cancel).ConfigureAwait(false);
             return true;
+        }
+
+        if (await UsesZstdAsync(cancel).ConfigureAwait(false))
+        {
+            return await ReadCompressedAsync(digest, destination, cancel).ConfigureAwait(false);
         }
 
         return await GrpcChannel.CallAsync("ByteStream.Read", async () =>
@@ -425,7 +452,230 @@ internal sealed class ReapiClient : IDisposable
         }
     }
 
+    /// <summary>Whether streamed blobs travel zstd-compressed: allowed, and offered by the server.</summary>
+    private async Task<bool> UsesZstdAsync(CancellationToken cancel)
+        => Compression && (await CapabilitiesAsync(cancel).ConfigureAwait(false)).Compressors.Contains(ServerCapabilities.Zstd);
+
+    /// <summary>
+    /// Reads <paramref name="digest"/> as zstd data and writes it, decompressed, to <paramref name="destination"/>: the
+    /// chunks the server sends go through a pipe to a decompressor that runs beside the call, and more than the
+    /// digest's size once decompressed is data loss.
+    /// </summary>
+    private async Task<bool> ReadCompressedAsync(Digest digest, Stream destination, CancellationToken cancel)
+    {
+        return await GrpcChannel.CallAsync("ByteStream.Read", async () =>
+        {
+            var pipe = new Pipe();
+            var decompressing = DecompressAsync(pipe.Reader, destination, digest, cancel);
+            using var call = _byteStream.Read(new Bs.ReadRequest { ResourceName = CompressedResourceOf(digest) }, Streaming(cancel));
+            try
+            {
+                await foreach (var reply in call.ResponseStream.ReadAllAsync(cancel).ConfigureAwait(false))
+                {
+                    var flushed = await pipe.Writer.WriteAsync(reply.Data.Memory, cancel).ConfigureAwait(false);
+                    if (flushed.IsCompleted)
+                    {
+                        // The decompressor stopped, on an error it raises below.
+                        break;
+                    }
+                }
+            }
+            catch (RpcException error) when (error.StatusCode == StatusCode.NotFound)
+            {
+                await pipe.Writer.CompleteAsync(error).ConfigureAwait(false);
+                await Settled(decompressing).ConfigureAwait(false);
+                return false;
+            }
+            catch (Exception error)
+            {
+                await pipe.Writer.CompleteAsync(error).ConfigureAwait(false);
+                await Settled(decompressing).ConfigureAwait(false);
+                throw;
+            }
+
+            await pipe.Writer.CompleteAsync().ConfigureAwait(false);
+            await decompressing.ConfigureAwait(false);
+            return true;
+        }, cancel).ConfigureAwait(false);
+    }
+
+    /// <summary>Decompresses what <paramref name="reader"/> gets into <paramref name="destination"/>, at most the digest's size.</summary>
+    private static async Task DecompressAsync(PipeReader reader, Stream destination, Digest digest, CancellationToken cancel)
+    {
+        var buffer = ArrayPool<byte>.Shared.Rent(ChunkSize);
+        try
+        {
+            await using var zstd = new ZstdStream(reader.AsStream(leaveOpen: true), CompressionMode.Decompress, leaveOpen: true);
+            long written = 0;
+            int read;
+            while ((read = await zstd.ReadAsync(buffer.AsMemory(0, ChunkSize), cancel).ConfigureAwait(false)) > 0)
+            {
+                written += read;
+                if (written > digest.Size)
+                {
+                    throw new GrpcException(GrpcStatusCode.DataLoss, $"the server sent more than the {digest.Size} bytes of {digest}");
+                }
+
+                await destination.WriteAsync(buffer.AsMemory(0, read), cancel).ConfigureAwait(false);
+            }
+        }
+        catch (ZstdException error)
+        {
+            throw new GrpcException(GrpcStatusCode.DataLoss, $"the zstd data the server sent for {digest} is broken: {error.Message}", error);
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+            await reader.CompleteAsync().ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Waits for <paramref name="task"/> and drops its error: the caller already has the one that matters.</summary>
+    private static async Task Settled(Task task)
+    {
+        try
+        {
+            await task.ConfigureAwait(false);
+        }
+        catch (Exception error) when (error is GrpcException or IOException or InvalidOperationException or RpcException or OperationCanceledException)
+        {
+            // The decompressor stopped because the call did; the call's own error is the one to report.
+        }
+    }
+
+    /// <summary>
+    /// Streams <paramref name="blob"/> zstd-compressed with <c>ByteStream.Write</c>: the compressed bytes go out in
+    /// chunks as they are made, each write offset the compressed bytes sent before it, as the API asks.
+    /// </summary>
+    private async Task WriteCompressedAsync(Blob blob, CancellationToken cancel)
+    {
+        var resource = $"{Prefix}uploads/{Guid.NewGuid():D}/compressed-blobs/zstd/{blob.Digest.Hash}/{blob.Digest.Size}";
+        long sent = 0;
+        var reply = await GrpcChannel.CallAsync("ByteStream.Write", async () =>
+        {
+            using var call = _byteStream.Write(_channel.Options(UploadDeadline, cancel));
+            var chunks = new WriteChunks(call.RequestStream, resource, cancel);
+            Stream source = blob.Bytes is { } bytes ? new MemoryStream(bytes, writable: false) : File.OpenRead(blob.Path!);
+            await using (source.ConfigureAwait(false))
+            {
+                var zstd = new ZstdStream(chunks, new ZstdCompressionOptions { Level = CompressionLevel }, leaveOpen: true);
+                await using (zstd.ConfigureAwait(false))
+                {
+                    var buffer = new byte[ChunkSize];
+                    long offset = 0;
+                    while (offset < blob.Digest.Size)
+                    {
+                        var wanted = (int)Math.Min(ChunkSize, blob.Digest.Size - offset);
+                        var read = await source.ReadAtLeastAsync(buffer.AsMemory(0, wanted), wanted, throwOnEndOfStream: false, cancel)
+                            .ConfigureAwait(false);
+                        if (read < wanted)
+                        {
+                            throw new IOException($"{blob.Path} changed while it was stored");
+                        }
+
+                        await zstd.WriteAsync(buffer.AsMemory(0, read), cancel).ConfigureAwait(false);
+                        offset += read;
+                    }
+                }
+            }
+
+            await chunks.FinishAsync().ConfigureAwait(false);
+            sent = chunks.Sent;
+            await call.RequestStream.CompleteAsync().ConfigureAwait(false);
+            return await call.ResponseAsync.ConfigureAwait(false);
+        }, cancel).ConfigureAwait(false);
+
+        // -1: the server already held the blob and stopped the upload early.
+        if (reply.CommittedSize != -1 && reply.CommittedSize != sent && reply.CommittedSize != blob.Digest.Size)
+        {
+            throw new GrpcException(GrpcStatusCode.DataLoss,
+                $"the server committed {reply.CommittedSize} bytes of the compressed {blob.Digest}, of {sent} sent");
+        }
+    }
+
     private string Prefix => Instance.Length > 0 ? Instance.TrimEnd('/') + "/" : "";
 
     private string ResourceOf(Digest digest) => $"{Prefix}blobs/{digest.Hash}/{digest.Size}";
+
+    private string CompressedResourceOf(Digest digest) => $"{Prefix}compressed-blobs/zstd/{digest.Hash}/{digest.Size}";
+
+    /// <summary>
+    /// What a compressing <see cref="ZstdStream"/> writes, cut into <c>WriteRequest</c>s of <see cref="ChunkSize"/>
+    /// bytes; the last one, with <c>finish_write</c>, goes out on <see cref="FinishAsync"/>.
+    /// </summary>
+    private sealed class WriteChunks(IClientStreamWriter<Bs.WriteRequest> requests, string resource, CancellationToken cancel) : Stream
+    {
+        private readonly byte[] _buffer = new byte[ChunkSize];
+        private int _length;
+
+        /// <summary>The compressed bytes sent so far.</summary>
+        public long Sent { get; private set; }
+
+        public override bool CanRead => false;
+
+        public override bool CanSeek => false;
+
+        public override bool CanWrite => true;
+
+        public override long Length => throw new NotSupportedException();
+
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            while (!buffer.IsEmpty)
+            {
+                var taken = Math.Min(buffer.Length, _buffer.Length - _length);
+                buffer[..taken].CopyTo(_buffer.AsMemory(_length));
+                _length += taken;
+                buffer = buffer[taken..];
+                if (_length == _buffer.Length)
+                {
+                    await SendAsync(finish: false).ConfigureAwait(false);
+                }
+            }
+        }
+
+        public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+            => WriteAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+
+        public override Task FlushAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+        /// <summary>Sends what is left, as the last request.</summary>
+        public Task FinishAsync() => SendAsync(finish: true);
+
+        public override void Flush()
+        {
+        }
+
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException("written to asynchronously only");
+
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        private async Task SendAsync(bool finish)
+        {
+            var request = new Bs.WriteRequest
+            {
+                WriteOffset = Sent,
+                FinishWrite = finish,
+                Data = ByteString.CopyFrom(_buffer, 0, _length),
+            };
+            if (Sent == 0)
+            {
+                request.ResourceName = resource;
+            }
+
+            await requests.WriteAsync(request, cancel).ConfigureAwait(false);
+            Sent += _length;
+            _length = 0;
+        }
+    }
 }

@@ -67,6 +67,8 @@ internal static class ShellCompletion
         "--remote-retries",
         "--remote-local-fallback",
         "--noremote-local-fallback",
+        "--remote-cache-compression",
+        "--noremote-cache-compression",
         "--remote-default-exec-properties",
         "--remote-max-connections",
         "--remote-proxy",

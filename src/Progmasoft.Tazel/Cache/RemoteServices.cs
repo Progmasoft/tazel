@@ -89,7 +89,10 @@ internal static class RemoteServices
         }
 
         return new ReapiClient(GrpcChannel.For(remote.Url, remote.Settings.Token, ClientCertificateOf(remote.Settings),
-            extraHeaders: headers, callTimeout: timeout, maxConnections: options?.MaxConnections, proxy: options?.Proxy), remote.Settings.Instance);
+            extraHeaders: headers, callTimeout: timeout, maxConnections: options?.MaxConnections, proxy: options?.Proxy), remote.Settings.Instance)
+        {
+            Compression = options?.CacheCompression ?? true,
+        };
     }
 
     /// <summary>
