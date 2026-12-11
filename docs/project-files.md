@@ -121,7 +121,9 @@ CC.Test("math_test", new()
     Timeout = TimeSpan.FromMinutes(2),
     Flaky = false,                             // true: a failure runs again, up to three times
     ShardCount = 2,                            // TEST_TOTAL_SHARDS and TEST_SHARD_INDEX
-    InheritedEnvironmentVariables = ["HOME"]
+    InheritedEnvironmentVariables = ["HOME"],
+    // From the pool of --local-resources: it starts when all of it is free; default one CPU.
+    Resources = new() { Cpus = 2, Memory = 512L.Mebibytes(), Custom = new() { ["GPU"] = 1 } }
 });
 ```
 
