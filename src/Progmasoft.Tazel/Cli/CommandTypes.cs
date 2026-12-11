@@ -56,6 +56,9 @@ internal sealed record BuildFlags
 
     public int? Jobs { get; init; }
 
+    /// <summary><c>--local-resources</c>: entries in order, after those of <c>tazel_options.txt</c>.</summary>
+    public IReadOnlyList<Driver.LocalResource> LocalResources { get; init; } = [];
+
     public bool KeepGoing { get; init; }
 
     /// <summary><c>--recompile</c>: every compilation runs.</summary>
@@ -287,7 +290,11 @@ internal sealed record DumpCommand(
     bool IncludeMemory,
     string? Filter,
     string? Label,
-    string Format) : Command(Output);
+    string Format) : Command(Output)
+{
+    /// <summary><c>--local-resources</c>, for the limits <c>--executor</c> shows.</summary>
+    public IReadOnlyList<Driver.LocalResource> LocalResources { get; init; } = [];
+}
 
 /// <summary><c>tazel ide compdb</c>: writes <c>compile_commands.json</c> for C/C++/ObjC tools.</summary>
 internal sealed record IdeCompdbCommand(

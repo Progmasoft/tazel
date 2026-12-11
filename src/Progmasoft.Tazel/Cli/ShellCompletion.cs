@@ -42,6 +42,7 @@ internal static class ShellCompletion
         "--mode",
         "--platform",
         "--jobs",
+        "--local-resources",
         "--keep-going",
         "--recompile",
         "--nocache",

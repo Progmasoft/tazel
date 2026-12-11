@@ -5,6 +5,9 @@
 
 ## Unreleased
 
+- `--local-resources Name=Value[,...]` and `local-resources` in `tazel_options.txt`: `CPU`, `Memory` and declared
+  resources, with `host-cpus`, `host-cores` and `host-ram` read from the cgroup quota or Job Object limit. No more than
+  `CPU` local actions run at once; `tazel dump --executor` shows the limits and where each came from.
 - `tazel machine-readable cli [--format proto|json] [--output <file>]` describes every command, option and value for
   tools, as the message `tazel.cli.v1.Cli` of `cli.proto`, shipped in the source tree.
 - `--nouser-options`, `--noproject-options` and `--nooptions` leave the user's, the other or every layer of

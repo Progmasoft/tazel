@@ -18,7 +18,11 @@ internal sealed record BuildOptions
 
     public Platform Platform { get; init; } = Host.Platform;
 
+    /// <summary>How many actions run at once: <c>--jobs</c>, no more than the <c>CPU</c> of <see cref="Resources"/>.</summary>
     public int Jobs { get; init; } = Environment.ProcessorCount;
+
+    /// <summary>What local actions may use at once, from <c>--local-resources</c>, <c>tazel_options.txt</c> and the defaults.</summary>
+    public IReadOnlyList<ResourceLimit> Resources { get; init; } = [];
 
     public bool KeepGoing { get; init; }
 
