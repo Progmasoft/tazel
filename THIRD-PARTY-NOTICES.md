@@ -18,6 +18,8 @@ Tazel ships with the libraries below. Their licenses are in [LICENSES/](LICENSES
 | [Microsoft.Z3](https://github.com/Z3Prover/z3) | MIT | Copyright (c) Microsoft Corporation |
 | [Google.Protobuf](https://github.com/protocolbuffers/protobuf) | BSD-3-Clause | Copyright 2008 Google Inc. |
 | [Grpc.Net.Client](https://github.com/grpc/grpc-dotnet) and Grpc.Core.Api | Apache-2.0 | Copyright 2019 The gRPC Authors |
+| [AWSSDK.S3](https://github.com/aws/aws-sdk-net) and AWSSDK.Core | Apache-2.0 | Copyright Amazon.com, Inc. or its affiliates |
+| [StackExchange.Redis](https://github.com/StackExchange/StackExchange.Redis) and RESPite | MIT | Copyright (c) 2014 Stack Exchange |
 
 The libraries that only build and test Tazel (xUnit, CsCheck, Snapshooter, Coverlet, BenchmarkDotNet, SharpFuzz,
 DocFX, Grpc.AspNetCore, Microsoft.AspNetCore.TestHost) are not part of what is shipped.

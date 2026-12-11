@@ -195,6 +195,27 @@ public sealed class RemoteSettings
 
     /// <summary>The PEM file of the private key of <see cref="ClientCertificate"/>.</summary>
     public string? ClientKey { get; init; }
+
+    /// <summary>
+    /// The region of an <c>s3://</c> bucket; default: the AWS chain's (<c>AWS_REGION</c>, the profile). Credentials
+    /// always come from the AWS chain, never from MODULE.csx.
+    /// </summary>
+    public string? Region { get; init; }
+
+    /// <summary>
+    /// The endpoint of an S3-compatible store (MinIO, Cloudflare R2, GCS interoperability) for <c>s3://</c>, over
+    /// <c>https://</c> (<c>http://</c> only on this machine); default: AWS.
+    /// </summary>
+    public string? Endpoint { get; init; }
+
+    /// <summary>How long a <c>redis://</c> or <c>rediss://</c> cache keeps what is written; default: as long as Redis does.</summary>
+    public TimeSpan? TimeToLive { get; init; }
+
+    /// <summary>
+    /// The largest blob a <c>redis://</c> or <c>rediss://</c> cache stores; a larger one is not stored, and the build
+    /// says so once. Default: 4 MiB.
+    /// </summary>
+    public ByteSize? MaxBlobSize { get; init; }
 }
 
 /// <summary>A service at a URL.</summary>
@@ -232,12 +253,17 @@ public sealed class Remote
             "http" => parsed.IsLoopback,
             "grpc" => true,
             "grpc+unix" => parsed.AbsolutePath.Length > 1,
+            "s3" => parsed.Host.Length > 0,
+            "redis" or "rediss" => parsed.Host.Length > 0,
             _ => false,
         };
         if (!taken)
         {
-            throw new DslException($"'{url}' is not an https://, grpcs://, grpc:// or grpc+unix:// URL (http:// only on this machine)");
+            throw new DslException(
+                $"'{url}' is not an https://, grpcs://, grpc://, grpc+unix://, s3://<bucket>, redis:// or rediss:// URL (http:// only on this machine)");
         }
+
+        CheckStore(url, parsed, settings);
 
         if (parsed.Scheme == "grpc" && (settings.Token is { Length: > 0 } || settings.ClientCertificate is not null))
         {
@@ -255,6 +281,78 @@ public sealed class Remote
         }
 
         return new Remote(parsed, settings);
+    }
+
+    // What an s3:// or redis:// cache takes, and what its settings may not say.
+    private static void CheckStore(string url, Uri parsed, RemoteSettings settings)
+    {
+        if (parsed.Scheme != "s3" && (settings.Region is not null || settings.Endpoint is not null))
+        {
+            throw new DslException($"Region and Endpoint are for an s3:// cache, not '{url}'");
+        }
+
+        if (parsed.Scheme is not ("redis" or "rediss") && (settings.TimeToLive is not null || settings.MaxBlobSize is not null))
+        {
+            throw new DslException($"TimeToLive and MaxBlobSize are for a redis:// or rediss:// cache, not '{url}'");
+        }
+
+        if (parsed.Scheme == "s3")
+        {
+            CheckS3(url, settings);
+        }
+        else if (parsed.Scheme is "redis" or "rediss")
+        {
+            CheckRedis(url, parsed, settings);
+        }
+    }
+
+    private static void CheckS3(string url, RemoteSettings settings)
+    {
+        if (settings.Token is not null || settings.ClientCertificate is not null)
+        {
+            throw new DslException($"'{url}' signs in with the AWS chain (environment, profile, instance role), never with a Token or a client certificate of MODULE.csx");
+        }
+
+        if (settings.Endpoint is { } endpoint && !IsEndpoint(endpoint))
+        {
+            throw new DslException($"the Endpoint of '{url}' is an https:// URL (http:// only on this machine), not '{endpoint}'");
+        }
+    }
+
+    private static bool IsEndpoint(string endpoint) =>
+        Uri.TryCreate(endpoint, UriKind.Absolute, out var at) && (at.Scheme == "https" || (at.Scheme == "http" && at.IsLoopback));
+
+    private static void CheckRedis(string url, Uri parsed, RemoteSettings settings)
+    {
+        if (parsed.AbsolutePath is not ("/" or "") || parsed.UserInfo.Length > 0)
+        {
+            throw new DslException($"'{url}' is redis://host:port or rediss://host:port; a password goes in Token");
+        }
+
+        if (parsed.Scheme == "redis" && settings.Token is { Length: > 0 })
+        {
+            throw new DslException($"'{url}' has no TLS, so a Token would travel in the clear; use rediss://");
+        }
+
+        if (settings.ClientCertificate is not null)
+        {
+            throw new DslException($"'{url}' takes no client certificate; a password goes in Token");
+        }
+
+        CheckRedisLimits(url, settings);
+    }
+
+    private static void CheckRedisLimits(string url, RemoteSettings settings)
+    {
+        if (settings.TimeToLive is { } ttl && ttl < TimeSpan.FromSeconds(1))
+        {
+            throw new DslException($"the TimeToLive of '{url}' is at least one second");
+        }
+
+        if (settings.MaxBlobSize is { } max && (max.Bytes < 1 || max.Bytes > 512L * 1024 * 1024))
+        {
+            throw new DslException($"the MaxBlobSize of '{url}' is from 1 byte to 512 MiB, the most Redis keeps under one key");
+        }
     }
 }
 

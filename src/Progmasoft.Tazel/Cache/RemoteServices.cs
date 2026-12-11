@@ -18,13 +18,23 @@ internal static class RemoteServices
     /// The cache at <paramref name="remote"/>: Bazel's HTTP cache for <c>https://</c> and <c>http://</c>, a REAPI cache for
     /// <c>grpcs://</c>, <c>grpc://</c> and <c>grpc+unix://</c>.
     /// </summary>
-    public static IRemoteStore OpenStore(Remote remote, RemoteOptions? options = null)
+    public static IRemoteStore OpenStore(Remote remote, RemoteOptions? options = null, Action<string>? said = null)
     {
         ArgumentNullException.ThrowIfNull(remote);
         options ??= RemoteOptions.None;
         if (GrpcChannel.IsGrpc(remote.Url))
         {
             return new ReapiStore(OpenReapi(remote, options.CacheHeaders, options.Timeout));
+        }
+
+        if (remote.Url.Scheme == "s3")
+        {
+            return OpenS3(remote, options);
+        }
+
+        if (remote.Url.Scheme is "redis" or "rediss")
+        {
+            return OpenRedis(remote, options, said);
         }
 
         var certificate = ClientCertificateOf(remote.Settings);
@@ -36,6 +46,30 @@ internal static class RemoteServices
                 SslOptions = { ClientCertificates = [certificate] },
             }, options.CacheHeaders, options.Timeout);
     }
+
+    // s3://bucket/prefix: the prefix, if any, ends with a slash before ac/ and cas/.
+    private static BlobStore OpenS3(Remote remote, RemoteOptions options)
+    {
+        var settings = remote.Settings;
+        var prefix = remote.Url.AbsolutePath.Trim('/');
+        return new BlobStore(new S3Blobs(S3Blobs.Client(settings.Region, settings.Endpoint, options.Timeout), remote.Url.Host),
+            $"s3://{remote.Url.Host}", '/', prefix.Length == 0 ? "" : prefix + "/");
+    }
+
+    private static BlobStore OpenRedis(Remote remote, RemoteOptions options, Action<string>? said)
+    {
+        if (remote.Url.Scheme == "redis")
+        {
+            said?.Invoke($"{remote.Url} carries the cache without TLS: use it on a network you trust, or rediss://");
+        }
+
+        var settings = remote.Settings;
+        return new BlobStore(new RedisBlobs(RedisBlobs.Connect(remote.Url, settings.Token, options.Timeout), settings.TimeToLive),
+            remote.Url.Host, ':', maxBlobSize: settings.MaxBlobSize?.Bytes ?? DefaultMaxBlobSize, said: said);
+    }
+
+    /// <summary>The largest blob a Redis cache stores without a MaxBlobSize of its own: 4 MiB, since Redis is memory.</summary>
+    public const long DefaultMaxBlobSize = 4L * 1024 * 1024;
 
     /// <summary>The REAPI client of <paramref name="remote"/>, which must be a gRPC address.</summary>
     public static ReapiClient OpenReapi(Remote remote) => OpenReapi(remote, [], null);
@@ -82,6 +116,10 @@ internal static class RemoteServices
             Instance = settings.Instance,
             ClientCertificate = same ? settings.ClientCertificate : null,
             ClientKey = same ? settings.ClientKey : null,
+            Region = address.Scheme == module.Url.Scheme ? settings.Region : null,
+            Endpoint = same ? settings.Endpoint : null,
+            TimeToLive = address.Scheme == module.Url.Scheme ? settings.TimeToLive : null,
+            MaxBlobSize = address.Scheme == module.Url.Scheme ? settings.MaxBlobSize : null,
         };
     }
 

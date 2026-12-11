@@ -908,11 +908,15 @@ internal static class CommandMakers
     }
 
     /// <summary>The address of <paramref name="option"/>: an absolute URL; what its scheme allows is checked with its settings.</summary>
+    // A cache may also be an S3 bucket or a Redis server; an executor speaks REAPI only.
     private static Uri? RemoteAddress(string? text, string option) =>
         text is null ? null
-        : Uri.TryCreate(text, UriKind.Absolute, out var address) && address.Scheme is "https" or "http" or "grpcs" or "grpc" or "grpc+unix"
+        : Uri.TryCreate(text, UriKind.Absolute, out var address) && (address.Scheme is "https" or "http" or "grpcs" or "grpc" or "grpc+unix" ||
+            (option == "--remote-cache" && address.Scheme is "s3" or "redis" or "rediss"))
             ? address
-            : throw new CommandLineException($"{option} takes an https://, grpcs://, grpc:// or grpc+unix:// URL, not '{text}'");
+            : throw new CommandLineException(option == "--remote-cache"
+                ? $"{option} takes an https://, grpcs://, grpc://, grpc+unix://, s3://, redis:// or rediss:// URL, not '{text}'"
+                : $"{option} takes a grpcs://, grpc:// or grpc+unix:// URL, not '{text}'");
 
     private static Command MakeShellCompletion(ScannedCommand scanned, OutputOptions output)
     {

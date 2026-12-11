@@ -32,7 +32,8 @@ internal static class Help
                                         --no//pkg:name, and --@dep//pkg:name=value; never whitespace-separated)
         A list of values goes after = or : without spaces (--feature=asan,lto); \, is a comma of a value.
         Remote options of build, run, test and coverage:
-          --remote-cache <url>          the remote cache of this command: https:// (HTTP) or grpcs:// (REAPI)
+          --remote-cache <url>          the remote cache of this command: https:// (HTTP), grpcs:// (REAPI),
+                                        s3://<bucket>[/<prefix>], redis:// or rediss://
           --remote-executor <url>       the REAPI executor of this command: grpcs://, grpc:// or grpc+unix://
           --noremote                    neither a remote cache nor a remote executor
           --remote-download-outputs all|toplevel
