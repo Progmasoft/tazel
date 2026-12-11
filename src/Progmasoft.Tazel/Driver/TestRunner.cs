@@ -91,20 +91,7 @@ internal sealed class TestRunner(
     public async Task<IReadOnlyList<TestOutcome>> RunAsync(
         IReadOnlyList<(ProjectTarget Target, TargetProducts Products, bool Built)> tests, CancellationToken cancel)
     {
-        // The filters choose the tests, and the test history chooses among them and their order.
-        tests = tests.Where(t => this.test.Selects((ITestSettings)t.Target.Settings, t.Target.Settings.Tags)).ToList();
-        if (this.test.OnlyFailed)
-        {
-            tests = tests.Where(t => FailedLast(t.Target)).ToList();
-            if (tests.Count == 0)
-            {
-                reporter.Status("no test of these labels failed in its last run");
-            }
-        }
-        else if (this.test.FailedFirst)
-        {
-            tests = tests.OrderBy(t => FailedLast(t.Target) ? 0 : 1).ToList();
-        }
+        tests = Choose(tests);
 
         // Streamed output comes from one test at a time, so the lines of two tests never mix.
         var capacity = this.test.Output == TestOutputMode.Streamed ? 1 : Math.Max(1, this.test.LocalJobs ?? jobs);
@@ -163,6 +150,27 @@ internal sealed class TestRunner(
         }
 
         return outcomes.OrderBy(o => o.Label, StringComparer.Ordinal).ToList();
+    }
+
+    /// <summary>The tests the filters choose, and among them the ones the test history chooses, in its order.</summary>
+    private List<(ProjectTarget Target, TargetProducts Products, bool Built)> Choose(
+        IReadOnlyList<(ProjectTarget Target, TargetProducts Products, bool Built)> tests)
+    {
+        var chosen = tests.Where(t => test.Selects((ITestSettings)t.Target.Settings, t.Target.Settings.Tags)).ToList();
+        if (test.OnlyFailed)
+        {
+            chosen = chosen.Where(t => FailedLast(t.Target)).ToList();
+            if (chosen.Count == 0)
+            {
+                reporter.Status("no test of these labels failed in its last run");
+            }
+        }
+        else if (test.FailedFirst)
+        {
+            chosen = [.. chosen.OrderBy(t => FailedLast(t.Target) ? 0 : 1)];
+        }
+
+        return chosen;
     }
 
     /// <summary>The file that records a test whose last run failed.</summary>
