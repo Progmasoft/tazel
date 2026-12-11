@@ -208,10 +208,8 @@ internal sealed class GrpcChannel : IDisposable
     internal static SocketsHttpHandler MakeHandler(string? socket, X509Certificate2? clientCertificate, int? maxConnections = null,
         Uri? proxy = null)
     {
-        if (proxy is { Scheme: "unix" })
-        {
-            socket = proxy.AbsolutePath;
-        }
+        // A proxy on a Unix socket takes every connection, as grpc+unix:// does.
+        var path = proxy is { Scheme: "unix" } ? proxy.AbsolutePath : socket;
 
         var handler = new SocketsHttpHandler
         {
@@ -236,14 +234,14 @@ internal sealed class GrpcChannel : IDisposable
             handler.UseProxy = true;
         }
 
-        if (socket is not null)
+        if (path is not null)
         {
             handler.ConnectCallback = async (_, cancel) =>
             {
                 var connection = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
                 try
                 {
-                    await connection.ConnectAsync(new UnixDomainSocketEndPoint(socket), cancel).ConfigureAwait(false);
+                    await connection.ConnectAsync(new UnixDomainSocketEndPoint(path), cancel).ConfigureAwait(false);
                     return new NetworkStream(connection, ownsSocket: true);
                 }
                 catch
