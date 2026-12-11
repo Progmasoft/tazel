@@ -718,10 +718,11 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
             CheckRemoteRequired(distinctGoals, execution, actionCache);
         }
 
+        using var load = LoadMonitorOf(flags);
         var executor = new Executor(first.Options.Jobs, first.Options.KeepGoing || kind is BuildKind.Test or BuildKind.Coverage,
             actionCache, reporter, remoteActions, first.Options.CachePolicy,
             first.Planner.Layout.Full($"{ModuleFiles.StateDirectory}/forced"), reasons, timeline, graph, execution,
-            flags.RemoteJobs ?? 64);
+            flags.RemoteJobs ?? 64, LoadGateOf(flags, first.Options, load));
         bool succeeded;
         try
         {
@@ -785,6 +786,29 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
             outcome.Status is TestStatus.Passed or TestStatus.Cached or TestStatus.Flaky or TestStatus.NotTested);
         return passed && allReported ? 0 : 1;
     }
+
+    // The monitor of the machine's load under --cpu-load-scheduling or --memory-load-scheduling; null without them, or
+    // where the load is not measured, which is said.
+    private MachineLoad? LoadMonitorOf(BuildFlags flags)
+    {
+        if (!flags.CpuLoadScheduling && !flags.MemoryLoadScheduling)
+        {
+            return null;
+        }
+
+        if (!MachineLoad.Measurable)
+        {
+            reporter.Warning("this system's load is not measured, so --cpu-load-scheduling and --memory-load-scheduling do nothing here");
+        }
+
+        return MachineLoad.Start();
+    }
+
+    private static LoadGate? LoadGateOf(BuildFlags flags, BuildOptions options, MachineLoad? load) =>
+        load is null
+            ? null
+            : new LoadGate(load, flags.CpuLoadScheduling, options.Resources.FirstOrDefault(limit => limit.Name == "CPU")?.Amount ?? Environment.ProcessorCount,
+                flags.MemoryLoadScheduling, options.Resources.FirstOrDefault(limit => limit.Name == "Memory")?.Amount ?? long.MaxValue);
 
     /// <summary>
     /// The limits of <c>--local-resources</c>: the defaults, then <c>tazel_options.txt</c>, then the command line,
@@ -914,10 +938,11 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
             CheckRemoteRequired(goals, execution, actionCache);
         }
 
+        using var load = LoadMonitorOf(flags);
         var executor = new Executor(buildOptions.Jobs, buildOptions.KeepGoing || kind is BuildKind.Test or BuildKind.Coverage,
             actionCache, reporter, remoteActions, buildOptions.CachePolicy,
             planner.Layout.Full($"{ModuleFiles.StateDirectory}/forced"), reasons, timeline, graph, execution,
-            flags.RemoteJobs ?? 64);
+            flags.RemoteJobs ?? 64, LoadGateOf(flags, buildOptions, load));
         bool succeeded;
         try
         {

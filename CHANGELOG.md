@@ -5,6 +5,8 @@
 
 ## Unreleased
 
+- `--cpu-load-scheduling` and `--memory-load-scheduling`: local actions start by the machine's measured load, under
+  the `CPU` and `Memory` of `--local-resources` (Linux and Windows).
 - `--io-priority normal|low|idle` for the disk work of Tazel and of what it starts (Linux `ioprio_set`, macOS
   `setiopolicy_np`, Windows priority class).
 - `--remote-retries`, `--[no]remote-local-fallback`, `--remote-default-exec-properties`, `--remote-max-connections`,

@@ -735,6 +735,8 @@ internal static class CommandMakers
         var flags = new BuildFlags
         {
             LocalResources = resources,
+            CpuLoadScheduling = scanned.Has("cpu-load-scheduling"),
+            MemoryLoadScheduling = scanned.Has("memory-load-scheduling"),
             IoPriority = scanned.Last("io-priority") switch
             {
                 "low" => Driver.IoPriorityLevel.Low,
