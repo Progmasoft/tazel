@@ -56,6 +56,9 @@ internal sealed record BuildFlags
 
     public int? Jobs { get; init; }
 
+    /// <summary><c>--io-priority</c>: the I/O priority of Tazel and of what it starts.</summary>
+    public Driver.IoPriorityLevel IoPriority { get; init; }
+
     /// <summary>The <c>--remote-*</c> options over MODULE.csx's remotes.</summary>
     public Cache.RemoteOptions Remote { get; init; } = Cache.RemoteOptions.None;
 

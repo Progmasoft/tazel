@@ -16,6 +16,7 @@ internal static class Help
                                         module, or MODULE.csx short name(s); default: tazel_options.txt, else
                                         this machine's
           --jobs <n>                    how many actions run at once; default: MODULE.csx, else the processors
+          --io-priority normal|low|idle the I/O priority of Tazel and what it starts; default: normal
           --local-resources Name=Value  what local actions may use at once: CPU, Memory or a declared resource;
                                         CPU=host-cpus-1, Memory=host-ram*0.5, GPU=2 (tazel_options.txt too)
           --keep-going                  go on with what does not depend on a failed action
