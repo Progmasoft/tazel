@@ -244,15 +244,25 @@ internal sealed class ActionStore : IDisposable
 
     /// <summary>Records the pass of a test, or forgets it when <paramref name="key"/> is null; its failure stays as it was.</summary>
     public void WritePass(string configuration, string label, string? key) =>
-        WriteTest(configuration, label, (object?)key ?? DBNull.Value,
-            "UPDATE tests SET passed = $value WHERE configuration = $configuration AND label = $label");
+        WriteTest(configuration, label, setPassed: true, (object?)key ?? DBNull.Value, setFailed: false, 0);
 
     /// <summary>Records whether the last run of a test failed; its pass stays as it was.</summary>
     public void WriteFailed(string configuration, string label, bool failed) =>
-        WriteTest(configuration, label, failed ? 1 : 0,
-            "UPDATE tests SET failed = $value WHERE configuration = $configuration AND label = $label");
+        WriteTest(configuration, label, setPassed: false, DBNull.Value, setFailed: true, failed ? 1 : 0);
 
-    private void WriteTest(string configuration, string label, object value, string update)
+    // Sets the columns asked for and keeps the other; a record that holds neither a pass nor a failure says nothing,
+    // so it goes.
+    private const string WriteTestSql = """
+        INSERT INTO tests (configuration, label, passed, failed, recorded_at)
+            VALUES ($configuration, $label, CASE WHEN $setPassed THEN $passed END, CASE WHEN $setFailed THEN $failed ELSE 0 END, $at)
+            ON CONFLICT (configuration, label) DO UPDATE SET
+                passed = CASE WHEN $setPassed THEN $passed ELSE passed END,
+                failed = CASE WHEN $setFailed THEN $failed ELSE failed END,
+                recorded_at = $at;
+        DELETE FROM tests WHERE configuration = $configuration AND label = $label AND passed IS NULL AND failed = 0;
+        """;
+
+    private void WriteTest(string configuration, string label, bool setPassed, object passed, bool setFailed, int failed)
     {
         lock (_gate)
         {
@@ -260,15 +270,13 @@ internal sealed class ActionStore : IDisposable
             using var transaction = connection.BeginTransaction();
             using var command = connection.CreateCommand();
             command.Transaction = transaction;
-            // A record that holds neither a pass nor a failure says nothing, so it goes.
-            command.CommandText = string.Join("; ",
-                "INSERT INTO tests (configuration, label, passed, failed, recorded_at) VALUES ($configuration, $label, NULL, 0, $at) " +
-                "ON CONFLICT (configuration, label) DO UPDATE SET recorded_at = $at",
-                update,
-                "DELETE FROM tests WHERE configuration = $configuration AND label = $label AND passed IS NULL AND failed = 0");
+            command.CommandText = WriteTestSql;
             command.Parameters.AddWithValue("$configuration", configuration);
             command.Parameters.AddWithValue("$label", label);
-            command.Parameters.AddWithValue("$value", value);
+            command.Parameters.AddWithValue("$setPassed", setPassed ? 1 : 0);
+            command.Parameters.AddWithValue("$passed", passed);
+            command.Parameters.AddWithValue("$setFailed", setFailed ? 1 : 0);
+            command.Parameters.AddWithValue("$failed", failed);
             command.Parameters.AddWithValue("$at", DateTimeOffset.UtcNow.ToUnixTimeSeconds());
             command.ExecuteNonQuery();
             transaction.Commit();
