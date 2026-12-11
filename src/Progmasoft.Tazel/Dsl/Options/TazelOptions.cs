@@ -102,9 +102,41 @@ public sealed class TazelOptionsException : Exception
     }
 }
 
+/// <summary>Which layers of <c>tazel_options.txt</c> a command does not read.</summary>
+[Flags]
+public enum SkippedOptions
+{
+    /// <summary>Every layer is read.</summary>
+    None = 0,
+
+    /// <summary><c>--nouser-options</c>: not the user's, in <c>$TAZEL_HOME/User/</c>.</summary>
+    User = 1,
+
+    /// <summary>
+    /// <c>--noproject-options</c>: none of the others: the directories above, this machine's for the project in
+    /// <c>$TAZEL_HOME/Projects/</c>, and the current directory's.
+    /// </summary>
+    Project = 2,
+
+    /// <summary><c>--nooptions</c>: none.</summary>
+    All = User | Project,
+}
+
 /// <summary>Reads and finds <c>tazel_options.txt</c>.</summary>
 public static class TazelOptionsFile
 {
+    private static readonly System.Threading.AsyncLocal<SkippedOptions> SkippedLayers = new();
+
+    /// <summary>
+    /// The layers of <c>tazel_options.txt</c> the running command does not read, from <c>--nouser-options</c>,
+    /// <c>--noproject-options</c> and <c>--nooptions</c>; it holds for the asynchronous flow that sets it.
+    /// </summary>
+    public static SkippedOptions Skipped
+    {
+        get => SkippedLayers.Value;
+        set => SkippedLayers.Value = value;
+    }
+
     private const int MinMemory = 256;
     private const int MaxMemory = 1_048_576;
     private const int MaxCpus = 256;
@@ -227,7 +259,10 @@ public static class TazelOptionsFile
         IReadOnlyList<Configuration.Layer> layers;
         try
         {
-            layers = Configuration.ConfigurationLayers.For(TazelOptions.FileName, directory);
+            var skipped = Skipped;
+            layers = Configuration.ConfigurationLayers.For(TazelOptions.FileName, directory)
+                .Where(layer => !skipped.HasFlag(layer.Kind == Configuration.LayerKind.User ? SkippedOptions.User : SkippedOptions.Project))
+                .ToList();
         }
         catch (Configuration.ConfigurationHomeException error)
         {

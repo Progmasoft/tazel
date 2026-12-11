@@ -5,6 +5,8 @@
 
 ## Unreleased
 
+- `--nouser-options`, `--noproject-options` and `--nooptions` leave the user's, the other or every layer of
+  `tazel_options.txt` unread, for any command.
 - Renamed options, after Bazel's spelling of negations (`--no<name>`): `--no-cache` is `--nocache`, `--no-remote` is
   `--noremote`, `--no-feature <name>` is `--nofeature <name>`, and `--remote-download` is `--remote-download-outputs`.
   The old names keep working through 0.8.x and 0.9.x with a warning, and are removed in 1.0.0.

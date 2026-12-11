@@ -65,6 +65,8 @@ internal static class Program
             reporter.Warning(warning);
         }
 
+        // Before anything reads tazel_options.txt, the dotnet-settings of ApplyDotnetSettings included.
+        Dsl.Options.TazelOptionsFile.Skipped = command.SkippedOptions;
         try
         {
             ApplyDotnetSettings(command, directory);

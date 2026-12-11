@@ -130,6 +130,9 @@ internal abstract record Command(OutputOptions Output)
 
     /// <summary>What the command line itself warns of, such as an option written by its deprecated name.</summary>
     public IReadOnlyList<string> Warnings { get; init; } = [];
+
+    /// <summary>The layers of <c>tazel_options.txt</c> the command does not read.</summary>
+    public Dsl.Options.SkippedOptions SkippedOptions { get; init; }
 }
 
 internal sealed record BuildCommand(OutputOptions Output, IReadOnlyList<string> Labels, BuildFlags Flags) : Command(Output);

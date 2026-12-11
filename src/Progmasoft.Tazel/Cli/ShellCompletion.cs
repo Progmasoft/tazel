@@ -29,6 +29,9 @@ internal static class ShellCompletion
         "--progress",
         "--quiet",
         "--dotnet-settings",
+        "--nouser-options",
+        "--noproject-options",
+        "--nooptions",
         "--message-format",
         "--help",
         "-h",
@@ -371,6 +374,9 @@ internal static class ShellCompletion
         sb.AppendLine("        '--progress[Progress output]:when:(always auto never)'");
         sb.AppendLine("        '--quiet[Suppress status output]'");
         sb.AppendLine("        '--dotnet-settings[Set .NET runtime settings]:settings:'");
+        sb.AppendLine("        '--nouser-options[Do not read the user tazel_options.txt]'");
+        sb.AppendLine("        '--noproject-options[Do not read the project tazel_options.txt files]'");
+        sb.AppendLine("        '--nooptions[Read no tazel_options.txt]'");
         sb.AppendLine("        '--message-format[Message output format]:format:(rich-stdio script-friendly-stdio jsonl xml)'");
         sb.AppendLine("        '(-h --help)'{-h,--help}'[Show help]'");
         sb.AppendLine("    )");

@@ -65,6 +65,9 @@ internal static class FishPowerShellCompletions
         AppendFishValueOption(sb, null, "progress", "always auto never", "Progress output");
         sb.AppendLine("complete -c tazel -l quiet -d 'Suppress status output'");
         AppendFishValueOption(sb, null, "dotnet-settings", null, "Set .NET runtime settings");
+        sb.AppendLine("complete -c tazel -l nouser-options -d 'Do not read the user tazel_options.txt'");
+        sb.AppendLine("complete -c tazel -l noproject-options -d 'Do not read the project tazel_options.txt files'");
+        sb.AppendLine("complete -c tazel -l nooptions -d 'Read no tazel_options.txt'");
         AppendFishValueOption(sb, null, "message-format", "rich-stdio script-friendly-stdio jsonl xml", "Message output format");
         sb.AppendLine("complete -c tazel -s h -l help -d 'Show help'");
         sb.AppendLine();
