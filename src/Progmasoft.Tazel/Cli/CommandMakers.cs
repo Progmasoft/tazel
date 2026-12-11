@@ -608,6 +608,10 @@ internal static class CommandMakers
                     },
                     _ => Driver.TestCacheResults.Auto,
                 },
+                FailedFirst = scanned.Has("test-failed-first"),
+                OnlyFailed = scanned.Has("test-only-failed"),
+                Tags = scanned.Last("test-tag-filters") is { } tags ? Driver.TestOptions.ParseTagFilters(tags) : ([], []),
+                Sizes = scanned.Last("test-size-filters") is { } sizes ? Driver.TestOptions.ParseSizeFilters(sizes) : ([], []),
             };
         }
         catch (FormatException error)

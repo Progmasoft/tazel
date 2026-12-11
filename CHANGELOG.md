@@ -16,6 +16,8 @@
 - `--test-output summary|errors|all|streamed`, `--test-summary short|terse|detailed|none`,
   `--test-keep-going`/`--notest-keep-going` and `--cache-test-results auto|yes|no`/`--nocache-test-results` for `test`
   and `coverage`.
+- `--test-failed-first` and `--test-only-failed` choose and order tests by whether their last run failed;
+  `--test-tag-filters` and `--test-size-filters` choose them by tag and size, as Bazel's options of those names.
 
 ## 0.7.0 - 2026-12-07
 
