@@ -23,11 +23,12 @@ public sealed class TestRunOptionsTests
         var test = Of("--test-arg", "--gtest_brief=1", "--test-arg=a,b", "--test-env", "FOO=bar=baz", "--test-env=HOME_DIR",
             "--test-filter", "Suite.*", "--test-timeout=30", "--local-test-jobs:2");
         Assert.Equal(["--gtest_brief=1", "a,b"], test.Arguments);
-        Assert.Equal([("FOO", (string?)"bar=baz"), ("HOME_DIR", null)], test.Environment);
+        (string Name, string? Value)[] environment = [("FOO", "bar=baz"), ("HOME_DIR", null)];
+        Assert.Equal(environment, test.Environment);
         Assert.Equal("Suite.*", test.Filter);
         Assert.Equal([TimeSpan.FromSeconds(30)], test.Timeouts);
         Assert.Equal(2, test.LocalJobs);
-        Assert.Same(TestOptions.None.Arguments, TestOptions.None.Arguments);
+        Assert.Empty(TestOptions.None.Arguments);
         Assert.Empty(Of().Arguments);
         Assert.Null(Of().Filter);
     }
