@@ -5,6 +5,10 @@
 
 ## Unreleased
 
+- Remote caches in S3 (`s3://<bucket>/<prefix>`, with `Region` and `Endpoint` for S3-compatible stores, credentials from
+  the AWS chain) and in Redis (`redis://`, `rediss://`, with `TimeToLive` and `MaxBlobSize`), spoken directly through
+  AWSSDK.S3 and StackExchange.Redis. `tazel license` now lists Google.Protobuf, Grpc.Net.Client and the two new
+  libraries, and gives Lzma.Net's license (0BSD) and project correctly.
 - `--remote-instance-name`, `--remote-header`, `--remote-cache-header`, `--remote-exec-header`, `--remote-timeout`,
   `--[no]remote-accept-cached` and `--[no]remote-upload-local-results` over MODULE.csx's remotes; the last two never turn on
   what MODULE.csx turns off.

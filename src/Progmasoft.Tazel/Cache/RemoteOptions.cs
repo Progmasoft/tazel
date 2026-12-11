@@ -64,6 +64,10 @@ internal sealed record RemoteOptions
             Instance = Instance ?? settings.Instance,
             ClientCertificate = settings.ClientCertificate,
             ClientKey = settings.ClientKey,
+            Region = settings.Region,
+            Endpoint = settings.Endpoint,
+            TimeToLive = settings.TimeToLive,
+            MaxBlobSize = settings.MaxBlobSize,
         });
     }
 

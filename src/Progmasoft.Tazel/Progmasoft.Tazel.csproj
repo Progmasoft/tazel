@@ -27,6 +27,8 @@
     <PackageReference Include="Spectre.Console" />
     <PackageReference Include="Google.Protobuf" />
     <PackageReference Include="Grpc.Net.Client" />
+    <PackageReference Include="AWSSDK.S3" />
+    <PackageReference Include="StackExchange.Redis" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Scripting" />
     <PackageReference Include="NuGet.Versioning" />
     <PackageReference Include="Lzma.Net" />

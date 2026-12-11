@@ -690,7 +690,7 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
         var cacheRemote = RemoteOf(flags.NoRemote, flags.RemoteCache, cacheSettings?.Remote, "--remote-cache", flags.Remote);
         var executorRemote = RemoteOf(flags.NoRemote, flags.RemoteExecutor, first.Workspace.Main.Globals.execution?.Settings.Remote,
             "--remote-executor", flags.Remote);
-        using var remoteCache = cacheRemote is null ? null : Cache.RemoteServices.OpenStore(cacheRemote, flags.Remote);
+        using var remoteCache = cacheRemote is null ? null : Cache.RemoteServices.OpenStore(cacheRemote, flags.Remote, reporter.Warning);
         var remoteActions = remoteCache is null ? null : RemoteActionsOf(remoteCache, cacheRemote!.Settings, digests);
         using var executorClient = executorRemote is null
             ? null
@@ -884,7 +884,7 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
         var cacheRemote = RemoteOf(flags.NoRemote, flags.RemoteCache, cacheSettings?.Remote, "--remote-cache", flags.Remote);
         var executorRemote = RemoteOf(flags.NoRemote, flags.RemoteExecutor, workspace.Main.Globals.execution?.Settings.Remote,
             "--remote-executor", flags.Remote);
-        using var remoteCache = cacheRemote is null ? null : Cache.RemoteServices.OpenStore(cacheRemote, flags.Remote);
+        using var remoteCache = cacheRemote is null ? null : Cache.RemoteServices.OpenStore(cacheRemote, flags.Remote, reporter.Warning);
         var remoteActions = remoteCache is null ? null : RemoteActionsOf(remoteCache, cacheRemote!.Settings, digests);
         using var executorClient = executorRemote is null
             ? null
