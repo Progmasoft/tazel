@@ -31,6 +31,9 @@ internal enum TestStatus
     Failed,
     TimedOut,
     Flaky,
+
+    /// <summary>Its runs under <c>--runs-per-test</c> disagreed: some passed and some failed. It counts as failed.</summary>
+    Inconsistent,
     NotBuilt,
 
     /// <summary>Built for a target platform that cannot run on this host without a runner.</summary>
@@ -304,7 +307,7 @@ internal sealed class Reporter : IDisposable
     public void TestSummary(IReadOnlyList<TestOutcome> outcomes)
     {
         ArgumentNullException.ThrowIfNull(outcomes);
-        var failed = outcomes.Count(o => o.Status is TestStatus.Failed or TestStatus.TimedOut or TestStatus.NotBuilt);
+        var failed = outcomes.Count(o => o.Status is TestStatus.Failed or TestStatus.TimedOut or TestStatus.Inconsistent or TestStatus.NotBuilt);
         var notTested = outcomes.Count(o => o.Status == TestStatus.NotTested);
         var passed = outcomes.Count - failed - notTested;
         if (_writer is not null)
@@ -337,6 +340,7 @@ internal sealed class Reporter : IDisposable
                 TestStatus.Passed => "[green]PASSED[/]",
                 TestStatus.Cached => "[green]PASSED[/] [grey](cached)[/]",
                 TestStatus.Flaky => "[yellow]FLAKY[/]",
+                TestStatus.Inconsistent => "[red]FLAKY[/] [grey](runs disagree)[/]",
                 TestStatus.TimedOut => "[red]TIMEOUT[/]",
                 TestStatus.NotBuilt => "[red]NOT BUILT[/]",
                 TestStatus.NotTested => "[yellow]BUILT, NOT TESTED[/]",
@@ -448,6 +452,7 @@ internal sealed class Reporter : IDisposable
         TestStatus.Passed => "passed",
         TestStatus.Cached => "cached",
         TestStatus.Flaky => "flaky",
+        TestStatus.Inconsistent => "flaky-failed",
         TestStatus.TimedOut => "timed-out",
         TestStatus.NotBuilt => "not-built",
         TestStatus.NotTested => "built-not-tested",

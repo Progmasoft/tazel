@@ -128,7 +128,7 @@ internal sealed class TestRunner(
                 slots.Release(held);
             }
         })).ConfigureAwait(false);
-        foreach (var outcome in outcomes.Where(o => o.Status is TestStatus.Failed or TestStatus.TimedOut))
+        foreach (var outcome in outcomes.Where(o => o.Status is TestStatus.Failed or TestStatus.TimedOut or TestStatus.Inconsistent))
         {
             reporter.TestLog(outcome.Label, outcome.Log);
         }
@@ -151,8 +151,9 @@ internal sealed class TestRunner(
         var runfiles = Runfiles.Prepare(target, products, layout);
         // Keyed by the canonical label within the configuration (Next.md §14.1.1), never by a lossy file name.
         var name = OutputLayout.TestKey(target.Label.ToString());
-        // Coverage needs the run itself, a test tagged no-cache runs every time, and so does every test of --nocache.
-        var key = coverage || noCache || target.Settings.Tags.Contains("no-cache", StringComparer.Ordinal)
+        // Coverage needs the run itself, a test tagged no-cache runs every time, and so does every test of --nocache
+        // and of --runs-per-test, which asks for the runs.
+        var key = coverage || noCache || test.RunsPerTest > 1 || target.Settings.Tags.Contains("no-cache", StringComparer.Ordinal)
             ? null
             : CacheKey(target, settings, products, runfiles);
         var run = new TestRun(target, settings, products, runfiles, layout.Full($"{layout.TestLogs}/{name}"),
@@ -164,9 +165,58 @@ internal sealed class TestRunner(
 
         // --nocache never writes or deletes the recorded pass.
         Forget(run, keepPass: noCache);
-        var attempts = settings.Flaky ? 3 : 1;
         var watch = Stopwatch.StartNew();
         var log = new StringBuilder();
+        var runs = new List<TestStatus>();
+        for (var number = 1; number <= test.RunsPerTest; number++)
+        {
+            if (test.RunsPerTest > 1)
+            {
+                log.Append(CultureInfo.InvariantCulture, $"--- run {number} of {test.RunsPerTest} ---\n");
+            }
+
+            runs.Add(await RunAttemptsAsync(run, log, cancel).ConfigureAwait(false));
+        }
+
+        var status = Combine(runs);
+        if (status == TestStatus.Inconsistent)
+        {
+            log.Append(CultureInfo.InvariantCulture,
+                $"--- the runs disagree: {string.Join(", ", runs.Select((s, i) => $"run {i + 1} {(Passing(s) ? "passed" : "failed")}"))} ---\n");
+            await File.WriteAllTextAsync(run.LogFile, log.ToString(), cancel).ConfigureAwait(false);
+        }
+
+        return Passing(status)
+            ? await PassedAsync(run, status, watch.Elapsed, log, cancel).ConfigureAwait(false)
+            : new TestOutcome(run.Label, status, watch.Elapsed, log.ToString());
+    }
+
+    private static bool Passing(TestStatus status) => status is TestStatus.Passed or TestStatus.Flaky;
+
+    /// <summary>
+    /// How the runs of a test end together: all passing is a pass (flaky when one needed a retry), all failing is a
+    /// failure (out of time when every one ran out), and a mix is inconsistent.
+    /// </summary>
+    internal static TestStatus Combine(IReadOnlyList<TestStatus> runs)
+    {
+        ArgumentNullException.ThrowIfNull(runs);
+        if (runs.All(Passing))
+        {
+            return runs.Contains(TestStatus.Flaky) ? TestStatus.Flaky : TestStatus.Passed;
+        }
+
+        if (runs.Any(Passing))
+        {
+            return TestStatus.Inconsistent;
+        }
+
+        return runs.All(s => s == TestStatus.TimedOut) ? TestStatus.TimedOut : TestStatus.Failed;
+    }
+
+    /// <summary>One run of a test: its attempts until one passes; flaky when a later attempt passed.</summary>
+    private async Task<TestStatus> RunAttemptsAsync(TestRun run, StringBuilder log, CancellationToken cancel)
+    {
+        var attempts = test.AttemptsOf(run.Settings);
         var timedOut = false;
         for (var attempt = 1; attempt <= attempts; attempt++)
         {
@@ -175,17 +225,16 @@ internal sealed class TestRunner(
             await File.WriteAllTextAsync(run.LogFile, log.ToString(), cancel).ConfigureAwait(false);
             if (!failed)
             {
-                return await PassedAsync(run, attempt == 1 ? TestStatus.Passed : TestStatus.Flaky, watch.Elapsed, log, cancel)
-                    .ConfigureAwait(false);
+                return attempt == 1 ? TestStatus.Passed : TestStatus.Flaky;
             }
 
             if (attempt < attempts)
             {
-                log.Append(CultureInfo.InvariantCulture, $"--- attempt {attempt} failed; the test is flaky, so it runs again ---\n");
+                log.Append(CultureInfo.InvariantCulture, $"--- attempt {attempt} of {attempts} failed, so the test runs again ---\n");
             }
         }
 
-        return new TestOutcome(run.Label, timedOut ? TestStatus.TimedOut : TestStatus.Failed, watch.Elapsed, log.ToString());
+        return timedOut ? TestStatus.TimedOut : TestStatus.Failed;
     }
 
     /// <summary>Clears what an earlier run left: its logs, and its pass unless <paramref name="keepPass"/>.</summary>
@@ -311,7 +360,7 @@ internal sealed class TestRunner(
         }
 
         text.Append(CultureInfo.InvariantCulture,
-            $"shards {settings.ShardCount}\ntimeout {test.TimeoutOf(settings).Ticks}\nflaky {settings.Flaky}\n");
+            $"shards {settings.ShardCount}\ntimeout {test.TimeoutOf(settings).Ticks}\nattempts {test.AttemptsOf(settings)}\n");
         return Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString())));
     }
 
