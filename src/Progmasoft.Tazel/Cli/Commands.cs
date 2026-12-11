@@ -728,7 +728,7 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
             }
         }
 
-        reporter.TestSummary(allOutcomes);
+        reporter.TestSummary(allOutcomes, slices.Count > 0 ? slices[0].Options.Test.Summary : TestSummaryMode.Short);
         var passed = allOutcomes.All(outcome =>
             outcome.Status is TestStatus.Passed or TestStatus.Cached or TestStatus.Flaky or TestStatus.NotTested);
         return passed && allReported ? 0 : 1;
@@ -987,7 +987,7 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
         var outcomes = await new TestRunner(built.Planner.Layout, built.Options.Jobs, reporter, built.Options.Coverage,
                 built.Options.CachePolicy == CachePolicy.NoCache, built.Options.Platform, test: built.Options.Test)
             .RunAsync(tests, cancel).ConfigureAwait(false);
-        reporter.TestSummary(outcomes);
+        reporter.TestSummary(outcomes, built.Options.Test.Summary);
         var passed = outcomes.All(outcome =>
             outcome.Status is TestStatus.Passed or TestStatus.Cached or TestStatus.Flaky or TestStatus.NotTested);
         var reported = kind != BuildKind.Coverage ||

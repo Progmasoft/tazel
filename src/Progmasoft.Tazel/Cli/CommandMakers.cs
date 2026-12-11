@@ -556,6 +556,10 @@ internal static class CommandMakers
         return new HelpCommand(output, scanned.Positional.FirstOrDefault(), length);
     }
 
+    /// <summary>Which of <paramref name="names"/> was written last, or null when none was.</summary>
+    private static string? LastOf(ScannedCommand scanned, params string[] names) =>
+        scanned.Seen.LastOrDefault(entry => names.Contains(entry.Option.Long, StringComparer.Ordinal)).Option?.Long;
+
     private static Driver.TestOptions TestOptionsOf(ScannedCommand scanned)
     {
         int? localJobs = null;
@@ -577,6 +581,33 @@ internal static class CommandMakers
                 LocalJobs = localJobs,
                 RunsPerTest = scanned.Last("runs-per-test") is { } runs ? Driver.TestOptions.ParseRunsPerTest(runs) : 1,
                 FlakyAttempts = scanned.Last("flaky-test-attempts") is { } attempts ? Driver.TestOptions.ParseFlakyAttempts(attempts) : null,
+                Output = scanned.Last("test-output") switch
+                {
+                    "summary" => Driver.TestOutputMode.Summary,
+                    "all" => Driver.TestOutputMode.All,
+                    "streamed" => Driver.TestOutputMode.Streamed,
+                    _ => Driver.TestOutputMode.Errors,
+                },
+                Summary = scanned.Last("test-summary") switch
+                {
+                    "terse" => Driver.TestSummaryMode.Terse,
+                    "detailed" => Driver.TestSummaryMode.Detailed,
+                    "none" => Driver.TestSummaryMode.None,
+                    _ => Driver.TestSummaryMode.Short,
+                },
+                // The last of a pair wins, as in Bazel.
+                KeepGoing = LastOf(scanned, "test-keep-going", "notest-keep-going") != "notest-keep-going",
+                CacheResults = LastOf(scanned, "cache-test-results", "nocache-test-results") switch
+                {
+                    "nocache-test-results" => Driver.TestCacheResults.No,
+                    "cache-test-results" => scanned.Last("cache-test-results") switch
+                    {
+                        "yes" => Driver.TestCacheResults.Yes,
+                        "no" => Driver.TestCacheResults.No,
+                        _ => Driver.TestCacheResults.Auto,
+                    },
+                    _ => Driver.TestCacheResults.Auto,
+                },
             };
         }
         catch (FormatException error)

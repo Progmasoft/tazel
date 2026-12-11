@@ -13,6 +13,9 @@
   test's cache key, so a test passed with other options runs again.
 - `--runs-per-test <n>` runs each test n times; a test whose runs disagree is reported flaky and fails.
   `--flaky-test-attempts <n>` sets how many attempts each test gets, as Bazel's `--flaky_test_attempts`.
+- `--test-output summary|errors|all|streamed`, `--test-summary short|terse|detailed|none`,
+  `--test-keep-going`/`--notest-keep-going` and `--cache-test-results auto|yes|no`/`--nocache-test-results` for `test`
+  and `coverage`.
 
 ## 0.7.0 - 2026-12-07
 
