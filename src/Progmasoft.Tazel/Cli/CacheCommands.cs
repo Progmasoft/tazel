@@ -41,7 +41,8 @@ internal sealed class CacheChecks(string root)
     /// <summary>The action records of <c>.tazel/state.sqlite3</c>, read without changing the database.</summary>
     public CacheCensus Actions()
     {
-        var leftovers = Files("*.partial").Concat(Files("*.action")).Order(StringComparer.Ordinal).ToList();
+        // Recorded passes were files in testlogs/.passed/ before schema 2.
+        var leftovers = Files("*.partial").Concat(Files("*.action")).Concat(OldPasses()).Order(StringComparer.Ordinal).ToList();
         var path = Path.Combine(_state, ActionStore.FileName);
         if (!File.Exists(path))
         {
@@ -81,42 +82,49 @@ internal sealed class CacheChecks(string root)
     }
 
     /// <summary>
-    /// The recorded passes of tests, in the test logs of every configuration directory: a pass is
-    /// <c>testlogs/.passed/&lt;key&gt;</c>, and the log of the run it records, <c>testlogs/&lt;key&gt;/test.log</c>, must be
-    /// there.
+    /// The recorded passes of tests in <c>.tazel/state.sqlite3</c>: each needs a key that is a SHA-256 digest and the log
+    /// of the run it records, <c>testlogs/&lt;key&gt;/test.log</c> in its configuration directory.
     /// </summary>
     public CacheCensus Tests()
     {
-        var (valid, broken) = (0, new List<BrokenEntry>());
-        foreach (var configuration in OutputLayout.Configurations(_state))
+        var path = Path.Combine(_state, ActionStore.FileName);
+        if (!File.Exists(path) || ActionStore.Problem(path) is not null)
         {
-            var logs = Path.Combine(configuration, OutputLayout.TestLogsDirectory);
-            var passed = Path.Combine(logs, TestRunner.PassedDirectory);
-            if (!Directory.Exists(passed))
+            // Actions() reports a database that does not open.
+            return new CacheCensus(0, 0, [], []);
+        }
+
+        var (valid, broken) = (0, new List<BrokenEntry>());
+        using var store = ActionStore.Open(_state);
+        foreach (var test in store.AllTests().Where(test => test.Passed is not null))
+        {
+            var log = Path.Combine(_state, "out", test.Configuration, OutputLayout.TestLogsDirectory,
+                OutputLayout.TestKey(test.Label), "test.log");
+            var reason = !IsDigest(test.Passed!) ? "its key is not a SHA-256 digest"
+                : !File.Exists(log) ? "the log of the run it records is not there"
+                : null;
+            if (reason is null)
             {
+                valid++;
                 continue;
             }
 
-            foreach (var file in Directory.EnumerateFiles(passed).Order(StringComparer.Ordinal))
+            var (configuration, label) = (test.Configuration, test.Label);
+            broken.Add(new BrokenEntry($"{label} ({configuration})", reason, () =>
             {
-                var key = File.ReadAllText(file);
-                if (!IsDigest(key))
-                {
-                    broken.Add(new BrokenEntry(file, "its key is not a SHA-256 digest"));
-                }
-                else if (!File.Exists(Path.Combine(logs, Path.GetFileName(file), "test.log")))
-                {
-                    broken.Add(new BrokenEntry(file, "the log of the run it records is not there"));
-                }
-                else
-                {
-                    valid++;
-                }
-            }
+                using var writable = ActionStore.Open(_state);
+                writable.WritePass(configuration, label, null);
+            }));
         }
 
         return new CacheCensus(valid, 0, broken, []);
     }
+
+    /// <summary>The files of recorded passes that Tazel before schema 2 kept in <c>testlogs/.passed/</c>.</summary>
+    private IEnumerable<string> OldPasses() => OutputLayout.Configurations(_state)
+        .Select(configuration => Path.Combine(configuration, OutputLayout.TestLogsDirectory, TestRunner.PassedDirectory))
+        .Where(Directory.Exists)
+        .SelectMany(directory => Directory.EnumerateFiles(directory));
 
     /// <summary>The compiled project files in <c>.tazel/scripts</c>.</summary>
     public CacheCensus Scripts()

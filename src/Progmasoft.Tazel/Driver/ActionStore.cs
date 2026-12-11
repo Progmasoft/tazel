@@ -35,8 +35,15 @@ internal readonly record struct RecordedFile(string Path, string Digest, Recorde
 internal sealed record ActionRecord(
     string Id, string Output, string Key, ActionKind Kind, string? Target, IReadOnlyList<RecordedFile> Files);
 
+/// <summary>What is known of a test in one configuration.</summary>
+/// <param name="Configuration">The configuration, <c>&lt;platform&gt;-&lt;mode&gt;[-coverage]/&lt;fingerprint&gt;</c>.</param>
+/// <param name="Label">The canonical label of the test.</param>
+/// <param name="Passed">The key of its last run when that run passed and may stand for the next; null for none.</param>
+/// <param name="Failed">Whether its last run failed.</param>
+internal sealed record TestRecord(string Configuration, string Label, string? Passed, bool Failed);
+
 /// <summary>
-/// The index of action records of a module, <c>.tazel/state.sqlite3</c>. It is a cache: a database of another schema,
+/// The index of action records and test results of a module, <c>.tazel/state.sqlite3</c>. It is a cache: a database of another schema,
 /// or one that is not a database, is replaced by an empty one, and every action runs once. The connection opens on first
 /// use, so a build that reads and writes no record (<c>--nocache</c>) does not touch the file. One connection serves
 /// the whole process, one statement at a time; builds of one module in different processes are kept apart by the state
@@ -45,7 +52,7 @@ internal sealed record ActionRecord(
 internal sealed class ActionStore : IDisposable
 {
     /// <summary>The schema this Tazel reads and writes, as <c>PRAGMA user_version</c>.</summary>
-    public const int Schema = 1;
+    public const int Schema = 2;
 
     /// <summary>The name of the database in the state directory.</summary>
     public const string FileName = "state.sqlite3";
@@ -200,6 +207,80 @@ internal sealed class ActionStore : IDisposable
         }
     }
 
+    /// <summary>The test <paramref name="label"/> of <paramref name="configuration"/>, or null when nothing is known of it.</summary>
+    public TestRecord? ReadTest(string configuration, string label)
+    {
+        lock (_gate)
+        {
+            using var command = Connection().CreateCommand();
+            command.CommandText = "SELECT passed, failed FROM tests WHERE configuration = $configuration AND label = $label";
+            command.Parameters.AddWithValue("$configuration", configuration);
+            command.Parameters.AddWithValue("$label", label);
+            using var reader = command.ExecuteReader();
+            return reader.Read()
+                ? new TestRecord(configuration, label, reader.IsDBNull(0) ? null : reader.GetString(0), reader.GetInt64(1) != 0)
+                : null;
+        }
+    }
+
+    /// <summary>Every test record, ordered by configuration and label.</summary>
+    public IReadOnlyList<TestRecord> AllTests()
+    {
+        lock (_gate)
+        {
+            using var command = Connection().CreateCommand();
+            command.CommandText = "SELECT configuration, label, passed, failed FROM tests ORDER BY configuration, label";
+            using var reader = command.ExecuteReader();
+            var records = new List<TestRecord>();
+            while (reader.Read())
+            {
+                records.Add(new TestRecord(reader.GetString(0), reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetString(2),
+                    reader.GetInt64(3) != 0));
+            }
+
+            return records;
+        }
+    }
+
+    /// <summary>Records the pass of a test, or forgets it when <paramref name="key"/> is null; its failure stays as it was.</summary>
+    public void WritePass(string configuration, string label, string? key) =>
+        WriteTest(configuration, label, setPassed: true, (object?)key ?? DBNull.Value, setFailed: false, 0);
+
+    /// <summary>Records whether the last run of a test failed; its pass stays as it was.</summary>
+    public void WriteFailed(string configuration, string label, bool failed) =>
+        WriteTest(configuration, label, setPassed: false, DBNull.Value, setFailed: true, failed ? 1 : 0);
+
+    private void WriteTest(string configuration, string label, bool setPassed, object passed, bool setFailed, int failed)
+    {
+        lock (_gate)
+        {
+            var connection = Connection();
+            using var transaction = connection.BeginTransaction();
+            using var command = connection.CreateCommand();
+            command.Transaction = transaction;
+            // Sets the columns asked for and keeps the other; a record that holds neither a pass nor a failure says
+            // nothing, so it goes.
+            command.CommandText = """
+                INSERT INTO tests (configuration, label, passed, failed, recorded_at)
+                    VALUES ($configuration, $label, CASE WHEN $setPassed THEN $passed END, CASE WHEN $setFailed THEN $failed ELSE 0 END, $at)
+                    ON CONFLICT (configuration, label) DO UPDATE SET
+                        passed = CASE WHEN $setPassed THEN $passed ELSE passed END,
+                        failed = CASE WHEN $setFailed THEN $failed ELSE failed END,
+                        recorded_at = $at;
+                DELETE FROM tests WHERE configuration = $configuration AND label = $label AND passed IS NULL AND failed = 0;
+                """;
+            command.Parameters.AddWithValue("$configuration", configuration);
+            command.Parameters.AddWithValue("$label", label);
+            command.Parameters.AddWithValue("$setPassed", setPassed ? 1 : 0);
+            command.Parameters.AddWithValue("$passed", passed);
+            command.Parameters.AddWithValue("$setFailed", setFailed ? 1 : 0);
+            command.Parameters.AddWithValue("$failed", failed);
+            command.Parameters.AddWithValue("$at", DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+            command.ExecuteNonQuery();
+            transaction.Commit();
+        }
+    }
+
     /// <summary>
     /// Why the database at <paramref name="path"/> cannot serve as an index, without changing it: null when it can, or
     /// when there is none.
@@ -279,7 +360,10 @@ internal sealed class ActionStore : IDisposable
                 CREATE TABLE action_files (
                     action TEXT NOT NULL, path TEXT NOT NULL, digest TEXT NOT NULL, role INTEGER NOT NULL,
                     PRIMARY KEY (action, path)) WITHOUT ROWID;
-                PRAGMA user_version = 1;
+                CREATE TABLE tests (
+                    configuration TEXT NOT NULL, label TEXT NOT NULL, passed TEXT, failed INTEGER NOT NULL,
+                    recorded_at INTEGER NOT NULL, PRIMARY KEY (configuration, label)) WITHOUT ROWID;
+                PRAGMA user_version = 2;
                 """;
             command.ExecuteNonQuery();
         }

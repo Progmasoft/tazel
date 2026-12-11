@@ -116,7 +116,7 @@ A misspelt command, option or value gets a hint that keeps how it was written: `
 | `--test-keep-going`, `--notest-keep-going` | test, coverage | whether tests still start after one fails; the default keeps going. Under `--notest-keep-going` the tests not started are reported `NOT RUN`; the last of the two options wins |
 | `--cache-test-results auto\|yes\|no`, `--nocache-test-results` | test, coverage | when an earlier pass stands for a run: `auto` (the default) unless the test is tagged `no-cache` or `--runs-per-test` asks for runs; `yes` for repeated runs too; `no` never, keeping the recorded passes as `--nocache` does. `--nocache-test-results` is `no`; the last of the two wins |
 | `--test-failed-first` | test, coverage | the tests whose last run in this configuration failed start first, the rest after |
-| `--test-only-failed` | test, coverage | only the tests whose last run in this configuration failed; a test that passes again leaves the list. The list is kept below the test logs, in `testlogs/.failed/` |
+| `--test-only-failed` | test, coverage | only the tests whose last run in this configuration failed; a test that passes again leaves the list. The list is kept in `.tazel/state.sqlite3`, with the recorded passes |
 | `--test-tag-filters <tags>` | test, coverage | tags separated by commas, as Bazel's `--test_tag_filters`: a test runs when it has one of the tags given without `-` (or any, when none is), and none of those given with `-` |
 | `--test-size-filters <sizes>` | test, coverage | `small`, `medium`, `large`, `enormous`, separated by commas, as Bazel's `--test_size_filters`: a test runs when its `TestSize` is one given without `-` (or any, when none is), and none given with `-` |
 | `--remote-required` | build, run, test, coverage | nothing runs on this machine: an action that would is `error[E0512]` |
@@ -139,7 +139,8 @@ output, or that output is gone or changed while every input is as recorded, whic
 behind Tazel's back. The whole index is broken when it does not open as SQLite or has a schema this Tazel does not
 read. A test result without its log and a compiled project file whose metadata does not read are broken too; each is
 an `error[E0508]`, and the command exits 1. `tazel cache repair` removes what is broken, the files writes left half
-done and the `*.action` files of Tazel 0.5.0 and earlier, and the next build redoes them; it keeps stale records and
+done, the `*.action` files of Tazel 0.5.0 and earlier and the `testlogs/.passed/` files of 0.7.0 and earlier, and the
+next build redoes them; it keeps stale records and
 outputs.
 
 A build that finds an index of another schema, or a file that is not a database, replaces it with an empty one and says
