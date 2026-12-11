@@ -128,11 +128,12 @@ internal sealed class MachineLoad : IMachineLoad, IDisposable
     private static long WindowsUsed()
     {
         var status = new MemoryStatus { Length = (uint)Marshal.SizeOf<MemoryStatus>() };
-        return GlobalMemoryStatusEx(ref status) ? (long)(status.TotalPhysical - status.AvailablePhysical) : 0;
+        return GlobalMemoryStatusEx(status) ? (long)(status.TotalPhysical - status.AvailablePhysical) : 0;
     }
 
+    // MEMORYSTATUSEX, passed as a pointer: a class with sequential layout is marshaled in and out as one.
     [StructLayout(LayoutKind.Sequential)]
-    private struct MemoryStatus
+    private sealed class MemoryStatus
     {
         public uint Length;
         public uint MemoryLoad;
@@ -151,7 +152,7 @@ internal sealed class MachineLoad : IMachineLoad, IDisposable
 
     [DllImport("kernel32", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool GlobalMemoryStatusEx(ref MemoryStatus status);
+    private static extern bool GlobalMemoryStatusEx([In, Out] MemoryStatus status);
 }
 
 /// <summary>
