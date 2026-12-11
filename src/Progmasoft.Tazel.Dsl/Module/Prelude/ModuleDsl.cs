@@ -339,6 +339,11 @@ public sealed class Remote
             throw new DslException($"'{url}' takes no client certificate; a password goes in Token");
         }
 
+        CheckRedisLimits(url, settings);
+    }
+
+    private static void CheckRedisLimits(string url, RemoteSettings settings)
+    {
         if (settings.TimeToLive is { } ttl && ttl < TimeSpan.FromSeconds(1))
         {
             throw new DslException($"the TimeToLive of '{url}' is at least one second");
