@@ -68,6 +68,11 @@ internal sealed class ConfigurationCommands(Reporter reporter, string workingDir
         new("dotnet-settings", "a list of strings, Name=Value each: [ \"GCHeapHardLimit=512M\" ]", "none",
             "Settings of the .NET runtime of the Tazel process, merged name by name across the layers, before those of " +
             "--dotnet-settings. tazel help dotnet --long lists the thirteen."),
+        new("local-resources", "a list of strings, Name=Value each: [ \"CPU=host-cpus-1\" \"Memory=48G\" ]",
+            "CPU=host-cpus, Memory=host-ram*0.67",
+            "What local actions may use at once: CPU, Memory, or a resource a target declares. A value is a number (a size " +
+            "for Memory), or host-cpus, host-cores or host-ram, with -<number> or *<number> after it if you like. Merged " +
+            "name by name across the layers, before those of --local-resources."),
     ];
 
     public int Options(OptionsCommand command) => command.Action switch
@@ -177,6 +182,8 @@ internal sealed class ConfigurationCommands(Reporter reporter, string workingDir
         "microvm-memory" => options.MicroVMMemory.Amount?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "auto",
         "microvm-cpus" => options.MicroVMCpus.Amount?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "auto",
         "platform" => options.Platform?.Name() ?? $"this machine's, {Driver.Host.Platform.Name()}",
+        "local-resources" => options.LocalResources.Count == 0 ? "none"
+            : "[ " + string.Join(' ', options.LocalResources.Select(r => $"\"{r.Name}={r.Value}\"")) + " ]",
         _ => options.DotnetSettings.Count == 0 ? "none"
             : "[ " + string.Join(' ', Runtime.DotnetSettings.Effective(options.DotnetSettings, []).Values.Select(s => $"\"{s.Name}={Value(s)}\"")) + " ]",
     };
@@ -206,7 +213,7 @@ internal sealed class ConfigurationCommands(Reporter reporter, string workingDir
     private int OptionUpdate(string name, string value, LayerKind? scope, bool create)
     {
         CheckName(name);
-        var written = name == "dotnet-settings"
+        var written = name is "dotnet-settings" or "local-resources"
             ? "[ " + string.Join(' ', SplitList(value).Select(entry => $"\"{entry}\"")) + " ]"
             : value;
         string file;

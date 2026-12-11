@@ -57,6 +57,7 @@ internal static class CommandLine
         new("platform", OptionKind.List, null, [.. Building, "toolchain"]),
         new("mode", OptionKind.List, ["debug", "release"], Building),
         new("jobs", OptionKind.Value, null, Building),
+        new("local-resources", OptionKind.ListAlways, null, [.. Building, "dump"]),
         new("keep-going", OptionKind.Flag, null, Building),
         new("recompile", OptionKind.Flag, null, "build", "run", "test", "coverage"),
         new("nocache", OptionKind.Flag, null, "build", "run", "test", "coverage"),

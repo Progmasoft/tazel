@@ -93,6 +93,7 @@ A misspelt command, option or value gets a hint that keeps how it was written: `
 | `--mode debug\|release` | build, run, test | `debug` is the default |
 | `--platform <name>` | build, run, test, toolchain which | the platform to build for: a built-in name, the label of a platform the module declares (`//platforms:board`), or a short name MODULE.csx gives one |
 | `--jobs <n>` | build, run, test | how many actions run at once |
+| `--local-resources Name=Value[,...]` | build, run, test, coverage, dump | what local actions may use at once, read as `--dotnet-settings` is (`=`, `:` or whitespace before it, comma-separated, may repeat, `\,` for a comma, the last of a name winning, after `local-resources` of `tazel_options.txt`). Names are case-sensitive: `CPU`, `Memory`, or a resource a target declares (`GPU`, `License.IntelCompiler`). A value is a number (a size with `B`, `K`, `M`, `G` or `T` for `Memory`), or `host-cpus`, `host-cores` (physical) or `host-ram`, optionally followed by `-<number>` or `*<number>`, rounded down; less than 1 is an error. These read what Tazel is given: the cgroup quota on Linux, the Job Object limit on Windows. Defaults: `CPU=host-cpus`, `Memory=host-ram*0.67`; a resource not given is unlimited. Each local action takes one `CPU`, so no more than `CPU` actions run at once, and `--jobs` still caps them; `tazel dump --executor` shows each limit and where it came from |
 | `--keep-going` | build, run, test | go on with what does not depend on a failed action |
 | `--recompile` | build, run, test, coverage | compile every source again ([below](#recompile-and-nocache)) |
 | `--nocache` | build, run, test, coverage | run every action and test, and read and write no cache |
@@ -310,6 +311,7 @@ microvm-memory: 2048;     # MiB, or "auto"
 microvm-cpus: "auto";
 platform: linux-amd64;
 dotnet-settings: [ "GCHeapHardLimit=512M" 'GCSettings.LatencyMode=Interactive' ];
+local-resources: [ "CPU=host-cpus-1" "Memory=48G" ];
 trash-max-age: 30;        # days; only in $TAZEL_HOME/User/tazel_options.txt
 trash-max-size: 10240;    # MiB; only in $TAZEL_HOME/User/tazel_options.txt
 ```
@@ -322,7 +324,7 @@ never changes the command's result. Only the user's own file may set these two; 
 Configuration comes in layers, lowest first: the user's (`$TAZEL_HOME/User/`), every directory above the current one,
 the farthest first, this machine's settings of the project (`$TAZEL_HOME/Projects/<key>/`, outside the module), and the
 current directory; the command line is above them all. Each option comes from the highest layer that sets it, an
-explicit `false` or `auto` as much as any value; `dotnet-settings` merge name by name; a sandbox asked for in any layer
+explicit `false` or `auto` as much as any value; `dotnet-settings` and `local-resources` merge name by name; a sandbox asked for in any layer
 stays asked for. The project key is the module root's canonical path made readable (`-home-ada-src--app`) with the
 first 16 hexadecimal digits of its SHA-256 after it, so every directory of a module shares one, and `identity.txt` in
 its directory holds that root; a directory there of another root is refused.

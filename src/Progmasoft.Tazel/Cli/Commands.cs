@@ -609,7 +609,8 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
         var workspace = await Workspace.LoadAsync(workingDirectory, new BuildContext(mode, platform, settingsRegistry), TazelVersion,
             reporter.Status, labels).ConfigureAwait(false);
         WarnAboutWhatThisTazelDoesNotDo(workspace.Main.Globals);
-        var buildOptions = OptionsOf(flags, workspace.Main.Globals.execution?.Settings, kind, platform, mode, workspace.NonDefaultBuildSettings);
+        var buildOptions = OptionsOf(flags, workspace.Main.Globals.execution?.Settings, kind, platform, mode, workspace.NonDefaultBuildSettings,
+            ResourcesOf(flags));
         var selected = Select(new Selector(workspace, platform), labels, kind, platform);
         var built = await RunBuildAsync(workspace, buildOptions, flags, selected, kind, cancel).ConfigureAwait(false);
         return kind switch
@@ -651,7 +652,8 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
                 warned = true;
             }
 
-            var buildOptions = OptionsOf(flags, workspace.Main.Globals.execution?.Settings, kind, platform, mode, workspace.NonDefaultBuildSettings);
+            var buildOptions = OptionsOf(flags, workspace.Main.Globals.execution?.Settings, kind, platform, mode, workspace.NonDefaultBuildSettings,
+            ResourcesOf(flags));
             var selected = Select(new Selector(workspace, platform), labels, kind, platform);
             var chooser = new ToolchainChooser(workspace, platform);
             var planner = new Planner(workspace, buildOptions, chooser);
@@ -773,17 +775,38 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
         return passed && allReported ? 0 : 1;
     }
 
+    /// <summary>
+    /// The limits of <c>--local-resources</c>: the defaults, then <c>tazel_options.txt</c>, then the command line,
+    /// evaluated on this machine.
+    /// </summary>
+    private IReadOnlyList<ResourceLimit> ResourcesOf(BuildFlags flags)
+    {
+        try
+        {
+            return LocalResources.Resolve(TazelOptionsFile.Effective(workingDirectory).Options.LocalResources, flags.LocalResources,
+                HostResources.Current);
+        }
+        catch (FormatException error)
+        {
+            throw new CommandLineException(error.Message, error);
+        }
+    }
+
     private static BuildOptions OptionsOf(
         BuildFlags flags,
         Dsl.Module.Prelude.ExecutionSettings? execution,
         BuildKind kind,
         Platform platform,
         BuildMode mode,
-        IReadOnlyList<string> buildSettings) => new()
+        IReadOnlyList<string> buildSettings,
+        IReadOnlyList<ResourceLimit> resources) => new()
         {
             Mode = mode,
             Platform = platform,
-            Jobs = flags.Jobs ?? execution?.Jobs ?? Environment.ProcessorCount,
+            // --jobs still caps the number of actions; each local action takes one CPU until targets declare more.
+            Jobs = (int)Math.Min(flags.Jobs ?? execution?.Jobs ?? Environment.ProcessorCount,
+                resources.FirstOrDefault(limit => limit.Name == "CPU")?.Amount ?? long.MaxValue),
+            Resources = resources,
             KeepGoing = flags.KeepGoing || (execution?.KeepGoing ?? false),
             FeaturesOn = flags.FeaturesOn,
             FeaturesOff = flags.FeaturesOff,

@@ -186,7 +186,22 @@ internal static class CommandMakers
             ParseDumpBool(scanned, "memory"),
             filter,
             scanned.Last("label"),
-            format);
+            format)
+        {
+            LocalResources = LocalResourcesOf(scanned),
+        };
+    }
+
+    private static List<Driver.LocalResource> LocalResourcesOf(ScannedCommand scanned)
+    {
+        try
+        {
+            return [.. scanned.All("local-resources").Select(entry => Driver.LocalResources.Parse(entry, "--local-resources"))];
+        }
+        catch (FormatException error)
+        {
+            throw new CommandLineException(error.Message, error);
+        }
     }
 
     private static bool ParseDumpBool(ScannedCommand scanned, string option) =>
@@ -652,11 +667,14 @@ internal static class CommandMakers
         }
 
         var test = TestOptionsOf(scanned);
+        var resources = LocalResourcesOf(scanned);
+
         var platforms = PlatformsOf(scanned.All("platform"));
         var modes = ModesOf(scanned.All("mode"));
         var firstPlatform = platforms.Count > 0 ? platforms[0] : (BuiltIn: (Platform?)null, Name: (string?)null);
         var flags = new BuildFlags
         {
+            LocalResources = resources,
             RemoteCache = RemoteAddress(scanned.Last("remote-cache"), "--remote-cache"),
             RemoteExecutor = RemoteAddress(scanned.Last("remote-executor"), "--remote-executor"),
             NoRemote = scanned.Has("noremote"),
