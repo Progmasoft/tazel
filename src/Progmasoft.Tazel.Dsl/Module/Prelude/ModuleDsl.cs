@@ -298,44 +298,55 @@ public sealed class Remote
 
         if (parsed.Scheme == "s3")
         {
-            if (settings.Token is not null || settings.ClientCertificate is not null)
-            {
-                throw new DslException($"'{url}' signs in with the AWS chain (environment, profile, instance role), never with a Token or a client certificate of MODULE.csx");
-            }
+            CheckS3(url, settings);
+        }
+        else if (parsed.Scheme is "redis" or "rediss")
+        {
+            CheckRedis(url, parsed, settings);
+        }
+    }
 
-            if (settings.Endpoint is { } endpoint &&
-                (!Uri.TryCreate(endpoint, UriKind.Absolute, out var at) || !(at.Scheme == "https" || (at.Scheme == "http" && at.IsLoopback))))
-            {
-                throw new DslException($"the Endpoint of '{url}' is an https:// URL (http:// only on this machine), not '{endpoint}'");
-            }
+    private static void CheckS3(string url, RemoteSettings settings)
+    {
+        if (settings.Token is not null || settings.ClientCertificate is not null)
+        {
+            throw new DslException($"'{url}' signs in with the AWS chain (environment, profile, instance role), never with a Token or a client certificate of MODULE.csx");
         }
 
-        if (parsed.Scheme is "redis" or "rediss")
+        if (settings.Endpoint is { } endpoint && !IsEndpoint(endpoint))
         {
-            if (parsed.AbsolutePath is not ("/" or "") || parsed.UserInfo.Length > 0)
-            {
-                throw new DslException($"'{url}' is redis://host:port or rediss://host:port; a password goes in Token");
-            }
+            throw new DslException($"the Endpoint of '{url}' is an https:// URL (http:// only on this machine), not '{endpoint}'");
+        }
+    }
 
-            if (parsed.Scheme == "redis" && (settings.Token is { Length: > 0 } || settings.ClientCertificate is not null))
-            {
-                throw new DslException($"'{url}' has no TLS, so a Token would travel in the clear; use rediss://");
-            }
+    private static bool IsEndpoint(string endpoint) =>
+        Uri.TryCreate(endpoint, UriKind.Absolute, out var at) && (at.Scheme == "https" || (at.Scheme == "http" && at.IsLoopback));
 
-            if (settings.ClientCertificate is not null)
-            {
-                throw new DslException($"'{url}' takes no client certificate; a password goes in Token");
-            }
+    private static void CheckRedis(string url, Uri parsed, RemoteSettings settings)
+    {
+        if (parsed.AbsolutePath is not ("/" or "") || parsed.UserInfo.Length > 0)
+        {
+            throw new DslException($"'{url}' is redis://host:port or rediss://host:port; a password goes in Token");
+        }
 
-            if (settings.TimeToLive is { } ttl && ttl < TimeSpan.FromSeconds(1))
-            {
-                throw new DslException($"the TimeToLive of '{url}' is at least one second");
-            }
+        if (parsed.Scheme == "redis" && settings.Token is { Length: > 0 })
+        {
+            throw new DslException($"'{url}' has no TLS, so a Token would travel in the clear; use rediss://");
+        }
 
-            if (settings.MaxBlobSize is { } max && (max.Bytes < 1 || max.Bytes > 512L * 1024 * 1024))
-            {
-                throw new DslException($"the MaxBlobSize of '{url}' is from 1 byte to 512 MiB, the most Redis keeps under one key");
-            }
+        if (settings.ClientCertificate is not null)
+        {
+            throw new DslException($"'{url}' takes no client certificate; a password goes in Token");
+        }
+
+        if (settings.TimeToLive is { } ttl && ttl < TimeSpan.FromSeconds(1))
+        {
+            throw new DslException($"the TimeToLive of '{url}' is at least one second");
+        }
+
+        if (settings.MaxBlobSize is { } max && (max.Bytes < 1 || max.Bytes > 512L * 1024 * 1024))
+        {
+            throw new DslException($"the MaxBlobSize of '{url}' is from 1 byte to 512 MiB, the most Redis keeps under one key");
         }
     }
 }
