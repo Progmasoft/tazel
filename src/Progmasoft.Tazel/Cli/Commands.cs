@@ -718,7 +718,7 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
             var tests = slice.Planned.Select(entry => (entry.Target, entry.Products,
                 Built: entry.Products.Main is { } main && executor.Succeeded(main))).ToList();
             var outcomes = await new TestRunner(slice.Planner.Layout, slice.Options.Jobs, reporter, slice.Options.Coverage,
-                    slice.Options.CachePolicy == CachePolicy.NoCache, slice.Platform, suffix)
+                    slice.Options.CachePolicy == CachePolicy.NoCache, slice.Platform, suffix, slice.Options.Test)
                 .RunAsync(tests, cancel).ConfigureAwait(false);
             allOutcomes.AddRange(outcomes);
             if (kind == BuildKind.Coverage && TestRunner.CanRunOnHost(slice.Platform))
@@ -756,6 +756,7 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
             BuildSettings = buildSettings,
             Coverage = kind == BuildKind.Coverage,
             CachePolicy = flags.NoCache ? CachePolicy.NoCache : flags.Recompile ? CachePolicy.Recompile : CachePolicy.Normal,
+            Test = flags.Test,
         };
 
     /// <summary>The targets of a command: tests for test and coverage, one program for run, anything for build.</summary>
@@ -984,7 +985,7 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
         var tests = built.Planned.Select(entry => (entry.Target, entry.Products,
             Built: entry.Products.Main is { } main && built.Executor.Succeeded(main))).ToList();
         var outcomes = await new TestRunner(built.Planner.Layout, built.Options.Jobs, reporter, built.Options.Coverage,
-                built.Options.CachePolicy == CachePolicy.NoCache, built.Options.Platform)
+                built.Options.CachePolicy == CachePolicy.NoCache, built.Options.Platform, test: built.Options.Test)
             .RunAsync(tests, cancel).ConfigureAwait(false);
         reporter.TestSummary(outcomes);
         var passed = outcomes.All(outcome =>

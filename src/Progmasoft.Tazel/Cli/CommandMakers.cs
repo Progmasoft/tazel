@@ -556,6 +556,33 @@ internal static class CommandMakers
         return new HelpCommand(output, scanned.Positional.FirstOrDefault(), length);
     }
 
+    private static Driver.TestOptions TestOptionsOf(ScannedCommand scanned)
+    {
+        int? localJobs = null;
+        if (scanned.Last("local-test-jobs") is { } localJobsText)
+        {
+            localJobs = int.TryParse(localJobsText, NumberStyles.None, CultureInfo.InvariantCulture, out var parsed) && parsed is > 0 and <= 4096
+                ? parsed
+                : throw new CommandLineException($"--local-test-jobs takes a number from 1 to 4096, not '{localJobsText}'");
+        }
+
+        try
+        {
+            return new Driver.TestOptions
+            {
+                Arguments = [.. scanned.All("test-arg")],
+                Environment = [.. scanned.All("test-env").Select(Driver.TestOptions.ParseEnvironment)],
+                Filter = scanned.Last("test-filter"),
+                Timeouts = scanned.Last("test-timeout") is { } timeouts ? Driver.TestOptions.ParseTimeouts(timeouts) : [],
+                LocalJobs = localJobs,
+            };
+        }
+        catch (FormatException error)
+        {
+            throw new CommandLineException(error.Message, error);
+        }
+    }
+
     private static BuildFlags Flags(ScannedCommand scanned)
     {
         int? jobs = null;
@@ -584,6 +611,7 @@ internal static class CommandMakers
             throw new CommandLineException("--noremote cannot be used with --remote-required, which needs a remote executor");
         }
 
+        var test = TestOptionsOf(scanned);
         var platforms = PlatformsOf(scanned.All("platform"));
         var modes = ModesOf(scanned.All("mode"));
         var firstPlatform = platforms.Count > 0 ? platforms[0] : (BuiltIn: (Platform?)null, Name: (string?)null);
@@ -601,6 +629,7 @@ internal static class CommandMakers
             },
             RemoteJobs = remoteJobs,
             RemoteRequired = scanned.Has("remote-required"),
+            Test = test,
             Mode = modes.Count > 0 ? modes[0] : null,
             Modes = modes,
             Platform = firstPlatform.BuiltIn,

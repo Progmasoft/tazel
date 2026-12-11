@@ -66,8 +66,11 @@ internal sealed class TestRunner(
     bool coverage = false,
     bool noCache = false,
     Platform? targetPlatform = null,
-    string? labelSuffix = null)
+    string? labelSuffix = null,
+    TestOptions? test = null)
 {
+    private readonly TestOptions test = test ?? TestOptions.None;
+
     /// <summary>Whether <paramref name="platform"/> binaries can run natively on this host.</summary>
     public static bool CanRunOnHost(Platform platform)
     {
@@ -88,7 +91,8 @@ internal sealed class TestRunner(
     public async Task<IReadOnlyList<TestOutcome>> RunAsync(
         IReadOnlyList<(ProjectTarget Target, TargetProducts Products, bool Built)> tests, CancellationToken cancel)
     {
-        using var slots = new SemaphoreSlim(Math.Max(1, jobs));
+        var capacity = Math.Max(1, test.LocalJobs ?? jobs);
+        using var slots = new SemaphoreSlim(capacity);
         var canRun = targetPlatform is null || CanRunOnHost(targetPlatform);
         var outcomes = await Task.WhenAll(tests.Select(async test =>
         {
@@ -108,7 +112,7 @@ internal sealed class TestRunner(
             }
 
             var exclusive = test.Target.Settings.Tags.Contains("exclusive", StringComparer.Ordinal);
-            var held = exclusive ? Math.Max(1, jobs) : 1;
+            var held = exclusive ? capacity : 1;
             for (var i = 0; i < held; i++)
             {
                 await slots.WaitAsync(cancel).ConfigureAwait(false);
@@ -238,12 +242,12 @@ internal sealed class TestRunner(
     private async Task<(bool Failed, bool TimedOut)> AttemptAsync(TestRun run, StringBuilder log, CancellationToken cancel)
     {
         var settings = run.Settings;
-        var timeout = settings.Timeout ?? TimeoutOf(settings.TestSize);
+        var timeout = test.TimeoutOf(settings);
         var failed = false;
         var timedOut = false;
         for (var shard = 0; shard < settings.ShardCount; shard++)
         {
-            var environment = Environment(run.Target, settings, run.Logs, shard, run.Runfiles);
+            var environment = Environment(run.Target, settings, test, run.Logs, shard, run.Runfiles);
             if (coverage)
             {
                 // Each process of the test writes its own profile; tazel coverage merges them.
@@ -251,7 +255,7 @@ internal sealed class TestRunner(
             }
 
             Runfiles.AddLibraryPath(environment, run.Products, layout);
-            List<string> command = [layout.Full(run.Products.Executable!), .. settings.Arguments];
+            List<string> command = [layout.Full(run.Products.Executable!), .. settings.Arguments, .. test.Arguments];
             var result = await Processes.RunAsync(command, run.Runfiles, environment, timeout, cancel).ConfigureAwait(false);
             if (settings.ShardCount > 1)
             {
@@ -294,12 +298,12 @@ internal sealed class TestRunner(
             text.Append(CultureInfo.InvariantCulture, $"data {file} {Archive.Sha256Sums.Sha256(Path.Combine(runfiles, file))}\n");
         }
 
-        foreach (var argument in settings.Arguments)
+        foreach (var argument in settings.Arguments.Concat(test.Arguments))
         {
             text.Append(CultureInfo.InvariantCulture, $"argument {argument.Length}:{argument}\n");
         }
 
-        var environment = Environment(target, settings, "<log>", 0, "<runfiles>");
+        var environment = Environment(target, settings, test, "<log>", 0, "<runfiles>");
         foreach (var (name, value) in environment.Where(e => e.Key is not ("TEST_TMPDIR" or "TMPDIR" or "HOME"))
                      .OrderBy(e => e.Key, StringComparer.Ordinal))
         {
@@ -307,12 +311,12 @@ internal sealed class TestRunner(
         }
 
         text.Append(CultureInfo.InvariantCulture,
-            $"shards {settings.ShardCount}\ntimeout {(settings.Timeout ?? TimeoutOf(settings.TestSize)).Ticks}\nflaky {settings.Flaky}\n");
+            $"shards {settings.ShardCount}\ntimeout {test.TimeoutOf(settings).Ticks}\nflaky {settings.Flaky}\n");
         return Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString())));
     }
 
     private static Dictionary<string, string> Environment(
-        ProjectTarget target, ITestSettings settings, string logDirectory, int shard, string runfiles)
+        ProjectTarget target, ITestSettings settings, TestOptions test, string logDirectory, int shard, string runfiles)
     {
         var environment = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var name in settings.InheritedEnvironmentVariables.Concat(["PATH", "SYSTEMROOT", "SystemRoot"]))
@@ -343,6 +347,20 @@ internal sealed class TestRunner(
         foreach (var (name, value) in settings.EnvironmentVariables)
         {
             environment[name] = value;
+        }
+
+        // The command line comes after the target, as it does for compiler options.
+        foreach (var (name, value) in test.Environment)
+        {
+            if ((value ?? System.Environment.GetEnvironmentVariable(name)) is { } given)
+            {
+                environment[name] = given;
+            }
+        }
+
+        if (test.Filter is { } filter)
+        {
+            environment["TESTBRIDGE_TEST_ONLY"] = filter;
         }
 
         return environment;

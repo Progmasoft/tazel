@@ -91,6 +91,9 @@ internal sealed record BuildFlags
     /// <summary><c>--offline</c>: forbid network access during resolution and fetching.</summary>
     public bool Offline { get; init; }
 
+    /// <summary><c>--test-arg</c>, <c>--test-env</c>, <c>--test-filter</c>, <c>--test-timeout</c>, <c>--local-test-jobs</c>.</summary>
+    public Driver.TestOptions Test { get; init; } = Driver.TestOptions.None;
+
     public List<string> FeaturesOn { get; } = [];
 
     public List<string> FeaturesOff { get; } = [];
