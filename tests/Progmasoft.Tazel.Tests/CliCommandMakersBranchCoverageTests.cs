@@ -247,7 +247,7 @@ public sealed class CliCommandMakersBranchCoverageTests
 
         var build = Assert.IsType<BuildCommand>(CommandLine.Parse([
             "build", "--jobs", "4", "--remote-jobs", "2", "--remote-cache", "https://cache.example",
-            "--remote-executor", "grpcs://exec.example", "--remote-download", "all",
+            "--remote-executor", "grpcs://exec.example", "--remote-download-outputs", "all",
             "--mode", "debug", "--mode", "debug", "--mode", "release",
             "--platform", "linux-x64", "--platform", "linux-x64", "--platform", "//plat:custom", "--platform", "myplat",
         ]));
@@ -258,10 +258,10 @@ public sealed class CliCommandMakersBranchCoverageTests
         Assert.Equal(3, build.Flags.Platforms.Count);
 
         Assert.Contains("--remote-jobs takes", Assert.Throws<CommandLineException>(() => CommandLine.Parse(["build", "--remote-jobs", "0"])).Message, StringComparison.Ordinal);
-        Assert.Contains("--no-remote cannot be used with --remote-cache", Assert.Throws<CommandLineException>(() => CommandLine.Parse(["build", "--no-remote", "--remote-cache", "https://x"])).Message, StringComparison.Ordinal);
-        Assert.Contains("--no-remote cannot be used with --remote-cache", Assert.Throws<CommandLineException>(() => CommandLine.Parse(["build", "--no-remote", "--remote-executor", "grpc://x"])).Message, StringComparison.Ordinal);
-        Assert.Contains("--no-remote cannot be used with --remote-required", Assert.Throws<CommandLineException>(() => CommandLine.Parse(["build", "--no-remote", "--remote-required"])).Message, StringComparison.Ordinal);
-        Assert.Contains("arrives with on-demand", Assert.Throws<CommandLineException>(() => CommandLine.Parse(["build", "--remote-download", "minimal"])).Message, StringComparison.Ordinal);
+        Assert.Contains("--noremote cannot be used with --remote-cache", Assert.Throws<CommandLineException>(() => CommandLine.Parse(["build", "--noremote", "--remote-cache", "https://x"])).Message, StringComparison.Ordinal);
+        Assert.Contains("--noremote cannot be used with --remote-cache", Assert.Throws<CommandLineException>(() => CommandLine.Parse(["build", "--noremote", "--remote-executor", "grpc://x"])).Message, StringComparison.Ordinal);
+        Assert.Contains("--noremote cannot be used with --remote-required", Assert.Throws<CommandLineException>(() => CommandLine.Parse(["build", "--noremote", "--remote-required"])).Message, StringComparison.Ordinal);
+        Assert.Contains("arrives with on-demand", Assert.Throws<CommandLineException>(() => CommandLine.Parse(["build", "--remote-download-outputs", "minimal"])).Message, StringComparison.Ordinal);
         Assert.Contains("takes one platform and one mode", Assert.Throws<CommandLineException>(() => CommandLine.Parse(["run", "--platform=linux-x64,linux-arm64"])).Message, StringComparison.Ordinal);
         Assert.Contains("takes one platform and one mode", Assert.Throws<CommandLineException>(() => CommandLine.Parse(["run", "--mode=debug,release"])).Message, StringComparison.Ordinal);
         Assert.Contains("empty entry", Assert.Throws<CommandLineException>(() => CommandLine.Parse(["build", "--platform", "   "])).Message, StringComparison.Ordinal);

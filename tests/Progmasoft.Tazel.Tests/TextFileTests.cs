@@ -17,12 +17,12 @@ public sealed class CustomCommandTests
     private const string Sample = """
         # comment
         <# comment #>
-        build-no-cache: ("tazel" 'build' `--no-cache`);
+        build-no-cache: ("tazel" 'build' `--nocache`);
         fetch:
             ("cargo" "fetch")
             ("tazel" "fetch");
         npm-dev-sh: s('npm dev');
-        build no-cache: ("tazel" "build" "--no-cache");
+        build no-cache: ("tazel" "build" "--nocache");
         build with: ("tazel" "build" <1> <2>);
         all: ("echo" <*>);
         """;

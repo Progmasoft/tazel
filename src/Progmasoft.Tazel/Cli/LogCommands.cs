@@ -79,7 +79,7 @@ internal sealed class LogCommands(Reporter reporter, string workingDirectory, Ve
             Driver.RebuildCause.InputChanged => $"{file} changed ({Short(reason.Was)} -> {Short(reason.Now)})",
             Driver.RebuildCause.InputAdded => $"{file} is read for the first time",
             Driver.RebuildCause.OutputChanged => $"{file}, which it writes, was changed or removed since",
-            _ => "--no-cache, --recompile or a disabled local cache ran it regardless",
+            _ => "--nocache, --recompile or a disabled local cache ran it regardless",
         };
     }
 

@@ -39,7 +39,7 @@ internal static class FishPowerShellCompletions
         sb.AppendLine("            continue");
         sb.AppendLine("        end");
         sb.AppendLine("        switch $t");
-        sb.AppendLine("            case --color --progress --dotnet-settings --message-format --mode --platform --jobs --feature --no-feature --compiler-options --c-compiler-options --cpp-compiler-options --linker-options --zig-compiler-options --output --output-dir -o --algorithm");
+        sb.AppendLine("            case --color --progress --dotnet-settings --message-format --mode --platform --jobs --feature --nofeature --compiler-options --c-compiler-options --cpp-compiler-options --linker-options --zig-compiler-options --output --output-dir -o --algorithm");
         sb.AppendLine("                set skip 1");
         sb.AppendLine("                continue");
         sb.AppendLine("            case '-*'");
@@ -82,7 +82,7 @@ internal static class FishPowerShellCompletions
         AppendFishValueOption(sb, buildSubcmds, "platform", null, "Target platform");
         AppendFishValueOption(sb, buildSubcmds, "jobs", null, "Parallel jobs");
         AppendFishValueOption(sb, buildSubcmds, "feature", null, "Enable toolchain feature");
-        AppendFishValueOption(sb, buildSubcmds, "no-feature", null, "Disable toolchain feature");
+        AppendFishValueOption(sb, buildSubcmds, "nofeature", null, "Disable toolchain feature");
         AppendFishValueOption(sb, buildSubcmds, "compiler-options", null, "C-family compiler options");
         AppendFishValueOption(sb, buildSubcmds, "c-compiler-options", null, "C/ObjC compiler options");
         AppendFishValueOption(sb, buildSubcmds, "cpp-compiler-options", null, "C++/ObjC++ compiler options");
@@ -90,7 +90,7 @@ internal static class FishPowerShellCompletions
         AppendFishValueOption(sb, buildSubcmds, "zig-compiler-options", null, "Zig compiler options");
         sb.AppendLine($"complete -c tazel -n '{buildSubcmds}' -l keep-going -d 'Continue after failures'");
         sb.AppendLine("complete -c tazel -n '__fish_seen_subcommand_from build run test coverage' -l recompile -d 'Recompile all sources'");
-        sb.AppendLine("complete -c tazel -n '__fish_seen_subcommand_from build run test coverage' -l no-cache -d 'Bypass cache'");
+        sb.AppendLine("complete -c tazel -n '__fish_seen_subcommand_from build run test coverage' -l nocache -d 'Bypass cache'");
         AppendFishValueOption(sb, "__fish_seen_subcommand_from query cquery aquery", "output", "label label_kind", "Output format");
         sb.AppendLine("complete -c tazel -n '__fish_seen_subcommand_from clean' -l expunge -d 'Remove all of .tazel'");
         sb.AppendLine("complete -c tazel -n '__fish_seen_subcommand_from clean' -l dry-run -d 'Preview removals without deleting'");
@@ -178,7 +178,7 @@ internal static class FishPowerShellCompletions
                     $elements += $el.Extent.Text
                 }
 
-                $valueOpts = @('--color', '--progress', '--dotnet-settings', '--message-format', '--mode', '--platform', '--jobs', '--feature', '--no-feature', '--compiler-options', '--c-compiler-options', '--cpp-compiler-options', '--linker-options', '--zig-compiler-options', '--output', '--output-dir', '-o', '--algorithm')
+                $valueOpts = @('--color', '--progress', '--dotnet-settings', '--message-format', '--mode', '--platform', '--jobs', '--feature', '--nofeature', '--compiler-options', '--c-compiler-options', '--cpp-compiler-options', '--linker-options', '--zig-compiler-options', '--output', '--output-dir', '-o', '--algorithm')
                 $cmd = $null
                 $subcmd = $null
                 $skipNext = $false

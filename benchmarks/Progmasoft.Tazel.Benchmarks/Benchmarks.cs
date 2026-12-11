@@ -23,7 +23,7 @@ public class Readers
         """;
 
     private const string Custom = """
-        build-no-cache: ("tazel" 'build' `--no-cache`);
+        build-no-cache: ("tazel" 'build' `--nocache`);
         fetch: ("cargo" "fetch") ("tazel" "fetch");
         build with: ("tazel" "build" <1> <2>);
         """;

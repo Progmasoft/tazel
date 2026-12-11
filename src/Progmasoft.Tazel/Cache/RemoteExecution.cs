@@ -78,7 +78,7 @@ internal sealed class RemoteExecution(ReapiClient client, Digests digests, Actio
 
     /// <summary>
     /// Runs <paramref name="action"/> remotely; the result says its exit status and output, or why it is to run here.
-    /// <paramref name="skipCacheLookup"/> asks the server not to answer from its own cache, for <c>--no-cache</c> and
+    /// <paramref name="skipCacheLookup"/> asks the server not to answer from its own cache, for <c>--nocache</c> and
     /// <c>--recompile</c>.
     /// </summary>
     public async Task<RemoteRun> RunAsync(BuildAction action, bool skipCacheLookup, CancellationToken cancel)

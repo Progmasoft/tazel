@@ -56,11 +56,11 @@ internal static class CommandLine
         new("jobs", OptionKind.Value, null, Building),
         new("keep-going", OptionKind.Flag, null, Building),
         new("recompile", OptionKind.Flag, null, "build", "run", "test", "coverage"),
-        new("no-cache", OptionKind.Flag, null, "build", "run", "test", "coverage"),
+        new("nocache", OptionKind.Flag, null, "build", "run", "test", "coverage"),
         new("remote-cache", OptionKind.Value, null, "build", "run", "test", "coverage"),
         new("remote-executor", OptionKind.Value, null, "build", "run", "test", "coverage"),
-        new("no-remote", OptionKind.Flag, null, "build", "run", "test", "coverage"),
-        new("remote-download", OptionKind.Value, ["all", "toplevel", "minimal"], "build", "run", "test", "coverage"),
+        new("noremote", OptionKind.Flag, null, "build", "run", "test", "coverage"),
+        new("remote-download-outputs", OptionKind.Value, ["all", "toplevel", "minimal"], "build", "run", "test", "coverage"),
         new("remote-jobs", OptionKind.Value, null, "build", "run", "test", "coverage"),
         new("remote-required", OptionKind.Flag, null, "build", "run", "test", "coverage"),
         new("locked", OptionKind.Flag, null, LockScoped),
@@ -73,7 +73,7 @@ internal static class CommandLine
         new("path", OptionKind.Value, null, "modules"),
         new("format", OptionKind.Value, ["text", "markdown"], "modules"),
         new("feature", OptionKind.List, null, Building),
-        new("no-feature", OptionKind.List, null, Building),
+        new("nofeature", OptionKind.List, null, Building),
         new("compiler-options", OptionKind.List, null, Building),
         new("c-compiler-options", OptionKind.List, null, Building),
         new("cpp-compiler-options", OptionKind.List, null, Building),
@@ -93,6 +93,18 @@ internal static class CommandLine
         new("label", OptionKind.Value, null, "dump"),
         new("output", OptionKind.Value, null, "query", "cquery", "aquery", "license", "version", "dump", "ide", "trace"),
     ];
+
+    /// <summary>
+    /// Names an option had before 0.8.0, and the option each now stands for. They keep working through 0.8.x and 0.9.x
+    /// with a warning, and are removed in 1.0.0.
+    /// </summary>
+    private static readonly Dictionary<string, string> Renamed = new(StringComparer.Ordinal)
+    {
+        ["no-cache"] = "nocache",
+        ["no-remote"] = "noremote",
+        ["no-feature"] = "nofeature",
+        ["remote-download"] = "remote-download-outputs",
+    };
 
     /// <summary>Reads <paramref name="arguments"/>.</summary>
     public static Command Parse(IReadOnlyList<string> arguments)
@@ -114,7 +126,14 @@ internal static class CommandLine
                 }
             })
             .ToList();
-        return Make(scanned) with { DotnetSettings = settings };
+        var warnings = scanned.Seen.Select(entry => entry.Written)
+            .Where(written => written.StartsWith("--", StringComparison.Ordinal) && Renamed.ContainsKey(written[2..]))
+            .Distinct(StringComparer.Ordinal)
+            .Select(written => $"{written} is deprecated and is removed in Tazel 1.0.0; use --{Renamed[written[2..]]}")
+            .ToList();
+        return warnings.Count == 0
+            ? Make(scanned) with { DotnetSettings = settings }
+            : Make(scanned) with { DotnetSettings = settings, Warnings = warnings };
     }
 
     private static Command Make(ScannedCommand scanned)
@@ -355,7 +374,8 @@ internal static class CommandLine
         var body = argument[2..];
         var separator = body.IndexOfAny(['=', ':']);
         var name = separator < 0 ? body : body[..separator];
-        var option = Options.FirstOrDefault(o => o.Long == name) ?? throw UnknownOption(name, separator < 0 ? "" : body[separator..]);
+        var current = Renamed.TryGetValue(name, out var renamed) ? renamed : name;
+        var option = Options.FirstOrDefault(o => o.Long == current) ?? throw UnknownOption(name, separator < 0 ? "" : body[separator..]);
         List<string> values;
         if (option.Kind == OptionKind.Flag)
         {
