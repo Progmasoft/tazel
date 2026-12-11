@@ -393,6 +393,58 @@ public sealed class ReapiClientTests : IAsyncLifetime
         Assert.Equal(0, _server.CapabilityCalls);
     }
 
+    private RemoteExecution Executor(List<string> warnings, RemoteOptions options, List<string>? said = null) =>
+        new(Client(), new Digests(), warnings.Add, false, Platform.LinuxAmd64, options, said is null ? null : said.Add)
+        {
+            Backoff = [.. options.Backoff().Select(_ => TimeSpan.Zero)],
+        };
+
+    [Fact]
+    public async Task RetriesAndFallbackFollowTheOptions()
+    {
+        using var workspace = new Workspace();
+        _server.ExecuteResult = () => ResultWith(Encoding.UTF8.GetBytes("x"), extraPath: "out/stranger");
+        var once = await Executor([], new RemoteOptions { Retries = 0 }).RunAsync(workspace.Action(), false, Cancel);
+        Assert.Contains("failed 1 times", once.WhyLocal, StringComparison.Ordinal);
+        Assert.Equal(1, _server.ExecuteCalls);
+
+        var warnings = new List<string>();
+        var failed = await Executor(warnings, new RemoteOptions { Retries = 1, LocalFallback = false }).RunAsync(workspace.Action(), false, Cancel);
+        Assert.Null(failed.WhyLocal);
+        Assert.Equal(-1, failed.Result!.ExitCode);
+        Assert.Contains("--noremote-local-fallback keeps it from running here", failed.Result.Output, StringComparison.Ordinal);
+        Assert.Equal(3, _server.ExecuteCalls);
+        Assert.Empty(warnings);
+    }
+
+    [Fact]
+    public async Task TheExecutorsMessagesArePrintedForTheRunsTheOptionNames()
+    {
+        using var workspace = new Workspace();
+        _server.ExecuteResult = () => ResultWith(Encoding.UTF8.GetBytes("ELF object"));
+        _server.ExecuteMessage = "ran on worker-7";
+        var said = new List<string>();
+        await Executor([], RemoteOptions.None, said).RunAsync(workspace.Action(), false, Cancel);
+        Assert.Empty(said);
+        await Executor([], new RemoteOptions { PrintExecutionMessages = ExecutionMessages.Success }, said).RunAsync(workspace.Action(), false, Cancel);
+        Assert.Equal("the executor at cache.example.com on \"compile a.c\": ran on worker-7", Assert.Single(said));
+        await Executor([], new RemoteOptions { PrintExecutionMessages = ExecutionMessages.All }, said).RunAsync(workspace.Action(), false, Cancel);
+        Assert.Equal(2, said.Count);
+    }
+
+    [Fact]
+    public void DefaultExecPropertiesLieUnderThePlatformsOwn()
+    {
+        using var workspace = new Workspace();
+        var remote = ReapiActions.Build(workspace.Action(), new Digests(), Platform.LinuxAmd64,
+            [("container-image", "docker://builder:1"), ("OSFamily", "Windows")])!;
+        var action = Re.Action.Parser.ParseFrom(remote.Action);
+        var properties = action.Platform.Properties.ToDictionary(p => p.Name, p => p.Value);
+        Assert.Equal("docker://builder:1", properties["container-image"]);
+        Assert.Equal("linux", properties["OSFamily"]);
+        Assert.NotEqual(ReapiActions.Build(workspace.Action(), new Digests(), Platform.LinuxAmd64)!.ActionDigest, remote.ActionDigest);
+    }
+
     [Fact]
     public void AddressesAreChecked()
     {
@@ -460,6 +512,8 @@ public sealed class ReapiClientTests : IAsyncLifetime
         public bool ExecEnabled { get; set; } = true;
 
         public Func<Re.ActionResult>? ExecuteResult { get; set; }
+
+        public string ExecuteMessage { get; set; } = "";
 
         public int ExecuteCalls { get; set; }
 
@@ -594,7 +648,7 @@ public sealed class ReapiClientTests : IAsyncLifetime
                 {
                     Name = "operations/1",
                     Done = true,
-                    Response = Any.Pack(new Re.ExecuteResponse { Result = custom(), Status = new Google.Rpc.Status() }),
+                    Response = Any.Pack(new Re.ExecuteResponse { Result = custom(), Status = new Google.Rpc.Status(), Message = server.ExecuteMessage }),
                 };
             }
 

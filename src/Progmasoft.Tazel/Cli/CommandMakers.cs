@@ -197,7 +197,9 @@ internal static class CommandMakers
         // Without any, the options are the one shared value, so commands without them stay equal.
         if (!scanned.Seen.Any(entry => entry.Option.Long is "remote-instance-name" or "remote-header" or "remote-cache-header" or
                 "remote-exec-header" or "remote-timeout" or "remote-accept-cached" or "noremote-accept-cached" or
-                "remote-upload-local-results" or "noremote-upload-local-results"))
+                "remote-upload-local-results" or "noremote-upload-local-results" or "remote-retries" or "remote-local-fallback" or
+                "noremote-local-fallback" or "remote-default-exec-properties" or "remote-max-connections" or "remote-proxy" or
+                "remote-print-execution-messages"))
         {
             return Cache.RemoteOptions.None;
         }
@@ -214,6 +216,25 @@ internal static class CommandMakers
                 // The last of a pair wins, as in Bazel.
                 AcceptCached = LastOf(scanned, "remote-accept-cached", "noremote-accept-cached") != "noremote-accept-cached",
                 UploadLocalResults = LastOf(scanned, "remote-upload-local-results", "noremote-upload-local-results") != "noremote-upload-local-results",
+                Retries = scanned.Last("remote-retries") is { } retries
+                    ? int.TryParse(retries, NumberStyles.None, CultureInfo.InvariantCulture, out var n) && n is >= 0 and <= 10
+                        ? n
+                        : throw new FormatException($"--remote-retries takes a number from 0 to 10, not '{retries}'")
+                    : 2,
+                LocalFallback = LastOf(scanned, "remote-local-fallback", "noremote-local-fallback") != "noremote-local-fallback",
+                DefaultExecProperties = [.. scanned.All("remote-default-exec-properties").Select(ExecProperty)],
+                MaxConnections = scanned.Last("remote-max-connections") is { } connections
+                    ? int.TryParse(connections, NumberStyles.None, CultureInfo.InvariantCulture, out var c) && c is >= 1 and <= 1024
+                        ? c
+                        : throw new FormatException($"--remote-max-connections takes a number from 1 to 1024, not '{connections}'")
+                    : null,
+                Proxy = scanned.Last("remote-proxy") is { } proxy ? Cache.RemoteOptions.ParseProxy(proxy) : null,
+                PrintExecutionMessages = scanned.Last("remote-print-execution-messages") switch
+                {
+                    "success" => Cache.ExecutionMessages.Success,
+                    "all" => Cache.ExecutionMessages.All,
+                    _ => Cache.ExecutionMessages.Failure,
+                },
             };
             return options;
         }
@@ -221,6 +242,14 @@ internal static class CommandMakers
         {
             throw new CommandLineException(error.Message, error);
         }
+    }
+
+    private static (string Name, string Value) ExecProperty(string text)
+    {
+        var equals = text.IndexOf('=', StringComparison.Ordinal);
+        return equals > 0
+            ? (text[..equals], text[(equals + 1)..])
+            : throw new FormatException($"--remote-default-exec-properties takes name=value, not '{text}'");
     }
 
     private static List<Driver.LocalResource> LocalResourcesOf(ScannedCommand scanned)

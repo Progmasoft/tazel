@@ -130,6 +130,12 @@ A misspelt command, option or value gets a hint that keeps how it was written: `
 | `--remote-timeout <seconds>` | build, run, test, coverage | the time limit of one call, 1 to 86400 seconds (`30` or `30s`); without it, 60 seconds for a REAPI call and 5 minutes for an HTTP request |
 | `--remote-accept-cached`, `--noremote-accept-cached` | build, run, test, coverage | whether results are read from the remote cache; the last of the two wins. They never turn on what MODULE.csx's `Read = false` turns off |
 | `--remote-upload-local-results`, `--noremote-upload-local-results` | build, run, test, coverage | whether results are written to the remote cache; the last of the two wins. They never turn on what MODULE.csx leaves off (`Write` is false by default) |
+| `--remote-retries <n>` | build, run, test, coverage | how many more times a remote run that failed for the server's sake (unavailable, out of resources, a result that is not what was asked) is tried, 0 to 10; default 2. The waits grow from half a second fourfold, at most ten seconds |
+| `--remote-local-fallback`, `--noremote-local-fallback` | build, run, test, coverage | whether an action whose remote runs all failed runs here; the default does. Under `--noremote-local-fallback` it fails, as a local action that failed would. `--remote-required` still refuses every local run |
+| `--remote-default-exec-properties name=value` | build, run, test, coverage | a platform property of every remote action, under those the platform sets (its constraints, `ExecProperties`, `OSFamily`, `ISA`); may repeat |
+| `--remote-max-connections <n>` | build, run, test, coverage | connections to one remote server at most, 1 to 1024 |
+| `--remote-proxy <url>` | build, run, test, coverage | an `http://` or `https://` proxy for the remote cache and the executor, or `unix:/path`, the socket of a proxy on this machine that every connection goes through (not for `s3://`); Redis takes no proxy |
+| `--remote-print-execution-messages failure\|success\|all` | build, run, test, coverage | which runs' messages from the executor are printed; `failure` by default, as Bazel |
 
 Before 0.8.0 four of these options had other names: `--no-cache` (now `--nocache`), `--no-remote` (`--noremote`),
 `--no-feature` (`--nofeature`) and `--remote-download` (`--remote-download-outputs`). The old names still work, with a

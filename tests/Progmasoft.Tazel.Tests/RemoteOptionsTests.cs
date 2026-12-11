@@ -50,6 +50,55 @@ public sealed class RemoteOptionsTests
         Assert.Contains(message, Assert.Throws<CommandLineException>(() => Of(argument)).Message, StringComparison.Ordinal);
 
     [Fact]
+    public void TheSecondSliceIsRead()
+    {
+        var options = Of("--remote-retries", "5", "--noremote-local-fallback", "--remote-default-exec-properties", "container-image=docker://b:1",
+            "--remote-default-exec-properties=Pool=large", "--remote-max-connections=8", "--remote-proxy", "unix:/run/proxy.sock",
+            "--remote-print-execution-messages", "all");
+        Assert.Equal(5, options.Retries);
+        Assert.False(options.LocalFallback);
+        Assert.Equal([("container-image", "docker://b:1"), ("Pool", "large")], options.DefaultExecProperties);
+        Assert.Equal(8, options.MaxConnections);
+        Assert.Equal("unix", options.Proxy!.Scheme);
+        Assert.Equal("/run/proxy.sock", options.Proxy.AbsolutePath);
+        Assert.Equal(ExecutionMessages.All, options.PrintExecutionMessages);
+        Assert.True(Of("--noremote-local-fallback", "--remote-local-fallback").LocalFallback);
+        Assert.Equal("http://proxy.local:3128/", Of("--remote-proxy=http://proxy.local:3128").Proxy!.ToString());
+        Assert.Equal(ExecutionMessages.Failure, Of("--remote-retries=0").PrintExecutionMessages);
+    }
+
+    [Theory]
+    [InlineData("--remote-retries=11", "from 0 to 10")]
+    [InlineData("--remote-max-connections=0", "from 1 to 1024")]
+    [InlineData("--remote-default-exec-properties=novalue", "takes name=value")]
+    [InlineData("--remote-proxy=socks5://p:1080", "takes http://host:port")]
+    [InlineData("--remote-proxy=unix:relative", "takes http://host:port")]
+    [InlineData("--remote-print-execution-messages=some", "")]
+    public void BadValuesOfTheSecondSliceAreRefused(string argument, string message) =>
+        Assert.Contains(message, Assert.Throws<CommandLineException>(() => Of(argument)).Message, StringComparison.Ordinal);
+
+    [Fact]
+    public void TheBackoffGrowsAndStopsAtTenSeconds()
+    {
+        Assert.Equal([TimeSpan.FromMilliseconds(500), TimeSpan.FromSeconds(2)], RemoteOptions.None.Backoff());
+        Assert.Equal([0.5, 2, 8, 10, 10], new RemoteOptions { Retries = 5 }.Backoff().Select(wait => wait.TotalSeconds));
+        Assert.Empty(new RemoteOptions { Retries = 0 }.Backoff());
+    }
+
+    [Fact]
+    public void TheHandlerTakesTheConnectionsAndTheProxy()
+    {
+        using var plain = Reapi.GrpcChannel.MakeHandler(null, null);
+        Assert.Null(plain.ConnectCallback);
+        using var limited = Reapi.GrpcChannel.MakeHandler(null, null, 8, new Uri("http://proxy.local:3128"));
+        Assert.Equal(8, limited.MaxConnectionsPerServer);
+        Assert.True(limited.UseProxy);
+        Assert.Equal(new Uri("http://proxy.local:3128/"), limited.Proxy!.GetProxy(new Uri("https://cache.example.com")));
+        using var socket = Reapi.GrpcChannel.MakeHandler(null, null, proxy: RemoteOptions.ParseProxy("unix:/run/proxy.sock"));
+        Assert.NotNull(socket.ConnectCallback);
+    }
+
+    [Fact]
     public void TheOptionsNeverTurnOnWhatMODULEcsxLeavesOff()
     {
         var module = Remote.From("grpcs://cache.example.com", new RemoteSettings { Read = true, Write = false, Instance = "a", Token = "t" });

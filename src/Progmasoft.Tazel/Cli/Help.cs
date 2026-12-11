@@ -47,6 +47,14 @@ internal static class Help
           --noremote-accept-cached      read no result from the remote cache
           --noremote-upload-local-results
                                         write no result to the remote cache; neither turns on what MODULE.csx turns off
+          --remote-retries <n>          more tries of a remote run that failed for the server's sake; default: 2
+          --noremote-local-fallback     an action whose remote runs all failed fails instead of running here
+          --remote-default-exec-properties name=value
+                                        platform properties under the platform's own; may repeat
+          --remote-max-connections <n>  connections to one server at most
+          --remote-proxy <url>          http://host:port, or unix:/path, the socket of a local proxy
+          --remote-print-execution-messages failure|success|all
+                                        which runs' messages from the executor are printed; default: failure
         """;
 
     private const string Labels = """

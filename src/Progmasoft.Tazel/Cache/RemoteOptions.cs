@@ -9,6 +9,19 @@ using Progmasoft.Tazel.Dsl.Module.Prelude;
 
 namespace Progmasoft.Tazel.Cache;
 
+/// <summary><c>--remote-print-execution-messages</c>: the runs whose messages from the executor are printed.</summary>
+internal enum ExecutionMessages
+{
+    /// <summary>Only those of runs that failed; the default, as in Bazel.</summary>
+    Failure,
+
+    /// <summary>Only those of runs that succeeded.</summary>
+    Success,
+
+    /// <summary>Every one.</summary>
+    All,
+}
+
 /// <summary>
 /// The <c>--remote-*</c> options of one command, over what MODULE.csx sets for its remote cache and its executor
 /// (CLI.md): the instance name, extra headers, the time limit of a call, and whether results are read and written.
@@ -35,6 +48,45 @@ internal sealed record RemoteOptions
 
     /// <summary><c>--noremote-upload-local-results</c>: false when results are not written, whatever MODULE.csx says.</summary>
     public bool UploadLocalResults { get; init; } = true;
+
+    /// <summary><c>--remote-retries</c>: how many more times a remote run that failed for the server's sake is tried; default 2.</summary>
+    public int Retries { get; init; } = 2;
+
+    /// <summary>
+    /// <c>--noremote-local-fallback</c>: false when an action whose remote runs all failed fails too, instead of running
+    /// on this machine.
+    /// </summary>
+    public bool LocalFallback { get; init; } = true;
+
+    /// <summary><c>--remote-default-exec-properties</c>: platform properties under those the platform sets itself.</summary>
+    public IReadOnlyList<(string Name, string Value)> DefaultExecProperties { get; init; } = [];
+
+    /// <summary><c>--remote-max-connections</c>: connections to one server at most; null for the handler's own.</summary>
+    public int? MaxConnections { get; init; }
+
+    /// <summary><c>--remote-proxy</c>: an <c>http://</c> proxy, or <c>unix:/path</c>, the socket of a local proxy.</summary>
+    public Uri? Proxy { get; init; }
+
+    /// <summary><c>--remote-print-execution-messages</c>: which runs' messages from the executor are printed.</summary>
+    public ExecutionMessages PrintExecutionMessages { get; init; } = ExecutionMessages.Failure;
+
+    /// <summary>The waits between tries: half a second, then four times longer each time, at most ten seconds.</summary>
+    public IReadOnlyList<TimeSpan> Backoff() =>
+        [.. Enumerable.Range(0, Retries).Select(i => TimeSpan.FromMilliseconds(Math.Min(500 * Math.Pow(4, i), 10_000)))];
+
+    /// <summary>Reads <c>--remote-proxy</c>: <c>http://host:port</c>, or <c>unix:/path</c>.</summary>
+    public static Uri ParseProxy(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        if (text.StartsWith("unix:", StringComparison.Ordinal) && text.Length > 6 && text[5] == '/')
+        {
+            return new Uri($"unix://{text[5..]}");
+        }
+
+        return Uri.TryCreate(text, UriKind.Absolute, out var proxy) && proxy.Scheme is "http" or "https" && proxy.AbsolutePath is "/" or ""
+            ? proxy
+            : throw new FormatException($"--remote-proxy takes http://host:port, https://host:port or unix:/path, not '{text}'");
+    }
 
     /// <summary>Headers Tazel sets itself, which an option may not change.</summary>
     private static readonly string[] Reserved = ["authorization", "content-type", "te", "user-agent", "grpc-timeout", "host"];

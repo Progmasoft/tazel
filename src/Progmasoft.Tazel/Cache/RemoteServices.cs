@@ -24,7 +24,7 @@ internal static class RemoteServices
         options ??= RemoteOptions.None;
         if (GrpcChannel.IsGrpc(remote.Url))
         {
-            return new ReapiStore(OpenReapi(remote, options.CacheHeaders, options.Timeout));
+            return new ReapiStore(OpenReapi(remote, options.CacheHeaders, options.Timeout, options));
         }
 
         if (remote.Url.Scheme == "s3")
@@ -38,21 +38,24 @@ internal static class RemoteServices
         }
 
         var certificate = ClientCertificateOf(remote.Settings);
-        return new RemoteCache(remote.Url, remote.Settings.Token, certificate is null
-            ? null
-            : new SocketsHttpHandler
-            {
-                EnableMultipleHttp2Connections = true,
-                SslOptions = { ClientCertificates = [certificate] },
-            }, options.CacheHeaders, options.Timeout);
+        var custom = certificate is not null || options.MaxConnections is not null || options.Proxy is not null;
+        return new RemoteCache(remote.Url, remote.Settings.Token,
+            custom ? GrpcChannel.MakeHandler(null, certificate, options.MaxConnections, options.Proxy) : null,
+            options.CacheHeaders, options.Timeout);
     }
 
     // s3://bucket/prefix: the prefix, if any, ends with a slash before ac/ and cas/.
     private static BlobStore OpenS3(Remote remote, RemoteOptions options)
     {
+        if (options.Proxy is { Scheme: "unix" })
+        {
+            throw new Project.ProjectException("--remote-proxy unix:/path is for REAPI and HTTP caches; an s3:// cache takes an http:// proxy");
+        }
+
         var settings = remote.Settings;
         var prefix = remote.Url.AbsolutePath.Trim('/');
-        return new BlobStore(new S3Blobs(S3Blobs.Client(settings.Region, settings.Endpoint, options.Timeout), remote.Url.Host),
+        return new BlobStore(new S3Blobs(S3Blobs.Client(settings.Region, settings.Endpoint, options.Timeout, options.MaxConnections,
+                options.Proxy), remote.Url.Host),
             $"s3://{remote.Url.Host}", '/', prefix.Length == 0 ? "" : prefix + "/");
     }
 
@@ -72,10 +75,11 @@ internal static class RemoteServices
     public const long DefaultMaxBlobSize = 4L * 1024 * 1024;
 
     /// <summary>The REAPI client of <paramref name="remote"/>, which must be a gRPC address.</summary>
-    public static ReapiClient OpenReapi(Remote remote) => OpenReapi(remote, [], null);
+    public static ReapiClient OpenReapi(Remote remote) => OpenReapi(remote, [], null, null);
 
     /// <summary>The REAPI client of <paramref name="remote"/>, with extra headers and a time limit for each call.</summary>
-    public static ReapiClient OpenReapi(Remote remote, IReadOnlyList<(string Name, string Value)> headers, TimeSpan? timeout)
+    public static ReapiClient OpenReapi(
+        Remote remote, IReadOnlyList<(string Name, string Value)> headers, TimeSpan? timeout, RemoteOptions? options)
     {
         ArgumentNullException.ThrowIfNull(remote);
         if (!GrpcChannel.IsGrpc(remote.Url))
@@ -85,7 +89,7 @@ internal static class RemoteServices
         }
 
         return new ReapiClient(GrpcChannel.For(remote.Url, remote.Settings.Token, ClientCertificateOf(remote.Settings),
-            extraHeaders: headers, callTimeout: timeout), remote.Settings.Instance);
+            extraHeaders: headers, callTimeout: timeout, maxConnections: options?.MaxConnections, proxy: options?.Proxy), remote.Settings.Instance);
     }
 
     /// <summary>
