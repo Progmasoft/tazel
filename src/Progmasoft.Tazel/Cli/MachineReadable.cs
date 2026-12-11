@@ -28,7 +28,7 @@ internal static class MachineReadable
         string Name, OptionKind Kind, IReadOnlyList<string> Values, IReadOnlyList<string> Commands, IReadOnlyList<string> DeprecatedNames);
 
     /// <summary>The commands, as <c>tazel help</c> lists them, each with the options it takes.</summary>
-    public static IReadOnlyList<CommandEntry> Commands() =>
+    public static IReadOnlyList<CommandEntry> CommandEntries() =>
         CommandLine.Commands.Select(command => new CommandEntry(
                 command,
                 Help.SummaryOf(command) ?? "",
@@ -37,7 +37,7 @@ internal static class MachineReadable
             .ToList();
 
     /// <summary>Every option of the command line.</summary>
-    public static IReadOnlyList<OptionEntry> Options() =>
+    public static IReadOnlyList<OptionEntry> OptionEntries() =>
         CommandLine.OptionSpecs.Select(option => new OptionEntry(
                 option.Long,
                 option.Kind,
@@ -72,7 +72,7 @@ internal static class MachineReadable
             json.WriteNumber("schema", Schema);
             json.WriteString("tazelVersion", tazelVersion);
             json.WriteStartArray("commands");
-            foreach (var command in Commands())
+            foreach (var command in CommandEntries())
             {
                 json.WriteStartObject();
                 json.WriteString("name", command.Name);
@@ -87,7 +87,7 @@ internal static class MachineReadable
 
             json.WriteEndArray();
             json.WriteStartArray("options");
-            foreach (var option in Options())
+            foreach (var option in OptionEntries())
             {
                 json.WriteStartObject();
                 json.WriteString("name", option.Name);
@@ -129,7 +129,7 @@ internal static class MachineReadable
         output.WriteTag(1, WireFormat.WireType.Varint);
         output.WriteUInt32(Schema);
         WriteString(output, 2, tazelVersion);
-        foreach (var command in Commands())
+        foreach (var command in CommandEntries())
         {
             WriteMessage(output, 3, message =>
             {
@@ -142,7 +142,7 @@ internal static class MachineReadable
             });
         }
 
-        foreach (var option in Options())
+        foreach (var option in OptionEntries())
         {
             WriteMessage(output, 4, message =>
             {
