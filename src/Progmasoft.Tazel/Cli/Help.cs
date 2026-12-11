@@ -39,6 +39,13 @@ internal static class Help
                                         which outputs of remote actions come here; default: toplevel
           --remote-jobs <n>             how many actions run remotely at once; default: 64
           --remote-required             nothing runs on this machine; an action that would is an error (E0512)
+          --remote-instance-name <name> the REAPI instance name in place of MODULE.csx's Instance
+          --remote-header Name=Value    a header sent to the cache and the executor; may repeat
+          --remote-cache-header N=V     a header sent to the cache alone; --remote-exec-header to the executor alone
+          --remote-timeout <seconds>    the time limit of one call; default: 60 (REAPI), 300 (HTTP)
+          --noremote-accept-cached      read no result from the remote cache
+          --noremote-upload-local-results
+                                        write no result to the remote cache; neither turns on what MODULE.csx turns off
         """;
 
     private const string Labels = """

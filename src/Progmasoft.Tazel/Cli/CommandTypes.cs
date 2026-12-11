@@ -56,6 +56,9 @@ internal sealed record BuildFlags
 
     public int? Jobs { get; init; }
 
+    /// <summary>The <c>--remote-*</c> options over MODULE.csx's remotes.</summary>
+    public Cache.RemoteOptions Remote { get; init; } = Cache.RemoteOptions.None;
+
     /// <summary><c>--local-resources</c>: entries in order, after those of <c>tazel_options.txt</c>.</summary>
     public IReadOnlyList<Driver.LocalResource> LocalResources { get; init; } = [];
 

@@ -5,6 +5,9 @@
 
 ## Unreleased
 
+- `--remote-instance-name`, `--remote-header`, `--remote-cache-header`, `--remote-exec-header`, `--remote-timeout`,
+  `--[no]remote-accept-cached` and `--[no]remote-upload-local-results` over MODULE.csx's remotes; the last two never turn on
+  what MODULE.csx turns off.
 - A test's `Resources = new() { Cpus = 2, Memory = 512L.Mebibytes(), Custom = new() { ["GPU"] = 1 } }` takes that much
   from the pool of `--local-resources` while it runs; one that needs more than a whole limit is an error before the build.
 - `--local-resources Name=Value[,...]` and `local-resources` in `tazel_options.txt`: `CPU`, `Memory` and declared

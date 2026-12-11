@@ -687,12 +687,14 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
         var first = slices[0];
         var cacheSettings = first.Workspace.Main.Globals.cache?.Settings;
         var digests = new Digests();
-        var cacheRemote = RemoteOf(flags.NoRemote, flags.RemoteCache, cacheSettings?.Remote, "--remote-cache");
+        var cacheRemote = RemoteOf(flags.NoRemote, flags.RemoteCache, cacheSettings?.Remote, "--remote-cache", flags.Remote);
         var executorRemote = RemoteOf(flags.NoRemote, flags.RemoteExecutor, first.Workspace.Main.Globals.execution?.Settings.Remote,
-            "--remote-executor");
-        using var remoteCache = cacheRemote is null ? null : Cache.RemoteServices.OpenStore(cacheRemote);
+            "--remote-executor", flags.Remote);
+        using var remoteCache = cacheRemote is null ? null : Cache.RemoteServices.OpenStore(cacheRemote, flags.Remote);
         var remoteActions = remoteCache is null ? null : RemoteActionsOf(remoteCache, cacheRemote!.Settings, digests);
-        using var executorClient = executorRemote is null ? null : Cache.RemoteServices.OpenReapi(executorRemote);
+        using var executorClient = executorRemote is null
+            ? null
+            : Cache.RemoteServices.OpenReapi(executorRemote, flags.Remote.ExecHeaders, flags.Remote.Timeout);
         var execution = executorClient is null
             ? null
             : new Cache.RemoteExecution(executorClient, digests, reporter.Warning, flags.RemoteRequired, Host.Platform);
@@ -879,12 +881,14 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
         reporter.Status($"building {selected.Count} target{(selected.Count == 1 ? "" : "s")}");
         var cacheSettings = workspace.Main.Globals.cache?.Settings;
         var digests = new Digests();
-        var cacheRemote = RemoteOf(flags.NoRemote, flags.RemoteCache, cacheSettings?.Remote, "--remote-cache");
+        var cacheRemote = RemoteOf(flags.NoRemote, flags.RemoteCache, cacheSettings?.Remote, "--remote-cache", flags.Remote);
         var executorRemote = RemoteOf(flags.NoRemote, flags.RemoteExecutor, workspace.Main.Globals.execution?.Settings.Remote,
-            "--remote-executor");
-        using var remoteCache = cacheRemote is null ? null : Cache.RemoteServices.OpenStore(cacheRemote);
+            "--remote-executor", flags.Remote);
+        using var remoteCache = cacheRemote is null ? null : Cache.RemoteServices.OpenStore(cacheRemote, flags.Remote);
         var remoteActions = remoteCache is null ? null : RemoteActionsOf(remoteCache, cacheRemote!.Settings, digests);
-        using var executorClient = executorRemote is null ? null : Cache.RemoteServices.OpenReapi(executorRemote);
+        using var executorClient = executorRemote is null
+            ? null
+            : Cache.RemoteServices.OpenReapi(executorRemote, flags.Remote.ExecHeaders, flags.Remote.Timeout);
         var execution = executorClient is null
             ? null
             : new Cache.RemoteExecution(executorClient, digests, reporter.Warning, flags.RemoteRequired, Host.Platform);
@@ -966,7 +970,8 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
     /// The remote of a build: none with --noremote, the address of <paramref name="option"/> when it is given, with the
     /// keys of MODULE.csx's remote, else MODULE.csx's own.
     /// </summary>
-    private static Dsl.Module.Prelude.Remote? RemoteOf(bool none, Uri? given, Dsl.Module.Prelude.Remote? module, string option)
+    private static Dsl.Module.Prelude.Remote? RemoteOf(
+        bool none, Uri? given, Dsl.Module.Prelude.Remote? module, string option, Cache.RemoteOptions options)
     {
         if (none)
         {
@@ -975,12 +980,12 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
 
         if (given is null)
         {
-            return module;
+            return module is null ? null : options.Apply(module);
         }
 
         try
         {
-            return Dsl.Module.Prelude.Remote.From(given.OriginalString, Cache.RemoteServices.Retarget(given, module));
+            return options.Apply(Dsl.Module.Prelude.Remote.From(given.OriginalString, Cache.RemoteServices.Retarget(given, module)));
         }
         catch (DslException error)
         {

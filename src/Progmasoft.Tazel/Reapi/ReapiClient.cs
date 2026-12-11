@@ -305,7 +305,7 @@ internal sealed class ReapiClient : IDisposable
         _capabilitiesLock.Dispose();
     }
 
-    private CallOptions Unary(CancellationToken cancel) => _channel.Options(CallDeadline, cancel);
+    private CallOptions Unary(CancellationToken cancel) => _channel.Options(_channel.CallTimeout ?? CallDeadline, cancel);
 
     private CallOptions Streaming(CancellationToken cancel) => _channel.Options(null, cancel);
 

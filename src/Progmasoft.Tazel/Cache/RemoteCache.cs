@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Net;
 using System.Net.Http;
@@ -31,7 +32,8 @@ internal sealed class RemoteCache : IRemoteStore
     /// The cache at <paramref name="address"/>. A <paramref name="token"/> that starts with <c>Basic </c> or
     /// <c>Bearer </c> is sent as it is in <c>Authorization</c>; any other is sent as a bearer token.
     /// </summary>
-    public RemoteCache(Uri address, string? token, HttpMessageHandler? handler = null)
+    public RemoteCache(Uri address, string? token, HttpMessageHandler? handler = null,
+        IReadOnlyList<(string Name, string Value)>? headers = null, TimeSpan? timeout = null)
     {
         ArgumentNullException.ThrowIfNull(address);
         if (address.Scheme != Uri.UriSchemeHttps && !address.IsLoopback)
@@ -44,11 +46,16 @@ internal sealed class RemoteCache : IRemoteStore
         // More connections open only when a server's limit of concurrent streams is reached on the first one.
         _http = new HttpClient(handler ?? new SocketsHttpHandler { EnableMultipleHttp2Connections = true })
         {
-            Timeout = TimeSpan.FromMinutes(5),
+            Timeout = timeout ?? TimeSpan.FromMinutes(5),
             DefaultRequestVersion = HttpVersion.Version20,
             DefaultVersionPolicy = HttpVersionPolicy.RequestVersionOrLower,
         };
         _http.DefaultRequestHeaders.UserAgent.ParseAdd($"tazel/{Cli.Commands.TazelVersion.ToString(3)}");
+        foreach (var (name, value) in headers ?? [])
+        {
+            _http.DefaultRequestHeaders.Add(name, value);
+        }
+
         if (token is { Length: > 0 })
         {
             _http.DefaultRequestHeaders.Authorization = token.StartsWith("Basic ", StringComparison.Ordinal) ||

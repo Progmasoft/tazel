@@ -125,6 +125,11 @@ A misspelt command, option or value gets a hint that keeps how it was written: `
 | `--test-tag-filters <tags>` | test, coverage | tags separated by commas, as Bazel's `--test_tag_filters`: a test runs when it has one of the tags given without `-` (or any, when none is), and none of those given with `-` |
 | `--test-size-filters <sizes>` | test, coverage | `small`, `medium`, `large`, `enormous`, separated by commas, as Bazel's `--test_size_filters`: a test runs when its `TestSize` is one given without `-` (or any, when none is), and none given with `-` |
 | `--remote-required` | build, run, test, coverage | nothing runs on this machine: an action that would is `error[E0512]` |
+| `--remote-instance-name <name>` | build, run, test, coverage | the REAPI instance name of the cache and the executor, in place of `Instance` of MODULE.csx |
+| `--remote-header Name=Value` | build, run, test, coverage | a header sent to the remote cache and the executor; may repeat. `--remote-cache-header` sends one to the cache alone, `--remote-exec-header` to the executor alone. Names are letters, digits, `-`, `_` and `.`, sent in lower case; `authorization` (the `Token` of MODULE.csx), `grpc-*`, `*-bin` and the headers Tazel sets are refused |
+| `--remote-timeout <seconds>` | build, run, test, coverage | the time limit of one call, 1 to 86400 seconds (`30` or `30s`); without it, 60 seconds for a REAPI call and 5 minutes for an HTTP request |
+| `--remote-accept-cached`, `--noremote-accept-cached` | build, run, test, coverage | whether results are read from the remote cache; the last of the two wins. They never turn on what MODULE.csx's `Read = false` turns off |
+| `--remote-upload-local-results`, `--noremote-upload-local-results` | build, run, test, coverage | whether results are written to the remote cache; the last of the two wins. They never turn on what MODULE.csx leaves off (`Write` is false by default) |
 
 Before 0.8.0 four of these options had other names: `--no-cache` (now `--nocache`), `--no-remote` (`--noremote`),
 `--no-feature` (`--nofeature`) and `--remote-download` (`--remote-download-outputs`). The old names still work, with a

@@ -192,6 +192,37 @@ internal static class CommandMakers
         };
     }
 
+    private static Cache.RemoteOptions RemoteOptionsOf(ScannedCommand scanned)
+    {
+        // Without any, the options are the one shared value, so commands without them stay equal.
+        if (!scanned.Seen.Any(entry => entry.Option.Long is "remote-instance-name" or "remote-header" or "remote-cache-header" or
+                "remote-exec-header" or "remote-timeout" or "remote-accept-cached" or "noremote-accept-cached" or
+                "remote-upload-local-results" or "noremote-upload-local-results"))
+        {
+            return Cache.RemoteOptions.None;
+        }
+
+        try
+        {
+            var both = scanned.All("remote-header").Select(text => Cache.RemoteOptions.ParseHeader(text, "--remote-header")).ToList();
+            var options = new Cache.RemoteOptions
+            {
+                Instance = scanned.Last("remote-instance-name"),
+                CacheHeaders = [.. both, .. scanned.All("remote-cache-header").Select(text => Cache.RemoteOptions.ParseHeader(text, "--remote-cache-header"))],
+                ExecHeaders = [.. both, .. scanned.All("remote-exec-header").Select(text => Cache.RemoteOptions.ParseHeader(text, "--remote-exec-header"))],
+                Timeout = scanned.Last("remote-timeout") is { } timeout ? Cache.RemoteOptions.ParseTimeout(timeout) : null,
+                // The last of a pair wins, as in Bazel.
+                AcceptCached = LastOf(scanned, "remote-accept-cached", "noremote-accept-cached") != "noremote-accept-cached",
+                UploadLocalResults = LastOf(scanned, "remote-upload-local-results", "noremote-upload-local-results") != "noremote-upload-local-results",
+            };
+            return options;
+        }
+        catch (FormatException error)
+        {
+            throw new CommandLineException(error.Message, error);
+        }
+    }
+
     private static List<Driver.LocalResource> LocalResourcesOf(ScannedCommand scanned)
     {
         try
@@ -675,6 +706,7 @@ internal static class CommandMakers
         var flags = new BuildFlags
         {
             LocalResources = resources,
+            Remote = RemoteOptionsOf(scanned),
             RemoteCache = RemoteAddress(scanned.Last("remote-cache"), "--remote-cache"),
             RemoteExecutor = RemoteAddress(scanned.Last("remote-executor"), "--remote-executor"),
             NoRemote = scanned.Has("noremote"),
