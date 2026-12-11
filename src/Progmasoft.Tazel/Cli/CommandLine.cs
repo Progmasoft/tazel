@@ -68,6 +68,8 @@ internal static class CommandLine
         new("test-filter", OptionKind.Value, null, "test", "coverage"),
         new("test-timeout", OptionKind.Value, null, "test", "coverage"),
         new("local-test-jobs", OptionKind.Value, null, "test", "coverage"),
+        new("runs-per-test", OptionKind.Value, null, "test", "coverage"),
+        new("flaky-test-attempts", OptionKind.Value, null, "test", "coverage"),
         new("locked", OptionKind.Flag, null, LockScoped),
         new("frozen", OptionKind.Flag, null, LockScoped),
         new("offline", OptionKind.Flag, null, LockScoped),

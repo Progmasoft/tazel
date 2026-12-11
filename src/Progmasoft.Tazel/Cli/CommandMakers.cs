@@ -575,6 +575,8 @@ internal static class CommandMakers
                 Filter = scanned.Last("test-filter"),
                 Timeouts = scanned.Last("test-timeout") is { } timeouts ? Driver.TestOptions.ParseTimeouts(timeouts) : [],
                 LocalJobs = localJobs,
+                RunsPerTest = scanned.Last("runs-per-test") is { } runs ? Driver.TestOptions.ParseRunsPerTest(runs) : 1,
+                FlakyAttempts = scanned.Last("flaky-test-attempts") is { } attempts ? Driver.TestOptions.ParseFlakyAttempts(attempts) : null,
             };
         }
         catch (FormatException error)

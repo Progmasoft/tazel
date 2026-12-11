@@ -109,6 +109,8 @@ A misspelt command, option or value gets a hint that keeps how it was written: `
 | `--test-filter <pattern>` | test, coverage | given to each test as `TESTBRIDGE_TEST_ONLY`, as Bazel does; runners that read it (GoogleTest, Catch3) run only the matching cases |
 | `--test-timeout <seconds>` | test, coverage | one time limit for every test, its own `Timeout` included; or four, separated by commas, for small, medium, large and enormous tests without a `Timeout`, with `-1` for the default of a size |
 | `--local-test-jobs <n>` | test, coverage | how many tests run at once on this machine, apart from `--jobs`, which counts build actions; a test tagged `exclusive` still runs alone |
+| `--runs-per-test <n>` | test, coverage | each test runs `n` times (1 to 1000), and none comes from the cache; a test whose runs disagree is reported `FLAKY (runs disagree)` and fails, with each run's result in its log |
+| `--flaky-test-attempts <n>\|default` | test, coverage | how many attempts each test gets before it fails (1 to 10), as Bazel's `--flaky_test_attempts`; `default` gives three to a test marked `Flaky` and one to the rest. A test that passes on a later attempt is reported `FLAKY` and passes |
 | `--remote-required` | build, run, test, coverage | nothing runs on this machine: an action that would is `error[E0512]` |
 
 Before 0.8.0 four of these options had other names: `--no-cache` (now `--nocache`), `--no-remote` (`--noremote`),

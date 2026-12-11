@@ -11,6 +11,8 @@
 - New options for `test` and `coverage`: `--test-arg`, `--test-env`, `--test-filter` (given to each test as
   `TESTBRIDGE_TEST_ONLY`), `--test-timeout` (one limit, or four by size) and `--local-test-jobs`. They are part of a
   test's cache key, so a test passed with other options runs again.
+- `--runs-per-test <n>` runs each test n times; a test whose runs disagree is reported flaky and fails.
+  `--flaky-test-attempts <n>` sets how many attempts each test gets, as Bazel's `--flaky_test_attempts`.
 
 ## 0.7.0 - 2026-12-07
 

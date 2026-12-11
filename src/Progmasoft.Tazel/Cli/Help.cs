@@ -69,8 +69,8 @@ internal static class Help
             tazel test [labels] [options]
 
             Builds the tests of the labels and runs each in its runfiles directory, with its own TEST_TMPDIR, the
-            shard variables, and a timeout from its TestSize (1, 5, 15, 60 minutes) or its Timeout; a flaky test runs
-            up to three times, and a test tagged exclusive runs alone. A test that passed is not run again while its
+            shard variables, and a timeout from its TestSize (1, 5, 15, 60 minutes) or its Timeout; a test marked Flaky
+            gets up to three attempts, and a test tagged exclusive runs alone. A test that passed is not run again while its
             program, data, arguments and environment are the same; it shows as PASSED (cached), and a test tagged
             no-cache runs every time. Logs go to testlogs/ in the configuration directory, below .tazel/out/; the output
             of a test that failed is printed, then a table of every test.
@@ -84,6 +84,8 @@ internal static class Help
               --test-timeout <s>|<s,s,s,s>  one time limit for every test, or by size (small, medium, large,
                                             enormous) for tests without a Timeout; -1 keeps the default
               --local-test-jobs <n>         how many tests run at once; default: --jobs
+              --runs-per-test <n>           each test runs n times; runs that disagree fail it as flaky
+              --flaky-test-attempts <n>     attempts before a test fails; default: 3 if Flaky, else 1
 
             {BuildOptions}
             """),
@@ -105,6 +107,8 @@ internal static class Help
               --test-timeout <s>|<s,s,s,s>  one time limit for every test, or by size (small, medium, large,
                                             enormous) for tests without a Timeout; -1 keeps the default
               --local-test-jobs <n>         how many tests run at once; default: --jobs
+              --runs-per-test <n>           each test runs n times; runs that disagree fail it as flaky
+              --flaky-test-attempts <n>     attempts before a test fails; default: 3 if Flaky, else 1
 
             {BuildOptions}
             """),

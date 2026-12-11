@@ -50,6 +50,22 @@ internal sealed record TestOptions
     /// <summary><c>--local-test-jobs</c>: how many tests run at once on this machine; null for <c>--jobs</c>.</summary>
     public int? LocalJobs { get; init; }
 
+    /// <summary><c>--runs-per-test</c>: how many times each test runs on purpose; runs that disagree make it flaky and failed.</summary>
+    public int RunsPerTest { get; init; } = 1;
+
+    /// <summary>
+    /// <c>--flaky-test-attempts</c>: how many attempts a test gets before it fails, as Bazel's
+    /// <c>--flaky_test_attempts</c>; null for the default, three for a test marked <c>Flaky</c> and one for the rest.
+    /// </summary>
+    public int? FlakyAttempts { get; init; }
+
+    /// <summary>How many attempts a test with <paramref name="settings"/> gets in each of its runs.</summary>
+    public int AttemptsOf(ITestSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        return FlakyAttempts ?? (settings.Flaky ? 3 : 1);
+    }
+
     /// <summary>The time limit of a test with <paramref name="settings"/>.</summary>
     public TimeSpan TimeoutOf(ITestSettings settings)
     {
@@ -82,6 +98,29 @@ internal sealed record TestOptions
                 ? TimeSpan.FromSeconds(seconds)
                 : throw new FormatException($"--test-timeout takes seconds from 1 to 604800, or -1 for the default, not '{part}'"))
             .ToList();
+    }
+
+    /// <summary>Reads <c>--runs-per-test</c>: a number of runs from 1 to 1000.</summary>
+    public static int ParseRunsPerTest(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        return int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var runs) && runs is > 0 and <= 1000
+            ? runs
+            : throw new FormatException($"--runs-per-test takes a number from 1 to 1000, not '{text}'");
+    }
+
+    /// <summary>Reads <c>--flaky-test-attempts</c>: a number of attempts from 1 to 10, or <c>default</c>.</summary>
+    public static int? ParseFlakyAttempts(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        if (text == "default")
+        {
+            return null;
+        }
+
+        return int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var attempts) && attempts is > 0 and <= 10
+            ? attempts
+            : throw new FormatException($"--flaky-test-attempts takes a number from 1 to 10, or default, not '{text}'");
     }
 
     /// <summary>Reads one <c>--test-env</c>: <c>NAME=value</c>, or <c>NAME</c> to pass on Tazel's own value.</summary>
