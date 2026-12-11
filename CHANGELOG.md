@@ -5,6 +5,8 @@
 
 ## Unreleased
 
+- `--io-priority normal|low|idle` for the disk work of Tazel and of what it starts (Linux `ioprio_set`, macOS
+  `setiopolicy_np`, Windows priority class).
 - `--remote-retries`, `--[no]remote-local-fallback`, `--remote-default-exec-properties`, `--remote-max-connections`,
   `--remote-proxy` (`http://` or `unix:/path`) and `--remote-print-execution-messages`.
 - Remote caches in S3 (`s3://<bucket>/<prefix>`, with `Region` and `Endpoint` for S3-compatible stores, credentials from

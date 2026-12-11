@@ -545,6 +545,12 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
         CancellationToken cancel)
     {
         RefuseWithoutSandbox();
+        // Set before anything starts, so every compiler, linker and test inherits it.
+        if (flags.IoPriority != IoPriorityLevel.Normal && IoPriority.Apply(flags.IoPriority) is { } notSet)
+        {
+            reporter.Warning($"--io-priority={flags.IoPriority.ToString().ToLowerInvariant()} is not set: {notSet}");
+        }
+
         var held = LockState(kind.ToString().ToLowerInvariant(), cancel);
         try
         {

@@ -735,6 +735,12 @@ internal static class CommandMakers
         var flags = new BuildFlags
         {
             LocalResources = resources,
+            IoPriority = scanned.Last("io-priority") switch
+            {
+                "low" => Driver.IoPriorityLevel.Low,
+                "idle" => Driver.IoPriorityLevel.Idle,
+                _ => Driver.IoPriorityLevel.Normal,
+            },
             Remote = RemoteOptionsOf(scanned),
             RemoteCache = RemoteAddress(scanned.Last("remote-cache"), "--remote-cache"),
             RemoteExecutor = RemoteAddress(scanned.Last("remote-executor"), "--remote-executor"),
