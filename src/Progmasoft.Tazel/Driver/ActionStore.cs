@@ -250,18 +250,6 @@ internal sealed class ActionStore : IDisposable
     public void WriteFailed(string configuration, string label, bool failed) =>
         WriteTest(configuration, label, setPassed: false, DBNull.Value, setFailed: true, failed ? 1 : 0);
 
-    // Sets the columns asked for and keeps the other; a record that holds neither a pass nor a failure says nothing,
-    // so it goes.
-    private const string WriteTestSql = """
-        INSERT INTO tests (configuration, label, passed, failed, recorded_at)
-            VALUES ($configuration, $label, CASE WHEN $setPassed THEN $passed END, CASE WHEN $setFailed THEN $failed ELSE 0 END, $at)
-            ON CONFLICT (configuration, label) DO UPDATE SET
-                passed = CASE WHEN $setPassed THEN $passed ELSE passed END,
-                failed = CASE WHEN $setFailed THEN $failed ELSE failed END,
-                recorded_at = $at;
-        DELETE FROM tests WHERE configuration = $configuration AND label = $label AND passed IS NULL AND failed = 0;
-        """;
-
     private void WriteTest(string configuration, string label, bool setPassed, object passed, bool setFailed, int failed)
     {
         lock (_gate)
@@ -270,7 +258,17 @@ internal sealed class ActionStore : IDisposable
             using var transaction = connection.BeginTransaction();
             using var command = connection.CreateCommand();
             command.Transaction = transaction;
-            command.CommandText = WriteTestSql;
+            // Sets the columns asked for and keeps the other; a record that holds neither a pass nor a failure says
+            // nothing, so it goes.
+            command.CommandText = """
+                INSERT INTO tests (configuration, label, passed, failed, recorded_at)
+                    VALUES ($configuration, $label, CASE WHEN $setPassed THEN $passed END, CASE WHEN $setFailed THEN $failed ELSE 0 END, $at)
+                    ON CONFLICT (configuration, label) DO UPDATE SET
+                        passed = CASE WHEN $setPassed THEN $passed ELSE passed END,
+                        failed = CASE WHEN $setFailed THEN $failed ELSE failed END,
+                        recorded_at = $at;
+                DELETE FROM tests WHERE configuration = $configuration AND label = $label AND passed IS NULL AND failed = 0;
+                """;
             command.Parameters.AddWithValue("$configuration", configuration);
             command.Parameters.AddWithValue("$label", label);
             command.Parameters.AddWithValue("$setPassed", setPassed ? 1 : 0);
