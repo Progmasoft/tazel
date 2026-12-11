@@ -574,14 +574,14 @@ internal static class CommandMakers
                 : throw new CommandLineException($"--remote-jobs takes a number from 1 to 4096, not '{remoteJobsText}'");
         }
 
-        if (scanned.Has("no-remote") && (scanned.Last("remote-cache") is not null || scanned.Last("remote-executor") is not null))
+        if (scanned.Has("noremote") && (scanned.Last("remote-cache") is not null || scanned.Last("remote-executor") is not null))
         {
-            throw new CommandLineException("--no-remote cannot be used with --remote-cache or --remote-executor");
+            throw new CommandLineException("--noremote cannot be used with --remote-cache or --remote-executor");
         }
 
-        if (scanned.Has("no-remote") && scanned.Has("remote-required"))
+        if (scanned.Has("noremote") && scanned.Has("remote-required"))
         {
-            throw new CommandLineException("--no-remote cannot be used with --remote-required, which needs a remote executor");
+            throw new CommandLineException("--noremote cannot be used with --remote-required, which needs a remote executor");
         }
 
         var platforms = PlatformsOf(scanned.All("platform"));
@@ -591,12 +591,12 @@ internal static class CommandMakers
         {
             RemoteCache = RemoteAddress(scanned.Last("remote-cache"), "--remote-cache"),
             RemoteExecutor = RemoteAddress(scanned.Last("remote-executor"), "--remote-executor"),
-            NoRemote = scanned.Has("no-remote"),
-            RemoteDownload = scanned.Last("remote-download") switch
+            NoRemote = scanned.Has("noremote"),
+            RemoteDownload = scanned.Last("remote-download-outputs") switch
             {
                 "all" => RemoteDownload.All,
                 "minimal" => throw new CommandLineException(
-                    "--remote-download=minimal arrives with on-demand downloads in a later Tazel; use all or toplevel"),
+                    "--remote-download-outputs=minimal arrives with on-demand downloads in a later Tazel; use all or toplevel"),
                 _ => RemoteDownload.TopLevel,
             },
             RemoteJobs = remoteJobs,
@@ -609,13 +609,13 @@ internal static class CommandMakers
             Jobs = jobs,
             KeepGoing = scanned.Has("keep-going"),
             Recompile = scanned.Has("recompile"),
-            NoCache = scanned.Has("no-cache"),
+            NoCache = scanned.Has("nocache"),
             Locked = scanned.Has("locked") || scanned.Has("frozen"),
             Frozen = scanned.Has("frozen"),
             Offline = scanned.Has("offline") || scanned.Has("frozen"),
         };
         flags.FeaturesOn.AddRange(scanned.All("feature"));
-        flags.FeaturesOff.AddRange(scanned.All("no-feature"));
+        flags.FeaturesOff.AddRange(scanned.All("nofeature"));
         flags.CompilerOptions.AddRange(scanned.All("compiler-options"));
         flags.CCompilerOptions.AddRange(scanned.All("c-compiler-options"));
         flags.CppCompilerOptions.AddRange(scanned.All("cpp-compiler-options"));

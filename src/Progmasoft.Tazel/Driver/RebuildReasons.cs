@@ -29,7 +29,7 @@ public enum RebuildCause
     /// <summary>A file it wrote was changed or removed since.</summary>
     OutputChanged,
 
-    /// <summary><c>--no-cache</c> or <c>--recompile</c>, or a local cache turned off, ran it whatever the record said.</summary>
+    /// <summary><c>--nocache</c> or <c>--recompile</c>, or a local cache turned off, ran it whatever the record said.</summary>
     Forced,
 }
 

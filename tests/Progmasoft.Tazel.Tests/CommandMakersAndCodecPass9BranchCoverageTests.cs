@@ -39,9 +39,9 @@ public sealed class CommandMakersAndCodecPass9BranchCoverageTests : IDisposable
     public void CommandMakersCoversRemainingValidationAndErrorBranches()
     {
         // Valid remote-download & remote-cache URI schemes
-        var dlAll = Assert.IsType<BuildCommand>(CommandLine.Parse(["build", "--remote-download=all"]));
+        var dlAll = Assert.IsType<BuildCommand>(CommandLine.Parse(["build", "--remote-download-outputs=all"]));
         Assert.Equal(RemoteDownload.All, dlAll.Flags.RemoteDownload);
-        var dlTop = Assert.IsType<BuildCommand>(CommandLine.Parse(["build", "--remote-download=toplevel"]));
+        var dlTop = Assert.IsType<BuildCommand>(CommandLine.Parse(["build", "--remote-download-outputs=toplevel"]));
         Assert.Equal(RemoteDownload.TopLevel, dlTop.Flags.RemoteDownload);
         Assert.IsType<BuildCommand>(CommandLine.Parse(["build", "--remote-cache", "grpcs://cache.example.com"]));
         Assert.IsType<BuildCommand>(CommandLine.Parse(["build", "--remote-cache", "grpc+unix:///tmp/reapi.sock"]));
@@ -70,7 +70,7 @@ public sealed class CommandMakersAndCodecPass9BranchCoverageTests : IDisposable
             ["build", "--remote-jobs", "0"],
             ["build", "--remote-jobs", "5000"],
             ["build", "--remote-jobs", "abc"],
-            ["build", "--remote-download=minimal"],
+            ["build", "--remote-download-outputs=minimal"],
             ["build", "--remote-cache", "not-a-uri"],
             ["toolchain", "zzz"],
             ["toolchain", "lis"],

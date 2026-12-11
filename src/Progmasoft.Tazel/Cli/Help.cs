@@ -18,9 +18,9 @@ internal static class Help
           --jobs <n>                    how many actions run at once; default: MODULE.csx, else the processors
           --keep-going                  go on with what does not depend on a failed action
           --recompile                   compile every source again; links follow from what changed
-          --no-cache                    run every action and test; read and write no cache
+          --nocache                     run every action and test; read and write no cache
           --feature <name>              turn a toolchain feature on for every target
-          --no-feature <name>           turn a toolchain feature off for every target
+          --nofeature <name>            turn a toolchain feature off for every target
           --compiler-options <option>   for every C, C++, Objective-C and Objective-C++ file
           --c-compiler-options <option> for .c and .m files
           --cpp-compiler-options <opt>  for .cpp, .cc, .cxx and .mm files
@@ -32,8 +32,9 @@ internal static class Help
         Remote options of build, run, test and coverage:
           --remote-cache <url>          the remote cache of this command: https:// (HTTP) or grpcs:// (REAPI)
           --remote-executor <url>       the REAPI executor of this command: grpcs://, grpc:// or grpc+unix://
-          --no-remote                   neither a remote cache nor a remote executor
-          --remote-download all|toplevel  which outputs of remote actions come here; default: toplevel
+          --noremote                    neither a remote cache nor a remote executor
+          --remote-download-outputs all|toplevel
+                                        which outputs of remote actions come here; default: toplevel
           --remote-jobs <n>             how many actions run remotely at once; default: 64
           --remote-required             nothing runs on this machine; an action that would is an error (E0512)
         """;

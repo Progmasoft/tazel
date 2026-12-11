@@ -5,6 +5,10 @@
 
 ## Unreleased
 
+- Renamed options, after Bazel's spelling of negations (`--no<name>`): `--no-cache` is `--nocache`, `--no-remote` is
+  `--noremote`, `--no-feature <name>` is `--nofeature <name>`, and `--remote-download` is `--remote-download-outputs`.
+  The old names keep working through 0.8.x and 0.9.x with a warning, and are removed in 1.0.0.
+
 ## 0.7.0 - 2026-12-07
 
 - Remote execution and remote caches over the Remote Execution API v2. A `Remote.From` address with `grpcs://`

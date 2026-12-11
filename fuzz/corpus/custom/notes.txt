@@ -1,7 +1,7 @@
 # comment
 <# comment #>
 
-build-no-cache: ("tazel" 'build' `--no-cache`);
+build-no-cache: ("tazel" 'build' `--nocache`);
 # The reason for accepting the above is that it accepts double quotes, single quotes, and backticks.
 
 # No tazel requirement:
@@ -48,7 +48,7 @@ fetch-fully-zsh:
 <# Implemented 2026-11-01. A step's program is a string, and the longest name that fits wins. #>
 
 # A name may hold several words:
-build no-cache: ("tazel" "build" "--no-cache");
+build no-cache: ("tazel" "build" "--nocache");
 # tazel custom build no-cache
 # Everything after `tazel custom`, the words of the name included, is at most 191 arguments:
 # this name uses 2, so 189 remain.

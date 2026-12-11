@@ -16,7 +16,7 @@
 | `tazel init [--force]` | interactively initializes a module in the current directory |
 | `tazel git add` | stages the module's files with system `git`, respecting `.gitignore` |
 | `tazel log cache\|workspace\|what-ran\|what-failed\|what-up\|snoop\|daemon\|registries` | read-only inspection of cache, module root, recent runs, daemon status, and effective registries |
-| `tazel log why <label>` | why the target's actions ran in the last build: for each, the first cause (a changed, removed or newly read input with its old and new SHA-256 prefix, a changed command, an output changed behind the build's back, no earlier record, or `--no-cache`/`--recompile`) and the chain of rebuilds from that cause to the action; it reads `.tazel/logs/why.json`, which every build rewrites, and loads no `BUILD.csx` |
+| `tazel log why <label>` | why the target's actions ran in the last build: for each, the first cause (a changed, removed or newly read input with its old and new SHA-256 prefix, a changed command, an output changed behind the build's back, no earlier record, or `--nocache`/`--recompile`) and the chain of rebuilds from that cause to the action; it reads `.tazel/logs/why.json`, which every build rewrites, and loads no `BUILD.csx` |
 | `tazel trace [--output <file>]` | the critical path of the last build: the chain of actions, each waiting for the one before it, that decided its wall time, with each action's time and the path's share of the wall time; `--output` writes the timeline (Chrome Trace Event JSON, one row per lane of parallel actions) for Perfetto or `chrome://tracing`; every build keeps it in `.tazel/logs/trace.json` |
 | `tazel doctor` | checks local compilers, runtime, git, Linux KVM/MicroVM, and daemon status without requiring a workspace |
 | `tazel dump [--cadre-celeste=...] [-o text\|json]` | inspects the running .NET daemon and Cadre Celeste state without starting a daemon |
@@ -90,9 +90,9 @@ A misspelt command, option or value gets a hint that keeps how it was written: `
 | `--platform <name>` | build, run, test, toolchain which | the platform to build for: a built-in name, the label of a platform the module declares (`//platforms:board`), or a short name MODULE.csx gives one |
 | `--jobs <n>` | build, run, test | how many actions run at once |
 | `--keep-going` | build, run, test | go on with what does not depend on a failed action |
-| `--recompile` | build, run, test, coverage | compile every source again ([below](#recompile-and-no-cache)) |
-| `--no-cache` | build, run, test, coverage | run every action and test, and read and write no cache |
-| `--feature <name>`, `--no-feature <name>` | build, run, test | turn a toolchain feature on or off for every target |
+| `--recompile` | build, run, test, coverage | compile every source again ([below](#recompile-and-nocache)) |
+| `--nocache` | build, run, test, coverage | run every action and test, and read and write no cache |
+| `--feature <name>`, `--nofeature <name>` | build, run, test | turn a toolchain feature on or off for every target |
 | `--compiler-options <option>` | build, run, test | every C, C++, Objective-C and Objective-C++ file |
 | `--c-compiler-options <option>` | build, run, test | .c and .m files |
 | `--cpp-compiler-options <option>` | build, run, test | .cpp, .cc, .cxx and .mm files |
@@ -101,10 +101,14 @@ A misspelt command, option or value gets a hint that keeps how it was written: `
 | `--//pkg:name=value`, `--//pkg:name:value`, `--//pkg:name`, `--no//pkg:name`, `--@dep//pkg:name=value` | build, run, test, coverage, cquery, aquery, ide, toolchain which | build setting declared in a `BUILD.csx` ([Project files](project-files.md#build-settings)); never takes a whitespace-separated value |
 | `--remote-cache <url>` | build, run, test, coverage | the remote cache of this command, in place of `MODULE.csx`'s ([Remote cache](remote-cache.md#command-line)) |
 | `--remote-executor <url>` | build, run, test, coverage | the REAPI executor of this command, in place of `MODULE.csx`'s |
-| `--no-remote` | build, run, test, coverage | neither a remote cache nor a remote executor |
-| `--remote-download all\|toplevel` | build, run, test, coverage | which outputs of remote actions come to this machine; `toplevel` is the default |
+| `--noremote` | build, run, test, coverage | neither a remote cache nor a remote executor |
+| `--remote-download-outputs all\|toplevel` | build, run, test, coverage | which outputs of remote actions come to this machine; `toplevel` is the default |
 | `--remote-jobs <n>` | build, run, test, coverage | how many actions run remotely at once; 64 by default |
 | `--remote-required` | build, run, test, coverage | nothing runs on this machine: an action that would is `error[E0512]` |
+
+Before 0.8.0 four of these options had other names: `--no-cache` (now `--nocache`), `--no-remote` (`--noremote`),
+`--no-feature` (`--nofeature`) and `--remote-download` (`--remote-download-outputs`). The old names still work, with a
+warning, until they are removed in Tazel 1.0.0.
 
 The options for the compilers and the linker come after the target's own settings, so the command line wins where
 the compiler takes the last flag, and they are part of the key of each action.
@@ -124,7 +128,7 @@ done and the `*.action` files of Tazel 0.5.0 and earlier, and the next build red
 outputs.
 
 A build that finds an index of another schema, or a file that is not a database, replaces it with an empty one and says
-so: every action runs once, and nothing else in `.tazel` is touched. `--no-cache` neither reads nor writes the index. It takes the module's state lock,
+so: every action runs once, and nothing else in `.tazel` is touched. `--nocache` neither reads nor writes the index. It takes the module's state lock,
 so it waits for a build that is running.
 
 ### The state lock
@@ -146,9 +150,9 @@ true; the line it prints names the API versions, compression and whether it exec
 debug and stores again every result whose local record is valid and that the cache lacks or holds without a signature
 the `PublicKey` takes; HTTP caches have no delete, so nothing is removed there.
 
-## Recompile and no-cache
+## Recompile and nocache
 
-| | default | `--recompile` | `--no-cache` |
+| | default | `--recompile` | `--nocache` |
 | --- | --- | --- | --- |
 | compiling (C family), compiling and linking (zig) | when something changed | always | always |
 | linking, archiving | when something changed | when an object came out different | always |
@@ -158,8 +162,8 @@ the `PublicKey` takes; HTTP caches have no delete, so nothing is removed there.
 | test results | as configured | as configured | not read, not written |
 
 Neither flag deletes a cache, changes `--jobs` or changes a key: a record written before is kept, and the next build
-checks it against the files, as it checks every record. With both, `--no-cache` holds. A test that fails under
-`--no-cache` keeps the pass recorded before it, since `--no-cache` neither writes nor deletes cache records. The tag `no-cache` of a test keeps its meaning. Fetched modules are
+checks it against the files, as it checks every record. With both, `--nocache` holds. A test that fails under
+`--nocache` keeps the pass recorded before it, since `--nocache` neither writes nor deletes cache records. The tag `no-cache` of a test keeps its meaning. Fetched modules are
 fetched as always.
 
 zig keeps what it compiled in a cache of its own: a forced zig action runs with an empty one in `.tazel/forced/`,
@@ -224,7 +228,7 @@ changed by content. The headers a compilation read come from its depfile.
 
 Outputs go to `.tazel/out/<platform>-<mode>/<fingerprint>/`. The fingerprint is 16 hexadecimal digits of the SHA-256
 of what on the command line changes outputs: the platform, the mode, coverage, the features turned on and off, and the
-option lists (`--compiler-options` and the others). `--jobs`, `--keep-going`, `--recompile` and `--no-cache` leave it
+option lists (`--compiler-options` and the others). `--jobs`, `--keep-going`, `--recompile` and `--nocache` leave it
 alone. A build with other features or options therefore writes beside the last one instead of over it, and switching
 back finds the old outputs current. `.tazel/out/<platform>-<mode>/current` points to the configuration of the last
 successful build of that platform and mode: a symbolic link on Unix, replaced atomically, and a directory junction on
@@ -248,7 +252,7 @@ and inode, volume and file index), so `cp -p`, `touch -r` or a file replaced by 
 changed in the two seconds before it was checked is read the next time whatever its stamp says. An action whose dependencies are all unchanged is current without a file being read, and the build says
 how many were. An action that runs again and writes the same bytes changes nothing above it, so a link after an
 identical object does not run. Where the graph does not know an action, the record in `.tazel/state.sqlite3` decides
-as before. `--no-cache` and a module without a local cache neither read nor write the graph, and `tazel clean`
+as before. `--nocache` and a module without a local cache neither read nor write the graph, and `tazel clean`
 removes it. A graph of another Tazel, or one that does not open, is replaced by an empty one with a status line. An
 action that no command asked for in 30 days leaves the graph when it is saved, with its key and the files only it
 depended on, so the actions of other configurations and of removed targets do not pile up. `tazel dump
@@ -467,7 +471,7 @@ platform: linux-amd64;
 ## tazel_custom.txt
 
 ```text
-build-no-cache: ("tazel" 'build' `--no-cache`);
+build-no-cache: ("tazel" 'build' `--nocache`);
 fetch:
     ("cargo" "fetch")
     ("tazel" "fetch");

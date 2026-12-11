@@ -177,7 +177,7 @@ public sealed class CommandsPass12BranchCoverageTests : IDisposable
                         new BuildFlags { RemoteCache = new Uri("ftp://example.invalid/cache") }),
                     cancel));
 
-            // --no-remote skips MODULE.csx remote
+            // --noremote skips MODULE.csx remote
             var okCode = await skipCommands.RunAsync(
                 new BuildCommand(PlainOutput, ["//..."], new BuildFlags { NoRemote = true }), cancel);
             Assert.Equal(0, okCode);
@@ -250,7 +250,7 @@ public sealed class CommandsPass12BranchCoverageTests : IDisposable
         var (failCommands, failWriter) = MakeCommands(failDir);
         using (failWriter)
         {
-            // Matrix build with 1 failing target across debug+release (2 actions fail) + --no-remote + --keep-going
+            // Matrix build with 1 failing target across debug+release (2 actions fail) + --noremote + --keep-going
             var matFail1 = await failCommands.RunAsync(
                 new BuildCommand(
                     PlainOutput,
@@ -264,7 +264,7 @@ public sealed class CommandsPass12BranchCoverageTests : IDisposable
                 cancel);
             Assert.Equal(1, matFail1);
 
-            // Matrix build with --no-cache and --remote-required (no executor) -> RemoteRequiredException
+            // Matrix build with --nocache and --remote-required (no executor) -> RemoteRequiredException
             await Assert.ThrowsAsync<RemoteRequiredException>(() =>
                 failCommands.RunAsync(
                     new BuildCommand(
@@ -278,7 +278,7 @@ public sealed class CommandsPass12BranchCoverageTests : IDisposable
                         }),
                     cancel));
 
-            // Single build with 2 failing targets + --keep-going + --no-remote (hits FinishBuild failed > 1)
+            // Single build with 2 failing targets + --keep-going + --noremote (hits FinishBuild failed > 1)
             var singleFail = await failCommands.RunAsync(
                 new BuildCommand(PlainOutput, ["//..."], new BuildFlags { NoRemote = true, KeepGoing = true }), cancel);
             Assert.Equal(1, singleFail);

@@ -61,7 +61,7 @@ internal sealed record BuildFlags
     /// <summary><c>--recompile</c>: every compilation runs.</summary>
     public bool Recompile { get; init; }
 
-    /// <summary><c>--no-cache</c>: every action and test runs, and no cache is read or written.</summary>
+    /// <summary><c>--nocache</c>: every action and test runs, and no cache is read or written.</summary>
     public bool NoCache { get; init; }
 
     /// <summary><c>--remote-cache=&lt;url&gt;</c>: the remote cache of this command, in place of MODULE.csx's.</summary>
@@ -70,10 +70,10 @@ internal sealed record BuildFlags
     /// <summary><c>--remote-executor=&lt;url&gt;</c>: the remote executor of this command, in place of MODULE.csx's.</summary>
     public Uri? RemoteExecutor { get; init; }
 
-    /// <summary><c>--no-remote</c>: neither a remote cache nor a remote executor, for this command.</summary>
+    /// <summary><c>--noremote</c>: neither a remote cache nor a remote executor, for this command.</summary>
     public bool NoRemote { get; init; }
 
-    /// <summary><c>--remote-download</c>: which outputs of remote actions come to this machine.</summary>
+    /// <summary><c>--remote-download-outputs</c>: which outputs of remote actions come to this machine.</summary>
     public RemoteDownload RemoteDownload { get; init; } = RemoteDownload.TopLevel;
 
     /// <summary><c>--remote-jobs</c>: how many actions run remotely at once; default 64.</summary>
@@ -124,6 +124,9 @@ internal abstract record Command(OutputOptions Output)
 {
     /// <summary>The settings of --dotnet-settings, Name=Value each, checked; for this Tazel process alone.</summary>
     public IReadOnlyList<Runtime.DotnetSetting> DotnetSettings { get; init; } = [];
+
+    /// <summary>What the command line itself warns of, such as an option written by its deprecated name.</summary>
+    public IReadOnlyList<string> Warnings { get; init; } = [];
 }
 
 internal sealed record BuildCommand(OutputOptions Output, IReadOnlyList<string> Labels, BuildFlags Flags) : Command(Output);
