@@ -159,7 +159,7 @@ public sealed class RemoteCacheAndToolchainsPass11BranchCoverageTests : IDisposa
                 cancel);
             Assert.Equal(0, okCode);
             Assert.Contains("REAPI 2.0 to 2.3", okOut, StringComparison.Ordinal);
-            Assert.Contains("offered, not used by this Tazel", okOut, StringComparison.Ordinal);
+            Assert.Contains("offered, used", okOut, StringComparison.Ordinal);
             Assert.Contains("runs actions with SHA-256 digests", okOut, StringComparison.Ordinal);
 
             // 2. Empty capabilities (no HighApi, no SHA-256, no UpdateEnabled, no Zstd, ExecEnabled=false) -> exit 1

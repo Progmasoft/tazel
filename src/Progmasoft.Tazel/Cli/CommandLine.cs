@@ -82,6 +82,8 @@ internal static class CommandLine
         new("remote-retries", OptionKind.Value, null, "build", "run", "test", "coverage"),
         new("remote-local-fallback", OptionKind.Flag, null, "build", "run", "test", "coverage"),
         new("noremote-local-fallback", OptionKind.Flag, null, "build", "run", "test", "coverage"),
+        new("remote-cache-compression", OptionKind.Flag, null, "build", "run", "test", "coverage"),
+        new("noremote-cache-compression", OptionKind.Flag, null, "build", "run", "test", "coverage"),
         new("remote-default-exec-properties", OptionKind.Value, null, "build", "run", "test", "coverage"),
         new("remote-max-connections", OptionKind.Value, null, "build", "run", "test", "coverage"),
         new("remote-proxy", OptionKind.Value, null, "build", "run", "test", "coverage"),

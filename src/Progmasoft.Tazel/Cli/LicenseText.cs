@@ -26,6 +26,8 @@ internal static class LicenseText
         new("Grpc.Net.Client and Grpc.Core.Api", "Apache-2.0", "https://github.com/grpc/grpc-dotnet"),
         new("AWSSDK.S3 and AWSSDK.Core", "Apache-2.0", "https://github.com/aws/aws-sdk-net"),
         new("StackExchange.Redis and RESPite", "MIT", "https://github.com/StackExchange/StackExchange.Redis"),
+        new("Progmasoft.LibZstd.NET and Progmasoft.InvokeLibZstd.NET", "BSD-3-Clause", "https://github.com/Progmasoft/libzstd.net"),
+        new("Zstandard (libzstd), used under BSD-3-Clause only", "BSD-3-Clause", "https://github.com/facebook/zstd"),
     ];
 
     /// <summary>Formats Tazel's license and shipped third-party notices in <paramref name="kind"/>.</summary>

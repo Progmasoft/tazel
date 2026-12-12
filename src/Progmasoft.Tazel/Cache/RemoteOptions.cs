@@ -67,6 +67,12 @@ internal sealed record RemoteOptions
     /// <summary><c>--remote-proxy</c>: an <c>http://</c> proxy, or <c>unix:/path</c>, the socket of a local proxy.</summary>
     public Uri? Proxy { get; init; }
 
+    /// <summary>
+    /// <c>--noremote-cache-compression</c>: false when blobs travel uncompressed even to a REAPI server that offers zstd.
+    /// By default they are sent and fetched zstd-compressed whenever the server offers it.
+    /// </summary>
+    public bool CacheCompression { get; init; } = true;
+
     /// <summary><c>--remote-print-execution-messages</c>: which runs' messages from the executor are printed.</summary>
     public ExecutionMessages PrintExecutionMessages { get; init; } = ExecutionMessages.Failure;
 

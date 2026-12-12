@@ -199,7 +199,7 @@ internal static class CommandMakers
                 "remote-exec-header" or "remote-timeout" or "remote-accept-cached" or "noremote-accept-cached" or
                 "remote-upload-local-results" or "noremote-upload-local-results" or "remote-retries" or "remote-local-fallback" or
                 "noremote-local-fallback" or "remote-default-exec-properties" or "remote-max-connections" or "remote-proxy" or
-                "remote-print-execution-messages"))
+                "remote-print-execution-messages" or "remote-cache-compression" or "noremote-cache-compression"))
         {
             return Cache.RemoteOptions.None;
         }
@@ -222,6 +222,7 @@ internal static class CommandMakers
                         : throw new FormatException($"--remote-retries takes a number from 0 to 10, not '{retries}'")
                     : 2,
                 LocalFallback = LastOf(scanned, "remote-local-fallback", "noremote-local-fallback") != "noremote-local-fallback",
+                CacheCompression = LastOf(scanned, "remote-cache-compression", "noremote-cache-compression") != "noremote-cache-compression",
                 DefaultExecProperties = [.. scanned.All("remote-default-exec-properties").Select(ExecProperty)],
                 MaxConnections = scanned.Last("remote-max-connections") is { } connections
                     ? int.TryParse(connections, NumberStyles.None, CultureInfo.InvariantCulture, out var c) && c is >= 1 and <= 1024
