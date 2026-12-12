@@ -49,8 +49,12 @@ public sealed class RemoteRequiredException(string message) : Exception(message)
 /// the command runs here.
 /// </para>
 /// </remarks>
-internal sealed class RemoteExecution(ReapiClient client, Digests digests, Action<string> warn, bool required, Platform platform)
+internal sealed class RemoteExecution(
+    ReapiClient client, Digests digests, Action<string> warn, bool required, Platform platform, RemoteOptions? options = null,
+    Action<string>? say = null)
 {
+    private readonly RemoteOptions _options = options ?? RemoteOptions.None;
+
     /// <summary>The most bytes of standard output or error read back from a remote run.</summary>
     private const int MaxOutput = 16 * 1024 * 1024;
 
@@ -65,7 +69,7 @@ internal sealed class RemoteExecution(ReapiClient client, Digests digests, Actio
     private int _saidFallback;
 
     /// <summary>The waits before the second and third tries; tests make them short.</summary>
-    internal TimeSpan[] Backoff { get; init; } = [TimeSpan.FromMilliseconds(500), TimeSpan.FromSeconds(2)];
+    internal TimeSpan[] Backoff { get; init; } = [.. (options ?? RemoteOptions.None).Backoff()];
 
     /// <summary>The host of the executor, or the path of its socket.</summary>
     public string Host => client.Host;
@@ -78,7 +82,7 @@ internal sealed class RemoteExecution(ReapiClient client, Digests digests, Actio
 
     /// <summary>
     /// Runs <paramref name="action"/> remotely; the result says its exit status and output, or why it is to run here.
-    /// <paramref name="skipCacheLookup"/> asks the server not to answer from its own cache, for <c>--no-cache</c> and
+    /// <paramref name="skipCacheLookup"/> asks the server not to answer from its own cache, for <c>--nocache</c> and
     /// <c>--recompile</c>.
     /// </summary>
     public async Task<RemoteRun> RunAsync(BuildAction action, bool skipCacheLookup, CancellationToken cancel)
@@ -106,7 +110,7 @@ internal sealed class RemoteExecution(ReapiClient client, Digests digests, Actio
 
         try
         {
-            if (ReapiActions.Build(action, digests, platform) is not { } remote)
+            if (ReapiActions.Build(action, digests, platform, _options.DefaultExecProperties) is not { } remote)
             {
                 return Local(action, "one of its inputs cannot be read, or a path leaves the directory it runs in");
             }
@@ -140,7 +144,9 @@ internal sealed class RemoteExecution(ReapiClient client, Digests digests, Actio
                 }
 
                 var result = response.Result ?? throw new GrpcException(GrpcStatusCode.Internal, "the execution returned no result");
-                return new RemoteRun(await TakeAsync(action, remote, result, cancel).ConfigureAwait(false), null);
+                var run = await TakeAsync(action, remote, result, cancel).ConfigureAwait(false);
+                Say(action, response.Message, run.ExitCode == 0);
+                return new RemoteRun(run, null);
             }
             catch (GrpcException error) when (error.Code == GrpcStatusCode.FailedPrecondition)
             {
@@ -151,6 +157,13 @@ internal sealed class RemoteExecution(ReapiClient client, Digests digests, Actio
                 if (attempt >= Backoff.Length)
                 {
                     var why = $"its remote run failed {attempt + 1} times ({error.Message})";
+                    Say(action, error.Message, succeeded: false);
+                    if (!required && !_options.LocalFallback)
+                    {
+                        // --noremote-local-fallback: the action fails as a local one that failed would.
+                        return new RemoteRun(new ProcessResult(-1, $"{why}, and --noremote-local-fallback keeps it from running here\n"), null);
+                    }
+
                     if (!required && Interlocked.Exchange(ref _saidFallback, 1) == 0)
                     {
                         warn($"\"{action.Description}\" {why}; it runs on this machine, and so may others");
@@ -271,6 +284,16 @@ internal sealed class RemoteExecution(ReapiClient client, Digests digests, Actio
 
         var bytes = await client.ReadAsync(found, cancel).ConfigureAwait(false);
         return bytes is not null && Digest.Of(bytes) == found ? Encoding.UTF8.GetString(bytes) : "";
+    }
+
+    // --remote-print-execution-messages: the executor's message of a run, for the runs it names.
+    private void Say(BuildAction action, string message, bool succeeded)
+    {
+        if (message.Length > 0 && (_options.PrintExecutionMessages == ExecutionMessages.All ||
+                                   (_options.PrintExecutionMessages == ExecutionMessages.Success) == succeeded))
+        {
+            say?.Invoke($"the executor at {Host} on \"{action.Description}\": {message}");
+        }
     }
 
     private RemoteRun Local(BuildAction action, string why) =>

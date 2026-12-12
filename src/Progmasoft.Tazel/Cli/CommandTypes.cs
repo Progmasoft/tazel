@@ -56,12 +56,27 @@ internal sealed record BuildFlags
 
     public int? Jobs { get; init; }
 
+    /// <summary><c>--cpu-load-scheduling</c>: local actions start by the machine's measured processor load.</summary>
+    public bool CpuLoadScheduling { get; init; }
+
+    /// <summary><c>--memory-load-scheduling</c>: local actions start by the machine's measured memory in use.</summary>
+    public bool MemoryLoadScheduling { get; init; }
+
+    /// <summary><c>--io-priority</c>: the I/O priority of Tazel and of what it starts.</summary>
+    public Driver.IoPriorityLevel IoPriority { get; init; }
+
+    /// <summary>The <c>--remote-*</c> options over MODULE.csx's remotes.</summary>
+    public Cache.RemoteOptions Remote { get; init; } = Cache.RemoteOptions.None;
+
+    /// <summary><c>--local-resources</c>: entries in order, after those of <c>tazel_options.txt</c>.</summary>
+    public IReadOnlyList<Driver.LocalResource> LocalResources { get; init; } = [];
+
     public bool KeepGoing { get; init; }
 
     /// <summary><c>--recompile</c>: every compilation runs.</summary>
     public bool Recompile { get; init; }
 
-    /// <summary><c>--no-cache</c>: every action and test runs, and no cache is read or written.</summary>
+    /// <summary><c>--nocache</c>: every action and test runs, and no cache is read or written.</summary>
     public bool NoCache { get; init; }
 
     /// <summary><c>--remote-cache=&lt;url&gt;</c>: the remote cache of this command, in place of MODULE.csx's.</summary>
@@ -70,10 +85,10 @@ internal sealed record BuildFlags
     /// <summary><c>--remote-executor=&lt;url&gt;</c>: the remote executor of this command, in place of MODULE.csx's.</summary>
     public Uri? RemoteExecutor { get; init; }
 
-    /// <summary><c>--no-remote</c>: neither a remote cache nor a remote executor, for this command.</summary>
+    /// <summary><c>--noremote</c>: neither a remote cache nor a remote executor, for this command.</summary>
     public bool NoRemote { get; init; }
 
-    /// <summary><c>--remote-download</c>: which outputs of remote actions come to this machine.</summary>
+    /// <summary><c>--remote-download-outputs</c>: which outputs of remote actions come to this machine.</summary>
     public RemoteDownload RemoteDownload { get; init; } = RemoteDownload.TopLevel;
 
     /// <summary><c>--remote-jobs</c>: how many actions run remotely at once; default 64.</summary>
@@ -90,6 +105,9 @@ internal sealed record BuildFlags
 
     /// <summary><c>--offline</c>: forbid network access during resolution and fetching.</summary>
     public bool Offline { get; init; }
+
+    /// <summary><c>--test-arg</c>, <c>--test-env</c>, <c>--test-filter</c>, <c>--test-timeout</c>, <c>--local-test-jobs</c>.</summary>
+    public Driver.TestOptions Test { get; init; } = Driver.TestOptions.None;
 
     public List<string> FeaturesOn { get; } = [];
 
@@ -124,6 +142,12 @@ internal abstract record Command(OutputOptions Output)
 {
     /// <summary>The settings of --dotnet-settings, Name=Value each, checked; for this Tazel process alone.</summary>
     public IReadOnlyList<Runtime.DotnetSetting> DotnetSettings { get; init; } = [];
+
+    /// <summary>What the command line itself warns of, such as an option written by its deprecated name.</summary>
+    public IReadOnlyList<string> Warnings { get; init; } = [];
+
+    /// <summary>The layers of <c>tazel_options.txt</c> the command does not read.</summary>
+    public Dsl.Options.SkippedOptions SkippedOptions { get; init; }
 }
 
 internal sealed record BuildCommand(OutputOptions Output, IReadOnlyList<string> Labels, BuildFlags Flags) : Command(Output);
@@ -278,7 +302,11 @@ internal sealed record DumpCommand(
     bool IncludeMemory,
     string? Filter,
     string? Label,
-    string Format) : Command(Output);
+    string Format) : Command(Output)
+{
+    /// <summary><c>--local-resources</c>, for the limits <c>--executor</c> shows.</summary>
+    public IReadOnlyList<Driver.LocalResource> LocalResources { get; init; } = [];
+}
 
 /// <summary><c>tazel ide compdb</c>: writes <c>compile_commands.json</c> for C/C++/ObjC tools.</summary>
 internal sealed record IdeCompdbCommand(
@@ -307,6 +335,9 @@ internal sealed record ToolchainCommand(OutputOptions Output, ToolchainAction Ac
 internal sealed record PluginsCommand(OutputOptions Output, string Action, string? Argument, bool AllowPrograms) : Command(Output);
 
 /// <summary><c>tazel doc [&lt;subject&gt; [&lt;subtopic&gt;...]] [--short|--long]</c>.</summary>
+/// <summary><c>tazel machine-readable cli</c>: the command line described, as JSON or protobuf, to a file or standard output.</summary>
+internal sealed record MachineReadableCliCommand(OutputOptions Output, bool Json, string? File) : Command(Output);
+
 internal sealed record DocCommand(OutputOptions Output, string? Subject, IReadOnlyList<string> Path, HelpLength Length) : Command(Output);
 
 /// <summary><c>tazel cache keygen</c>: a key pair for signing the results of a remote cache.</summary>

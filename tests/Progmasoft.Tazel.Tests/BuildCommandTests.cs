@@ -102,7 +102,13 @@ public sealed class BuildCommandTests
         var mathLogs = Assert.Single(Directory.GetDirectories(testLogs, "math_test-*"));
         Assert.True(File.Exists(Path.Combine(mathLogs, "test.log")));
         Assert.Equal("//:math_test\n", File.ReadAllText(Path.Combine(mathLogs, "label")));
-        Assert.True(File.Exists(Path.Combine(testLogs, ".passed", Path.GetFileName(mathLogs))));
+        using (var store = ActionStore.Open(Path.Combine(module.Root, ".tazel")))
+        {
+            var configuration = new DirectoryInfo(Path.Combine(configurations, "current")).ResolveLinkTarget(true)!.FullName;
+            var name = $"{Path.GetFileName(configurations)}/{Path.GetFileName(configuration)}";
+            Assert.Matches("^[0-9a-f]{64}$", store.ReadTest(name, "//:math_test")!.Passed);
+            Assert.False(store.ReadTest(name, "//:math_test")!.Failed);
+        }
 
         // Compilations write into their own action directories; the log of each run is kept there.
         var actions = Path.Combine(module.Root, ".tazel", "build", $"{Host.Platform.Name()}-debug", "actions");

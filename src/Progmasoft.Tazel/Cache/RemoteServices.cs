@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using System;
+using System.Collections.Generic;
 using System.Net.Http;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
@@ -17,26 +18,68 @@ internal static class RemoteServices
     /// The cache at <paramref name="remote"/>: Bazel's HTTP cache for <c>https://</c> and <c>http://</c>, a REAPI cache for
     /// <c>grpcs://</c>, <c>grpc://</c> and <c>grpc+unix://</c>.
     /// </summary>
-    public static IRemoteStore OpenStore(Remote remote)
+    public static IRemoteStore OpenStore(Remote remote, RemoteOptions? options = null, Action<string>? said = null)
     {
         ArgumentNullException.ThrowIfNull(remote);
+        options ??= RemoteOptions.None;
         if (GrpcChannel.IsGrpc(remote.Url))
         {
-            return new ReapiStore(OpenReapi(remote));
+            return new ReapiStore(OpenReapi(remote, options.CacheHeaders, options.Timeout, options));
+        }
+
+        if (remote.Url.Scheme == "s3")
+        {
+            return OpenS3(remote, options);
+        }
+
+        if (remote.Url.Scheme is "redis" or "rediss")
+        {
+            return OpenRedis(remote, options, said);
         }
 
         var certificate = ClientCertificateOf(remote.Settings);
-        return new RemoteCache(remote.Url, remote.Settings.Token, certificate is null
-            ? null
-            : new SocketsHttpHandler
-            {
-                EnableMultipleHttp2Connections = true,
-                SslOptions = { ClientCertificates = [certificate] },
-            });
+        var custom = certificate is not null || options.MaxConnections is not null || options.Proxy is not null;
+        return new RemoteCache(remote.Url, remote.Settings.Token,
+            custom ? GrpcChannel.MakeHandler(null, certificate, options.MaxConnections, options.Proxy) : null,
+            options.CacheHeaders, options.Timeout);
     }
 
+    // s3://bucket/prefix: the prefix, if any, ends with a slash before ac/ and cas/.
+    private static BlobStore OpenS3(Remote remote, RemoteOptions options)
+    {
+        if (options.Proxy is { Scheme: "unix" })
+        {
+            throw new Project.ProjectException("--remote-proxy unix:/path is for REAPI and HTTP caches; an s3:// cache takes an http:// proxy");
+        }
+
+        var settings = remote.Settings;
+        var prefix = remote.Url.AbsolutePath.Trim('/');
+        return new BlobStore(new S3Blobs(S3Blobs.Client(settings.Region, settings.Endpoint, options.Timeout, options.MaxConnections,
+                options.Proxy), remote.Url.Host),
+            $"s3://{remote.Url.Host}", '/', prefix.Length == 0 ? "" : prefix + "/");
+    }
+
+    private static BlobStore OpenRedis(Remote remote, RemoteOptions options, Action<string>? said)
+    {
+        if (remote.Url.Scheme == "redis")
+        {
+            said?.Invoke($"{remote.Url} carries the cache without TLS: use it on a network you trust, or rediss://");
+        }
+
+        var settings = remote.Settings;
+        return new BlobStore(new RedisBlobs(RedisBlobs.Connect(remote.Url, settings.Token, options.Timeout), settings.TimeToLive),
+            remote.Url.Host, ':', maxBlobSize: settings.MaxBlobSize?.Bytes ?? DefaultMaxBlobSize, said: said);
+    }
+
+    /// <summary>The largest blob a Redis cache stores without a MaxBlobSize of its own: 4 MiB, since Redis is memory.</summary>
+    public const long DefaultMaxBlobSize = 4L * 1024 * 1024;
+
     /// <summary>The REAPI client of <paramref name="remote"/>, which must be a gRPC address.</summary>
-    public static ReapiClient OpenReapi(Remote remote)
+    public static ReapiClient OpenReapi(Remote remote) => OpenReapi(remote, [], null, null);
+
+    /// <summary>The REAPI client of <paramref name="remote"/>, with extra headers and a time limit for each call.</summary>
+    public static ReapiClient OpenReapi(
+        Remote remote, IReadOnlyList<(string Name, string Value)> headers, TimeSpan? timeout, RemoteOptions? options)
     {
         ArgumentNullException.ThrowIfNull(remote);
         if (!GrpcChannel.IsGrpc(remote.Url))
@@ -45,8 +88,11 @@ internal static class RemoteServices
                 $"remote execution speaks the Remote Execution API, at a grpcs://, grpc:// or grpc+unix:// address, not {remote.Url}");
         }
 
-        return new ReapiClient(GrpcChannel.For(remote.Url, remote.Settings.Token, ClientCertificateOf(remote.Settings)),
-            remote.Settings.Instance);
+        return new ReapiClient(GrpcChannel.For(remote.Url, remote.Settings.Token, ClientCertificateOf(remote.Settings),
+            extraHeaders: headers, callTimeout: timeout, maxConnections: options?.MaxConnections, proxy: options?.Proxy), remote.Settings.Instance)
+        {
+            Compression = options?.CacheCompression ?? true,
+        };
     }
 
     /// <summary>
@@ -77,6 +123,10 @@ internal static class RemoteServices
             Instance = settings.Instance,
             ClientCertificate = same ? settings.ClientCertificate : null,
             ClientKey = same ? settings.ClientKey : null,
+            Region = address.Scheme == module.Url.Scheme ? settings.Region : null,
+            Endpoint = same ? settings.Endpoint : null,
+            TimeToLive = address.Scheme == module.Url.Scheme ? settings.TimeToLive : null,
+            MaxBlobSize = address.Scheme == module.Url.Scheme ? settings.MaxBlobSize : null,
         };
     }
 

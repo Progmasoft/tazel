@@ -121,7 +121,9 @@ CC.Test("math_test", new()
     Timeout = TimeSpan.FromMinutes(2),
     Flaky = false,                             // true: a failure runs again, up to three times
     ShardCount = 2,                            // TEST_TOTAL_SHARDS and TEST_SHARD_INDEX
-    InheritedEnvironmentVariables = ["HOME"]
+    InheritedEnvironmentVariables = ["HOME"],
+    // From the pool of --local-resources: it starts when all of it is free; default one CPU.
+    Resources = new() { Cpus = 2, Memory = 512L.Mebibytes(), Custom = new() { ["GPU"] = 1 } }
 });
 ```
 
@@ -257,7 +259,7 @@ Zig.Toolchain("zig", new()
 - A command line of a compilation is: the compiler, `-g` in a debug build or `-O2 -DNDEBUG` in a release build, the
   flags of the features that are on, `-fPIC` for libraries, the include directories and macros, `CompilerOptions`,
   `CCompilerOptions` or `CppCompilerOptions`, and then the options of the command line.
-- A feature is on when it is `Enabled`, or `--feature` names it, and off when `--no-feature` names it; a target's
+- A feature is on when it is `Enabled`, or `--feature` names it, and off when `--nofeature` names it; a target's
   `Features` win over both.
 - The built-in platforms are `LinuxAmd64` (`linux-amd64`), `LinuxAarch64`, `WindowsX64`, `WindowsArm64`, `MacOSX86_64`
   (`macos-x86_64`), `MacOSArm64`, `FreeBSDAmd64`, `FreeBSDAarch64`, `OpenBSDAmd64`, `OpenBSDAarch64`,

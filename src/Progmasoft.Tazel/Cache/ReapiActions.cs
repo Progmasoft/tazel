@@ -60,7 +60,8 @@ internal static partial class ReapiActions
     /// The REAPI form of <paramref name="action"/> for <paramref name="platform"/>; null when a declared input cannot be
     /// read, or a path cannot be part of an input root (absolute, or leaving the directory the action runs in).
     /// </summary>
-    public static ReapiAction? Build(BuildAction action, Digests digests, Platform platform)
+    public static ReapiAction? Build(
+        BuildAction action, Digests digests, Platform platform, IReadOnlyList<(string Name, string Value)>? defaults = null)
     {
         ArgumentNullException.ThrowIfNull(action);
         ArgumentNullException.ThrowIfNull(digests);
@@ -91,6 +92,12 @@ internal static partial class ReapiActions
         // The platform's own values first: its settings by name, then ExecProperties, which may name a container
         // image; OSFamily and ISA, the properties servers know, come last and always hold.
         var properties = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        // --remote-default-exec-properties lie under everything the platform says.
+        foreach (var (name, value) in defaults ?? [])
+        {
+            properties[name] = value;
+        }
+
         foreach (var value in platform.Constraints)
         {
             properties[value.Setting.Name] = value.Name;

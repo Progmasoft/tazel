@@ -50,6 +50,12 @@ public sealed record TazelOptions
     public IReadOnlyList<Runtime.DotnetSetting> DotnetSettings { get; init; } = [];
 
     /// <summary>
+    /// <c>local-resources: [ "CPU=host-cpus-1" "Memory=48G" ];</c>: what local actions may use at once, before
+    /// <c>--local-resources</c>; on a name given twice the last wins.
+    /// </summary>
+    public IReadOnlyList<Driver.LocalResource> LocalResources { get; init; } = [];
+
+    /// <summary>
     /// <c>trash-max-age</c>: the automatic Trash GC removes entries older than this many days; default 30. Read only
     /// from the user's own <c>tazel_options.txt</c>.
     /// </summary>
@@ -102,16 +108,48 @@ public sealed class TazelOptionsException : Exception
     }
 }
 
+/// <summary>Which layers of <c>tazel_options.txt</c> a command does not read.</summary>
+[Flags]
+public enum SkippedOptions
+{
+    /// <summary>Every layer is read.</summary>
+    None = 0,
+
+    /// <summary><c>--nouser-options</c>: not the user's, in <c>$TAZEL_HOME/User/</c>.</summary>
+    User = 1,
+
+    /// <summary>
+    /// <c>--noproject-options</c>: none of the others: the directories above, this machine's for the project in
+    /// <c>$TAZEL_HOME/Projects/</c>, and the current directory's.
+    /// </summary>
+    Project = 2,
+
+    /// <summary><c>--nooptions</c>: none.</summary>
+    All = User | Project,
+}
+
 /// <summary>Reads and finds <c>tazel_options.txt</c>.</summary>
 public static class TazelOptionsFile
 {
+    private static readonly System.Threading.AsyncLocal<SkippedOptions> SkippedLayers = new();
+
+    /// <summary>
+    /// The layers of <c>tazel_options.txt</c> the running command does not read, from <c>--nouser-options</c>,
+    /// <c>--noproject-options</c> and <c>--nooptions</c>; it holds for the asynchronous flow that sets it.
+    /// </summary>
+    public static SkippedOptions Skipped
+    {
+        get => SkippedLayers.Value;
+        set => SkippedLayers.Value = value;
+    }
+
     private const int MinMemory = 256;
     private const int MaxMemory = 1_048_576;
     private const int MaxCpus = 256;
 
     private static readonly string[] Keys =
         ["sandboxing-with-microvm", "microvm-network", "microvm-memory", "microvm-cpus", "platform", "dotnet-settings",
-            "trash-max-age", "trash-max-size"];
+            "local-resources", "trash-max-age", "trash-max-size"];
 
     /// <summary>The options only the user's own <c>tazel_options.txt</c> may set: a project cannot change them.</summary>
     public static IReadOnlyList<string> UserOnly { get; } = ["trash-max-age", "trash-max-size"];
@@ -227,7 +265,10 @@ public static class TazelOptionsFile
         IReadOnlyList<Configuration.Layer> layers;
         try
         {
-            layers = Configuration.ConfigurationLayers.For(TazelOptions.FileName, directory);
+            var skipped = Skipped;
+            layers = Configuration.ConfigurationLayers.For(TazelOptions.FileName, directory)
+                .Where(layer => !skipped.HasFlag(layer.Kind == Configuration.LayerKind.User ? SkippedOptions.User : SkippedOptions.Project))
+                .ToList();
         }
         catch (Configuration.ConfigurationHomeException error)
         {
@@ -250,6 +291,7 @@ public static class TazelOptionsFile
         var merged = new TazelOptions();
         var origins = new Dictionary<string, Configuration.Layer>(StringComparer.Ordinal);
         var settings = new List<Runtime.DotnetSetting>();
+        var resources = new List<Driver.LocalResource>();
         Configuration.Layer? sandbox = null;
         foreach (var (layer, text) in texts)
         {
@@ -278,6 +320,7 @@ public static class TazelOptionsFile
             }
 
             settings.AddRange(options.DotnetSettings);
+            resources.AddRange(options.LocalResources);
             sandbox = options.SandboxingWithMicroVM ? layer : sandbox;
         }
 
@@ -287,7 +330,7 @@ public static class TazelOptionsFile
             origins["sandboxing-with-microvm"] = sandbox;
         }
 
-        return new LayeredOptions(merged with { DotnetSettings = settings }, sandbox?.File, origins, layers);
+        return new LayeredOptions(merged with { DotnetSettings = settings, LocalResources = resources }, sandbox?.File, origins, layers);
     }
 
     private static string ReadText(string file)
@@ -331,6 +374,17 @@ public static class TazelOptionsFile
                 }
 
                 Take(TokenKind.Colon, $"':' after {key.Text}");
+                if (key.Text == "local-resources")
+                {
+                    options = options with { LocalResources = ResourceList() };
+                    if (_position < tokens.Count)
+                    {
+                        Take(TokenKind.Semicolon, "';' after the list of local-resources");
+                    }
+
+                    continue;
+                }
+
                 if (key.Text == "dotnet-settings")
                 {
                     options = options with { DotnetSettings = SettingsList() };
@@ -402,6 +456,39 @@ public static class TazelOptionsFile
 
             _position++;
             return settings;
+        }
+
+        // [ "CPU=host-cpus-1" "Memory=48G" ]: strings in any of the quotes, no commas between them.
+        private IReadOnlyList<Driver.LocalResource> ResourceList()
+        {
+            var open = Take(TokenKind.BracketOpen, "'[' to open the list of local-resources");
+            var resources = new List<Driver.LocalResource>();
+            while (_position < tokens.Count && tokens[_position].Kind == TokenKind.String)
+            {
+                var entry = tokens[_position++];
+                try
+                {
+                    resources.Add(Driver.LocalResources.Parse(entry.Text, $"{file}:{entry.Line}"));
+                }
+                catch (FormatException error)
+                {
+                    throw Fail(Output.ErrorCodes.OptionsDotnetSetting, entry, error.Message, "this resource",
+                        "write \"Name=Value\": CPU=host-cpus-1, Memory=48G or GPU=2",
+                        "Tazel counted the resources twice and still could not find this one.");
+                }
+            }
+
+            if (_position >= tokens.Count || tokens[_position].Kind != TokenKind.BracketClose)
+            {
+                var at = _position < tokens.Count ? tokens[_position] : tokens[_position - 1];
+                throw Fail(Output.ErrorCodes.OptionsDotnetSetting, at,
+                    $"the list of local-resources, opened at line {open.Line}, holds strings and ends with ]", "here",
+                    "put each resource in quotes, with no commas, and close the list with ]",
+                    "A list without its ] is a sentence without its full stop.");
+            }
+
+            _position++;
+            return resources;
         }
 
         private TazelOptionsException Fail(string code, Token token, string message, string label, string help, string joke) =>

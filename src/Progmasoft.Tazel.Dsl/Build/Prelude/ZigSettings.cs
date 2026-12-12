@@ -128,4 +128,7 @@ public sealed class ZigTestSettings : ZigExecutableSettings, ITestSettings
 
     /// <inheritdoc/>
     public bool RunLocally { get; init; }
+
+    /// <inheritdoc/>
+    public ResourceNeeds Resources { get; init; } = new();
 }

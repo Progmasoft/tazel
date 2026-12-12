@@ -63,6 +63,7 @@ internal static class CommandMakers
         ["toolchain"] = MakeToolchain,
         ["plugins"] = MakePlugins,
         ["doc"] = MakeDoc,
+        ["machine-readable"] = MakeMachineReadable,
     };
 
     /// <summary>Dispatches a scanned command to its typed maker, defaulting to <c>tazel help</c>.</summary>
@@ -185,7 +186,83 @@ internal static class CommandMakers
             ParseDumpBool(scanned, "memory"),
             filter,
             scanned.Last("label"),
-            format);
+            format)
+        {
+            LocalResources = LocalResourcesOf(scanned),
+        };
+    }
+
+    private static Cache.RemoteOptions RemoteOptionsOf(ScannedCommand scanned)
+    {
+        // Without any, the options are the one shared value, so commands without them stay equal.
+        if (!scanned.Seen.Any(entry => entry.Option.Long is "remote-instance-name" or "remote-header" or "remote-cache-header" or
+                "remote-exec-header" or "remote-timeout" or "remote-accept-cached" or "noremote-accept-cached" or
+                "remote-upload-local-results" or "noremote-upload-local-results" or "remote-retries" or "remote-local-fallback" or
+                "noremote-local-fallback" or "remote-default-exec-properties" or "remote-max-connections" or "remote-proxy" or
+                "remote-print-execution-messages" or "remote-cache-compression" or "noremote-cache-compression"))
+        {
+            return Cache.RemoteOptions.None;
+        }
+
+        try
+        {
+            var both = scanned.All("remote-header").Select(text => Cache.RemoteOptions.ParseHeader(text, "--remote-header")).ToList();
+            var options = new Cache.RemoteOptions
+            {
+                Instance = scanned.Last("remote-instance-name"),
+                CacheHeaders = [.. both, .. scanned.All("remote-cache-header").Select(text => Cache.RemoteOptions.ParseHeader(text, "--remote-cache-header"))],
+                ExecHeaders = [.. both, .. scanned.All("remote-exec-header").Select(text => Cache.RemoteOptions.ParseHeader(text, "--remote-exec-header"))],
+                Timeout = scanned.Last("remote-timeout") is { } timeout ? Cache.RemoteOptions.ParseTimeout(timeout) : null,
+                // The last of a pair wins, as in Bazel.
+                AcceptCached = LastOf(scanned, "remote-accept-cached", "noremote-accept-cached") != "noremote-accept-cached",
+                UploadLocalResults = LastOf(scanned, "remote-upload-local-results", "noremote-upload-local-results") != "noremote-upload-local-results",
+                Retries = scanned.Last("remote-retries") is { } retries
+                    ? int.TryParse(retries, NumberStyles.None, CultureInfo.InvariantCulture, out var n) && n is >= 0 and <= 10
+                        ? n
+                        : throw new FormatException($"--remote-retries takes a number from 0 to 10, not '{retries}'")
+                    : 2,
+                LocalFallback = LastOf(scanned, "remote-local-fallback", "noremote-local-fallback") != "noremote-local-fallback",
+                CacheCompression = LastOf(scanned, "remote-cache-compression", "noremote-cache-compression") != "noremote-cache-compression",
+                DefaultExecProperties = [.. scanned.All("remote-default-exec-properties").Select(ExecProperty)],
+                MaxConnections = scanned.Last("remote-max-connections") is { } connections
+                    ? int.TryParse(connections, NumberStyles.None, CultureInfo.InvariantCulture, out var c) && c is >= 1 and <= 1024
+                        ? c
+                        : throw new FormatException($"--remote-max-connections takes a number from 1 to 1024, not '{connections}'")
+                    : null,
+                Proxy = scanned.Last("remote-proxy") is { } proxy ? Cache.RemoteOptions.ParseProxy(proxy) : null,
+                PrintExecutionMessages = scanned.Last("remote-print-execution-messages") switch
+                {
+                    "success" => Cache.ExecutionMessages.Success,
+                    "all" => Cache.ExecutionMessages.All,
+                    _ => Cache.ExecutionMessages.Failure,
+                },
+            };
+            return options;
+        }
+        catch (FormatException error)
+        {
+            throw new CommandLineException(error.Message, error);
+        }
+    }
+
+    private static (string Name, string Value) ExecProperty(string text)
+    {
+        var equals = text.IndexOf('=', StringComparison.Ordinal);
+        return equals > 0
+            ? (text[..equals], text[(equals + 1)..])
+            : throw new FormatException($"--remote-default-exec-properties takes name=value, not '{text}'");
+    }
+
+    private static List<Driver.LocalResource> LocalResourcesOf(ScannedCommand scanned)
+    {
+        try
+        {
+            return [.. scanned.All("local-resources").Select(entry => Driver.LocalResources.Parse(entry, "--local-resources"))];
+        }
+        catch (FormatException error)
+        {
+            throw new CommandLineException(error.Message, error);
+        }
     }
 
     private static bool ParseDumpBool(ScannedCommand scanned, string option) =>
@@ -230,7 +307,9 @@ internal static class CommandMakers
             scanned.Last("invert"),
             depth,
             scanned.Last("path"),
-            scanned.Last("format") ?? "text");
+            scanned.Last("format") is null or "text" or "markdown"
+                ? scanned.Last("format") ?? "text"
+                : throw new CommandLineException($"tazel modules takes --format text or markdown, not '{scanned.Last("format")}'"));
     }
 
     private static void ValidateModulesArgs(ModulesAction action, List<string> args)
@@ -556,6 +635,70 @@ internal static class CommandMakers
         return new HelpCommand(output, scanned.Positional.FirstOrDefault(), length);
     }
 
+    /// <summary>Which of <paramref name="names"/> was written last, or null when none was.</summary>
+    private static string? LastOf(ScannedCommand scanned, params string[] names) =>
+        scanned.Seen.LastOrDefault(entry => names.Contains(entry.Option.Long, StringComparer.Ordinal)).Option?.Long;
+
+    private static Driver.TestOptions TestOptionsOf(ScannedCommand scanned)
+    {
+        int? localJobs = null;
+        if (scanned.Last("local-test-jobs") is { } localJobsText)
+        {
+            localJobs = int.TryParse(localJobsText, NumberStyles.None, CultureInfo.InvariantCulture, out var parsed) && parsed is > 0 and <= 4096
+                ? parsed
+                : throw new CommandLineException($"--local-test-jobs takes a number from 1 to 4096, not '{localJobsText}'");
+        }
+
+        try
+        {
+            return new Driver.TestOptions
+            {
+                Arguments = [.. scanned.All("test-arg")],
+                Environment = [.. scanned.All("test-env").Select(Driver.TestOptions.ParseEnvironment)],
+                Filter = scanned.Last("test-filter"),
+                Timeouts = scanned.Last("test-timeout") is { } timeouts ? Driver.TestOptions.ParseTimeouts(timeouts) : [],
+                LocalJobs = localJobs,
+                RunsPerTest = scanned.Last("runs-per-test") is { } runs ? Driver.TestOptions.ParseRunsPerTest(runs) : 1,
+                FlakyAttempts = scanned.Last("flaky-test-attempts") is { } attempts ? Driver.TestOptions.ParseFlakyAttempts(attempts) : null,
+                Output = scanned.Last("test-output") switch
+                {
+                    "summary" => Driver.TestOutputMode.Summary,
+                    "all" => Driver.TestOutputMode.All,
+                    "streamed" => Driver.TestOutputMode.Streamed,
+                    _ => Driver.TestOutputMode.Errors,
+                },
+                Summary = scanned.Last("test-summary") switch
+                {
+                    "terse" => Driver.TestSummaryMode.Terse,
+                    "detailed" => Driver.TestSummaryMode.Detailed,
+                    "none" => Driver.TestSummaryMode.None,
+                    _ => Driver.TestSummaryMode.Short,
+                },
+                // The last of a pair wins, as in Bazel.
+                KeepGoing = LastOf(scanned, "test-keep-going", "notest-keep-going") != "notest-keep-going",
+                CacheResults = LastOf(scanned, "cache-test-results", "nocache-test-results") switch
+                {
+                    "nocache-test-results" => Driver.TestCacheResults.No,
+                    "cache-test-results" => scanned.Last("cache-test-results") switch
+                    {
+                        "yes" => Driver.TestCacheResults.Yes,
+                        "no" => Driver.TestCacheResults.No,
+                        _ => Driver.TestCacheResults.Auto,
+                    },
+                    _ => Driver.TestCacheResults.Auto,
+                },
+                FailedFirst = scanned.Has("test-failed-first"),
+                OnlyFailed = scanned.Has("test-only-failed"),
+                Tags = scanned.Last("test-tag-filters") is { } tags ? Driver.TestOptions.ParseTagFilters(tags) : ([], []),
+                Sizes = scanned.Last("test-size-filters") is { } sizes ? Driver.TestOptions.ParseSizeFilters(sizes) : ([], []),
+            };
+        }
+        catch (FormatException error)
+        {
+            throw new CommandLineException(error.Message, error);
+        }
+    }
+
     private static BuildFlags Flags(ScannedCommand scanned)
     {
         int? jobs = null;
@@ -574,33 +717,47 @@ internal static class CommandMakers
                 : throw new CommandLineException($"--remote-jobs takes a number from 1 to 4096, not '{remoteJobsText}'");
         }
 
-        if (scanned.Has("no-remote") && (scanned.Last("remote-cache") is not null || scanned.Last("remote-executor") is not null))
+        if (scanned.Has("noremote") && (scanned.Last("remote-cache") is not null || scanned.Last("remote-executor") is not null))
         {
-            throw new CommandLineException("--no-remote cannot be used with --remote-cache or --remote-executor");
+            throw new CommandLineException("--noremote cannot be used with --remote-cache or --remote-executor");
         }
 
-        if (scanned.Has("no-remote") && scanned.Has("remote-required"))
+        if (scanned.Has("noremote") && scanned.Has("remote-required"))
         {
-            throw new CommandLineException("--no-remote cannot be used with --remote-required, which needs a remote executor");
+            throw new CommandLineException("--noremote cannot be used with --remote-required, which needs a remote executor");
         }
+
+        var test = TestOptionsOf(scanned);
+        var resources = LocalResourcesOf(scanned);
 
         var platforms = PlatformsOf(scanned.All("platform"));
         var modes = ModesOf(scanned.All("mode"));
         var firstPlatform = platforms.Count > 0 ? platforms[0] : (BuiltIn: (Platform?)null, Name: (string?)null);
         var flags = new BuildFlags
         {
+            LocalResources = resources,
+            CpuLoadScheduling = scanned.Has("cpu-load-scheduling"),
+            MemoryLoadScheduling = scanned.Has("memory-load-scheduling"),
+            IoPriority = scanned.Last("io-priority") switch
+            {
+                "low" => Driver.IoPriorityLevel.Low,
+                "idle" => Driver.IoPriorityLevel.Idle,
+                _ => Driver.IoPriorityLevel.Normal,
+            },
+            Remote = RemoteOptionsOf(scanned),
             RemoteCache = RemoteAddress(scanned.Last("remote-cache"), "--remote-cache"),
             RemoteExecutor = RemoteAddress(scanned.Last("remote-executor"), "--remote-executor"),
-            NoRemote = scanned.Has("no-remote"),
-            RemoteDownload = scanned.Last("remote-download") switch
+            NoRemote = scanned.Has("noremote"),
+            RemoteDownload = scanned.Last("remote-download-outputs") switch
             {
                 "all" => RemoteDownload.All,
                 "minimal" => throw new CommandLineException(
-                    "--remote-download=minimal arrives with on-demand downloads in a later Tazel; use all or toplevel"),
+                    "--remote-download-outputs=minimal arrives with on-demand downloads in a later Tazel; use all or toplevel"),
                 _ => RemoteDownload.TopLevel,
             },
             RemoteJobs = remoteJobs,
             RemoteRequired = scanned.Has("remote-required"),
+            Test = test,
             Mode = modes.Count > 0 ? modes[0] : null,
             Modes = modes,
             Platform = firstPlatform.BuiltIn,
@@ -609,13 +766,13 @@ internal static class CommandMakers
             Jobs = jobs,
             KeepGoing = scanned.Has("keep-going"),
             Recompile = scanned.Has("recompile"),
-            NoCache = scanned.Has("no-cache"),
+            NoCache = scanned.Has("nocache"),
             Locked = scanned.Has("locked") || scanned.Has("frozen"),
             Frozen = scanned.Has("frozen"),
             Offline = scanned.Has("offline") || scanned.Has("frozen"),
         };
         flags.FeaturesOn.AddRange(scanned.All("feature"));
-        flags.FeaturesOff.AddRange(scanned.All("no-feature"));
+        flags.FeaturesOff.AddRange(scanned.All("nofeature"));
         flags.CompilerOptions.AddRange(scanned.All("compiler-options"));
         flags.CCompilerOptions.AddRange(scanned.All("c-compiler-options"));
         flags.CppCompilerOptions.AddRange(scanned.All("cpp-compiler-options"));
@@ -690,6 +847,19 @@ internal static class CommandMakers
         throw new CommandLineException(
             $"--platform takes a built-in platform ({string.Join(", ", Platforms.Names)}), the label of a platform of the " +
             $"module or a name MODULE.csx gives one, not '{text}'{(near is null ? "" : $"; did you mean {near}?")}");
+    }
+
+    private static MachineReadableCliCommand MakeMachineReadable(ScannedCommand scanned, OutputOptions output)
+    {
+        if (scanned.Positional is not ["cli"])
+        {
+            throw new CommandLineException("tazel machine-readable takes one subcommand, cli: tazel machine-readable cli [--format proto|json] [--output <file>]");
+        }
+
+        var format = scanned.Last("format") ?? "proto";
+        return format is "proto" or "json"
+            ? new MachineReadableCliCommand(output, format == "json", scanned.Last("output"))
+            : throw new CommandLineException($"tazel machine-readable cli takes --format proto or json, not '{format}'");
     }
 
     private static DocCommand MakeDoc(ScannedCommand scanned, OutputOptions output)
@@ -776,11 +946,15 @@ internal static class CommandMakers
     }
 
     /// <summary>The address of <paramref name="option"/>: an absolute URL; what its scheme allows is checked with its settings.</summary>
+    // A cache may also be an S3 bucket or a Redis server; an executor speaks REAPI only.
     private static Uri? RemoteAddress(string? text, string option) =>
         text is null ? null
-        : Uri.TryCreate(text, UriKind.Absolute, out var address) && address.Scheme is "https" or "http" or "grpcs" or "grpc" or "grpc+unix"
+        : Uri.TryCreate(text, UriKind.Absolute, out var address) && (address.Scheme is "https" or "http" or "grpcs" or "grpc" or "grpc+unix" ||
+            (option == "--remote-cache" && address.Scheme is "s3" or "redis" or "rediss"))
             ? address
-            : throw new CommandLineException($"{option} takes an https://, grpcs://, grpc:// or grpc+unix:// URL, not '{text}'");
+            : throw new CommandLineException(option == "--remote-cache"
+                ? $"{option} takes an https://, grpcs://, grpc://, grpc+unix://, s3://, redis:// or rediss:// URL, not '{text}'"
+                : $"{option} takes a grpcs://, grpc:// or grpc+unix:// URL, not '{text}'");
 
     private static Command MakeShellCompletion(ScannedCommand scanned, OutputOptions output)
     {

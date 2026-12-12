@@ -43,7 +43,7 @@ internal enum CachePolicy
     /// <summary><c>--recompile</c>: compilations run, and other actions follow from what they wrote.</summary>
     Recompile,
 
-    /// <summary><c>--no-cache</c>: every action runs, and no cache is read or written.</summary>
+    /// <summary><c>--nocache</c>: every action runs, and no cache is read or written.</summary>
     NoCache,
 }
 

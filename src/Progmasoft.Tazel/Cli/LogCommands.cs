@@ -79,7 +79,7 @@ internal sealed class LogCommands(Reporter reporter, string workingDirectory, Ve
             Driver.RebuildCause.InputChanged => $"{file} changed ({Short(reason.Was)} -> {Short(reason.Now)})",
             Driver.RebuildCause.InputAdded => $"{file} is read for the first time",
             Driver.RebuildCause.OutputChanged => $"{file}, which it writes, was changed or removed since",
-            _ => "--no-cache, --recompile or a disabled local cache ran it regardless",
+            _ => "--nocache, --recompile or a disabled local cache ran it regardless",
         };
     }
 
@@ -187,8 +187,9 @@ internal sealed class LogCommands(Reporter reporter, string workingDirectory, Ve
     {
         var root = ModuleFiles.FindRoot(workingDirectory);
         var state = Path.Combine(root, ModuleFiles.StateDirectory);
-        // Each configuration keeps its test logs: testlogs/<key>/test.log, a label file beside it, and the recorded
-        // pass in testlogs/.passed/<key>.
+        // Each configuration keeps its test logs: testlogs/<key>/test.log, a label file beside it; state.sqlite3 records
+        // which of them failed.
+        var failures = FailedTests(state);
         var entries = OutputLayout.Configurations(state)
             .SelectMany(configuration =>
             {
@@ -207,15 +208,15 @@ internal sealed class LogCommands(Reporter reporter, string workingDirectory, Ve
         foreach (var (configuration, logs, log) in entries)
         {
             var key = log.Directory!.Name;
-            var passed = File.Exists(Path.Combine(logs, TestRunner.PassedDirectory, key));
+            var labelFile = Path.Combine(log.DirectoryName!, TestRunner.LabelFile);
+            var label = File.Exists(labelFile) ? File.ReadAllText(labelFile).Trim() : key;
+            var where = Path.GetRelativePath(Path.Combine(state, "out"), configuration).Replace('\\', '/');
+            var passed = !failures.Contains((where, label));
             if (failedOnly && passed)
             {
                 continue;
             }
 
-            var labelFile = Path.Combine(log.DirectoryName!, TestRunner.LabelFile);
-            var label = File.Exists(labelFile) ? File.ReadAllText(labelFile).Trim() : key;
-            var where = Path.GetRelativePath(Path.Combine(state, "out"), configuration).Replace('\\', '/');
             var status = passed ? "PASSED" : "FAILED";
             shown.Add($"{log.LastWriteTimeUtc:O}  {status,-6}  {label}  ({where})");
         }
@@ -232,6 +233,19 @@ internal sealed class LogCommands(Reporter reporter, string workingDirectory, Ve
         }
 
         return 0;
+    }
+
+    /// <summary>The configurations and labels of the tests whose last run failed, from state.sqlite3.</summary>
+    private static HashSet<(string Configuration, string Label)> FailedTests(string state)
+    {
+        var path = Path.Combine(state, ActionStore.FileName);
+        if (!File.Exists(path) || ActionStore.Problem(path) is not null)
+        {
+            return [];
+        }
+
+        using var store = ActionStore.Open(state);
+        return store.AllTests().Where(test => test.Failed).Select(test => (test.Configuration, test.Label)).ToHashSet();
     }
 
     private int WhatUp()

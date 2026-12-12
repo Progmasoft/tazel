@@ -66,8 +66,12 @@ internal sealed class TestRunner(
     bool coverage = false,
     bool noCache = false,
     Platform? targetPlatform = null,
-    string? labelSuffix = null)
+    string? labelSuffix = null,
+    TestOptions? test = null,
+    IReadOnlyList<ResourceLimit>? resources = null)
 {
+    private readonly TestOptions test = test ?? TestOptions.None;
+
     /// <summary>Whether <paramref name="platform"/> binaries can run natively on this host.</summary>
     public static bool CanRunOnHost(Platform platform)
     {
@@ -88,7 +92,16 @@ internal sealed class TestRunner(
     public async Task<IReadOnlyList<TestOutcome>> RunAsync(
         IReadOnlyList<(ProjectTarget Target, TargetProducts Products, bool Built)> tests, CancellationToken cancel)
     {
-        using var slots = new SemaphoreSlim(Math.Max(1, jobs));
+        // Recorded passes and failures live in the module's state.sqlite3, keyed by configuration and label.
+        using var store = ActionStore.Open(layout.Full(ModuleFiles.StateDirectory));
+        state = store;
+        tests = Choose(tests);
+
+        // Streamed output comes from one test at a time, so the lines of two tests never mix.
+        var capacity = this.test.Output == TestOutputMode.Streamed ? 1 : Math.Max(1, this.test.LocalJobs ?? jobs);
+        using var slots = new SemaphoreSlim(capacity);
+        var pool = new ResourcePool(resources ?? []);
+        var stopped = false;
         var canRun = targetPlatform is null || CanRunOnHost(targetPlatform);
         var outcomes = await Task.WhenAll(tests.Select(async test =>
         {
@@ -107,24 +120,45 @@ internal sealed class TestRunner(
                     $"built for {targetPlatform!.Name()}, not tested on {Host.Platform.Name()}");
             }
 
+            // The build refuses this before it starts; a runner given other limits still never waits for it forever.
+            var needs = ((ITestSettings)test.Target.Settings).Resources;
+            if (pool.TooMuch(needs) is { } tooMuch)
+            {
+                return new TestOutcome(displayLabel, TestStatus.Failed, TimeSpan.Zero, $"not run: it needs {tooMuch} of --local-resources");
+            }
+
             var exclusive = test.Target.Settings.Tags.Contains("exclusive", StringComparer.Ordinal);
-            var held = exclusive ? Math.Max(1, jobs) : 1;
+            var held = exclusive ? capacity : 1;
             for (var i = 0; i < held; i++)
             {
                 await slots.WaitAsync(cancel).ConfigureAwait(false);
             }
 
+            await pool.AcquireAsync(needs, cancel).ConfigureAwait(false);
             try
             {
+                // Under --notest-keep-going, no test starts once one has failed.
+                if (Volatile.Read(ref stopped))
+                {
+                    return new TestOutcome(displayLabel, TestStatus.NotRun, TimeSpan.Zero, "not run: an earlier test failed under --notest-keep-going");
+                }
+
                 var outcome = await RunOneAsync(test.Target, test.Products, cancel).ConfigureAwait(false);
+                Remember(test.Target, outcome.Status);
+                if (!this.test.KeepGoing && outcome.Status is TestStatus.Failed or TestStatus.TimedOut or TestStatus.Inconsistent)
+                {
+                    Volatile.Write(ref stopped, true);
+                }
+
                 return labelSuffix is null ? outcome : outcome with { Label = displayLabel };
             }
             finally
             {
+                pool.Release(needs);
                 slots.Release(held);
             }
         })).ConfigureAwait(false);
-        foreach (var outcome in outcomes.Where(o => o.Status is TestStatus.Failed or TestStatus.TimedOut))
+        foreach (var outcome in outcomes.Where(Printed))
         {
             reporter.TestLog(outcome.Label, outcome.Log);
         }
@@ -132,9 +166,51 @@ internal sealed class TestRunner(
         return outcomes.OrderBy(o => o.Label, StringComparer.Ordinal).ToList();
     }
 
-    /// <summary>Where a test's runs go: its runfiles, its log directory, and the file that remembers its pass.</summary>
+    /// <summary>The tests the filters choose, and among them the ones the test history chooses, in its order.</summary>
+    private List<(ProjectTarget Target, TargetProducts Products, bool Built)> Choose(
+        IReadOnlyList<(ProjectTarget Target, TargetProducts Products, bool Built)> tests)
+    {
+        var chosen = tests.Where(t => test.Selects((ITestSettings)t.Target.Settings, t.Target.Settings.Tags)).ToList();
+        if (test.OnlyFailed)
+        {
+            chosen = chosen.Where(t => FailedLast(t.Target)).ToList();
+            if (chosen.Count == 0)
+            {
+                reporter.Status("no test of these labels failed in its last run");
+            }
+        }
+        else if (test.FailedFirst)
+        {
+            chosen = [.. chosen.OrderBy(t => FailedLast(t.Target) ? 0 : 1)];
+        }
+
+        return chosen;
+    }
+
+    /// <summary>The store of recorded passes and failures, open while <see cref="RunAsync"/> runs.</summary>
+    private ActionStore? state;
+
+    /// <summary>The configuration of the tests in the store: <c>&lt;platform&gt;-&lt;mode&gt;[-coverage]/&lt;fingerprint&gt;</c>.</summary>
+    private string Configuration => $"{layout.ConfigurationName}/{layout.Fingerprint}";
+
+    /// <summary>Whether the last run of <paramref name="target"/> in this configuration failed.</summary>
+    private bool FailedLast(ProjectTarget target) => state!.ReadTest(Configuration, target.Label.ToString())?.Failed == true;
+
+    /// <summary>Records how the run of a test ended: a failure is kept until it passes again.</summary>
+    private void Remember(ProjectTarget target, TestStatus status) =>
+        state!.WriteFailed(Configuration, target.Label.ToString(), status is TestStatus.Failed or TestStatus.TimedOut or TestStatus.Inconsistent);
+
+    /// <summary>Whether the log of <paramref name="outcome"/> is printed after the tests, by <c>--test-output</c>.</summary>
+    private bool Printed(TestOutcome outcome) => test.Output switch
+    {
+        TestOutputMode.Errors => outcome.Status is TestStatus.Failed or TestStatus.TimedOut or TestStatus.Inconsistent,
+        TestOutputMode.All => outcome.Status is not (TestStatus.NotBuilt or TestStatus.NotTested or TestStatus.NotRun) && outcome.Log.Length > 0,
+        _ => false,
+    };
+
+    /// <summary>Where a test's runs go: its runfiles and its log directory; and the key its pass is recorded under.</summary>
     private sealed record TestRun(
-        ProjectTarget Target, ITestSettings Settings, TargetProducts Products, string Runfiles, string Logs, string Passed, string? Key)
+        ProjectTarget Target, ITestSettings Settings, TargetProducts Products, string Runfiles, string Logs, string? Key)
     {
         public string Label => Target.Label.ToString();
 
@@ -147,22 +223,74 @@ internal sealed class TestRunner(
         var runfiles = Runfiles.Prepare(target, products, layout);
         // Keyed by the canonical label within the configuration (Next.md §14.1.1), never by a lossy file name.
         var name = OutputLayout.TestKey(target.Label.ToString());
-        // Coverage needs the run itself, a test tagged no-cache runs every time, and so does every test of --no-cache.
-        var key = coverage || noCache || target.Settings.Tags.Contains("no-cache", StringComparer.Ordinal)
+        // Coverage needs the run itself, a test tagged no-cache runs every time, and so does every test of --nocache,
+        // of --cache-test-results=no, and of --runs-per-test, which asks for the runs, unless --cache-test-results=yes.
+        var key = coverage || noCache || test.CacheResults == TestCacheResults.No ||
+                  (test.RunsPerTest > 1 && test.CacheResults != TestCacheResults.Yes) ||
+                  target.Settings.Tags.Contains("no-cache", StringComparer.Ordinal)
             ? null
             : CacheKey(target, settings, products, runfiles);
-        var run = new TestRun(target, settings, products, runfiles, layout.Full($"{layout.TestLogs}/{name}"),
-            Path.Combine(layout.Full(layout.TestLogs), PassedDirectory, name), key);
+        var run = new TestRun(target, settings, products, runfiles, layout.Full($"{layout.TestLogs}/{name}"), key);
         if (await CachedAsync(run, cancel).ConfigureAwait(false) is { } cached)
         {
             return cached;
         }
 
-        // --no-cache never writes or deletes the recorded pass.
-        Forget(run, keepPass: noCache);
-        var attempts = settings.Flaky ? 3 : 1;
+        // --nocache and --cache-test-results=no never write or delete the recorded pass.
+        Forget(run, keepPass: noCache || test.CacheResults == TestCacheResults.No);
         var watch = Stopwatch.StartNew();
         var log = new StringBuilder();
+        var runs = new List<TestStatus>();
+        for (var number = 1; number <= test.RunsPerTest; number++)
+        {
+            if (test.RunsPerTest > 1)
+            {
+                log.Append(CultureInfo.InvariantCulture, $"--- run {number} of {test.RunsPerTest} ---\n");
+            }
+
+            runs.Add(await RunAttemptsAsync(run, log, cancel).ConfigureAwait(false));
+        }
+
+        var status = Combine(runs);
+        if (status == TestStatus.Inconsistent)
+        {
+            log.Append(CultureInfo.InvariantCulture,
+                $"--- the runs disagree: {string.Join(", ", runs.Select((s, i) => $"run {i + 1} {(Passing(s) ? "passed" : "failed")}"))} ---\n");
+            await File.WriteAllTextAsync(run.LogFile, log.ToString(), cancel).ConfigureAwait(false);
+        }
+
+        var outcome = Passing(status)
+            ? Passed(run, status, watch.Elapsed, log)
+            : new TestOutcome(run.Label, status, watch.Elapsed, log.ToString());
+        return outcome with { LogFile = run.LogFile };
+    }
+
+    private static bool Passing(TestStatus status) => status is TestStatus.Passed or TestStatus.Flaky;
+
+    /// <summary>
+    /// How the runs of a test end together: all passing is a pass (flaky when one needed a retry), all failing is a
+    /// failure (out of time when every one ran out), and a mix is inconsistent.
+    /// </summary>
+    internal static TestStatus Combine(IReadOnlyList<TestStatus> runs)
+    {
+        ArgumentNullException.ThrowIfNull(runs);
+        if (runs.All(Passing))
+        {
+            return runs.Contains(TestStatus.Flaky) ? TestStatus.Flaky : TestStatus.Passed;
+        }
+
+        if (runs.Any(Passing))
+        {
+            return TestStatus.Inconsistent;
+        }
+
+        return runs.All(s => s == TestStatus.TimedOut) ? TestStatus.TimedOut : TestStatus.Failed;
+    }
+
+    /// <summary>One run of a test: its attempts until one passes; flaky when a later attempt passed.</summary>
+    private async Task<TestStatus> RunAttemptsAsync(TestRun run, StringBuilder log, CancellationToken cancel)
+    {
+        var attempts = test.AttemptsOf(run.Settings);
         var timedOut = false;
         for (var attempt = 1; attempt <= attempts; attempt++)
         {
@@ -171,25 +299,24 @@ internal sealed class TestRunner(
             await File.WriteAllTextAsync(run.LogFile, log.ToString(), cancel).ConfigureAwait(false);
             if (!failed)
             {
-                return await PassedAsync(run, attempt == 1 ? TestStatus.Passed : TestStatus.Flaky, watch.Elapsed, log, cancel)
-                    .ConfigureAwait(false);
+                return attempt == 1 ? TestStatus.Passed : TestStatus.Flaky;
             }
 
             if (attempt < attempts)
             {
-                log.Append(CultureInfo.InvariantCulture, $"--- attempt {attempt} failed; the test is flaky, so it runs again ---\n");
+                log.Append(CultureInfo.InvariantCulture, $"--- attempt {attempt} of {attempts} failed, so the test runs again ---\n");
             }
         }
 
-        return new TestOutcome(run.Label, timedOut ? TestStatus.TimedOut : TestStatus.Failed, watch.Elapsed, log.ToString());
+        return timedOut ? TestStatus.TimedOut : TestStatus.Failed;
     }
 
     /// <summary>Clears what an earlier run left: its logs, and its pass unless <paramref name="keepPass"/>.</summary>
-    private static void Forget(TestRun run, bool keepPass)
+    private void Forget(TestRun run, bool keepPass)
     {
-        if (!keepPass && File.Exists(run.Passed))
+        if (!keepPass)
         {
-            File.Delete(run.Passed);
+            state!.WritePass(Configuration, run.Label, null);
         }
 
         if (Directory.Exists(run.Logs))
@@ -202,33 +329,30 @@ internal sealed class TestRunner(
         File.WriteAllText(Path.Combine(run.Logs, LabelFile), run.Label + "\n");
     }
 
-    /// <summary>The directory below the test logs of a configuration that keeps the recorded passes.</summary>
+    /// <summary>The directory below the test logs of a configuration where Tazel before schema 2 kept recorded passes.</summary>
     public const string PassedDirectory = ".passed";
 
     /// <summary>The file in a test's log directory that names its label.</summary>
     public const string LabelFile = "label";
 
     /// <summary>The outcome of a test that passed with the same key, or null when it has to run.</summary>
-    private static async Task<TestOutcome?> CachedAsync(TestRun run, CancellationToken cancel)
+    private async Task<TestOutcome?> CachedAsync(TestRun run, CancellationToken cancel)
     {
-        if (run.Key is null || !File.Exists(run.Passed) || !File.Exists(run.LogFile) ||
-            await File.ReadAllTextAsync(run.Passed, cancel).ConfigureAwait(false) != run.Key)
+        if (run.Key is null || !File.Exists(run.LogFile) || state!.ReadTest(Configuration, run.Label)?.Passed != run.Key)
         {
             return null;
         }
 
         var previous = await File.ReadAllTextAsync(run.LogFile, cancel).ConfigureAwait(false);
-        return new TestOutcome(run.Label, TestStatus.Cached, TimeSpan.Zero, previous);
+        return new TestOutcome(run.Label, TestStatus.Cached, TimeSpan.Zero, previous, run.LogFile);
     }
 
     /// <summary>A test that passed; a first-time pass is remembered, a flaky one is not, so the next run shows it.</summary>
-    private static async Task<TestOutcome> PassedAsync(
-        TestRun run, TestStatus status, TimeSpan elapsed, StringBuilder log, CancellationToken cancel)
+    private TestOutcome Passed(TestRun run, TestStatus status, TimeSpan elapsed, StringBuilder log)
     {
         if (run.Key is not null && status == TestStatus.Passed)
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(run.Passed)!);
-            await File.WriteAllTextAsync(run.Passed, run.Key, cancel).ConfigureAwait(false);
+            state!.WritePass(Configuration, run.Label, run.Key);
         }
 
         return new TestOutcome(run.Label, status, elapsed, log.ToString());
@@ -238,12 +362,12 @@ internal sealed class TestRunner(
     private async Task<(bool Failed, bool TimedOut)> AttemptAsync(TestRun run, StringBuilder log, CancellationToken cancel)
     {
         var settings = run.Settings;
-        var timeout = settings.Timeout ?? TimeoutOf(settings.TestSize);
+        var timeout = test.TimeoutOf(settings);
         var failed = false;
         var timedOut = false;
         for (var shard = 0; shard < settings.ShardCount; shard++)
         {
-            var environment = Environment(run.Target, settings, run.Logs, shard, run.Runfiles);
+            var environment = Environment(run.Target, settings, test, run.Logs, shard, run.Runfiles);
             if (coverage)
             {
                 // Each process of the test writes its own profile; tazel coverage merges them.
@@ -251,8 +375,9 @@ internal sealed class TestRunner(
             }
 
             Runfiles.AddLibraryPath(environment, run.Products, layout);
-            List<string> command = [layout.Full(run.Products.Executable!), .. settings.Arguments];
-            var result = await Processes.RunAsync(command, run.Runfiles, environment, timeout, cancel).ConfigureAwait(false);
+            List<string> command = [layout.Full(run.Products.Executable!), .. settings.Arguments, .. test.Arguments];
+            Action<string>? stream = test.Output == TestOutputMode.Streamed ? line => reporter.TestLine(run.Label, line) : null;
+            var result = await Processes.RunAsync(command, run.Runfiles, environment, timeout, cancel, stream).ConfigureAwait(false);
             if (settings.ShardCount > 1)
             {
                 log.Append(CultureInfo.InvariantCulture, $"--- shard {shard + 1} of {settings.ShardCount} ---\n");
@@ -294,12 +419,12 @@ internal sealed class TestRunner(
             text.Append(CultureInfo.InvariantCulture, $"data {file} {Archive.Sha256Sums.Sha256(Path.Combine(runfiles, file))}\n");
         }
 
-        foreach (var argument in settings.Arguments)
+        foreach (var argument in settings.Arguments.Concat(test.Arguments))
         {
             text.Append(CultureInfo.InvariantCulture, $"argument {argument.Length}:{argument}\n");
         }
 
-        var environment = Environment(target, settings, "<log>", 0, "<runfiles>");
+        var environment = Environment(target, settings, test, "<log>", 0, "<runfiles>");
         foreach (var (name, value) in environment.Where(e => e.Key is not ("TEST_TMPDIR" or "TMPDIR" or "HOME"))
                      .OrderBy(e => e.Key, StringComparer.Ordinal))
         {
@@ -307,12 +432,18 @@ internal sealed class TestRunner(
         }
 
         text.Append(CultureInfo.InvariantCulture,
-            $"shards {settings.ShardCount}\ntimeout {(settings.Timeout ?? TimeoutOf(settings.TestSize)).Ticks}\nflaky {settings.Flaky}\n");
+            $"shards {settings.ShardCount}\ntimeout {test.TimeoutOf(settings).Ticks}\nattempts {test.AttemptsOf(settings)}\n");
+        if (test.RunsPerTest > 1)
+        {
+            // Only --cache-test-results=yes keeps the pass of repeated runs, and it stands for that many runs alone.
+            text.Append(CultureInfo.InvariantCulture, $"runs {test.RunsPerTest}\n");
+        }
+
         return Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString())));
     }
 
     private static Dictionary<string, string> Environment(
-        ProjectTarget target, ITestSettings settings, string logDirectory, int shard, string runfiles)
+        ProjectTarget target, ITestSettings settings, TestOptions test, string logDirectory, int shard, string runfiles)
     {
         var environment = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var name in settings.InheritedEnvironmentVariables.Concat(["PATH", "SYSTEMROOT", "SystemRoot"]))
@@ -343,6 +474,20 @@ internal sealed class TestRunner(
         foreach (var (name, value) in settings.EnvironmentVariables)
         {
             environment[name] = value;
+        }
+
+        // The command line comes after the target, as it does for compiler options.
+        foreach (var (name, value) in test.Environment)
+        {
+            if ((value ?? System.Environment.GetEnvironmentVariable(name)) is { } given)
+            {
+                environment[name] = given;
+            }
+        }
+
+        if (test.Filter is { } filter)
+        {
+            environment["TESTBRIDGE_TEST_ONLY"] = filter;
         }
 
         return environment;

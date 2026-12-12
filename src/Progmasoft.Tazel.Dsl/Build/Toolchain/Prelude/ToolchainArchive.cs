@@ -21,13 +21,12 @@ public static class Toolchain
     {
         ArgumentNullException.ThrowIfNull(url);
         ArgumentNullException.ThrowIfNull(sha256);
-        if (!Uri.TryCreate(url, UriKind.Absolute, out var address) ||
-            !(address.Scheme == Uri.UriSchemeHttps || (address.Scheme == Uri.UriSchemeHttp && address.IsLoopback)))
+        if (ToolchainArchiveReference.AddressOf(url) is not { } address)
         {
             throw new DslException($"Toolchain.Archive takes an https:// address, not '{url}'");
         }
 
-        if (sha256.Length != 64 || !sha256.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f'))
+        if (!ToolchainArchiveReference.IsSha256(sha256))
         {
             throw new DslException($"Toolchain.Archive takes the SHA-256 of the archive as 64 lower-case hexadecimal digits, not '{sha256}'");
         }
@@ -63,10 +62,7 @@ public sealed class ToolchainArchive
     private static string Checked(string path, bool allowEmpty)
     {
         ArgumentNullException.ThrowIfNull(path);
-        var parts = path.Split('/');
-        if ((path.Length == 0 && allowEmpty) ||
-            (path.Length > 0 && !path.StartsWith('/') && !path.Contains('\\', StringComparison.Ordinal) &&
-             !path.Contains(':', StringComparison.Ordinal) && parts.All(part => part is { Length: > 0 } and not "." and not "..")))
+        if (ToolchainArchiveReference.IsArchivePath(path, allowEmpty))
         {
             return path;
         }
@@ -93,9 +89,34 @@ internal static class ToolchainArchiveReference
             return null;
         }
 
+        // A reference may be written by hand in a project file, not only by Toolchain.Archive, so every part is checked
+        // again here: the SHA-256 and the path become file names in the store.
         var rest = text[Scheme.Length..];
         var first = rest.IndexOf(':', StringComparison.Ordinal);
         var second = first < 0 ? -1 : rest.IndexOf(':', first + 1);
-        return first == 64 && second > first ? (rest[..first], rest[(first + 1)..second], rest[(second + 1)..]) : null;
+        if (first != 64 || second <= first)
+        {
+            return null;
+        }
+
+        var (sha256, path, url) = (rest[..first], rest[(first + 1)..second], rest[(second + 1)..]);
+        return IsSha256(sha256) && IsArchivePath(path, allowEmpty: true) && AddressOf(url) is not null ? (sha256, path, url) : null;
     }
+
+    /// <summary>Whether <paramref name="text"/> is a SHA-256 as 64 lower-case hexadecimal digits.</summary>
+    public static bool IsSha256(string text) => text.Length == 64 && text.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f');
+
+    /// <summary>Whether <paramref name="path"/> is relative, with /, without empty parts, ., .., backslashes or colons.</summary>
+    public static bool IsArchivePath(string path, bool allowEmpty) =>
+        path.Length == 0
+            ? allowEmpty
+            : !path.StartsWith('/') && !path.Contains('\\', StringComparison.Ordinal) && !path.Contains(':', StringComparison.Ordinal) &&
+              path.Split('/').All(part => part is { Length: > 0 } and not "." and not "..");
+
+    /// <summary>The address of <paramref name="url"/> when it is https://, or http:// on loopback; else null.</summary>
+    public static Uri? AddressOf(string url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var address) &&
+        (address.Scheme == Uri.UriSchemeHttps || (address.Scheme == Uri.UriSchemeHttp && address.IsLoopback))
+            ? address
+            : null;
 }

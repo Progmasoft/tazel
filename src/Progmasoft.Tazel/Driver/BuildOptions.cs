@@ -18,7 +18,11 @@ internal sealed record BuildOptions
 
     public Platform Platform { get; init; } = Host.Platform;
 
+    /// <summary>How many actions run at once: <c>--jobs</c>, no more than the <c>CPU</c> of <see cref="Resources"/>.</summary>
     public int Jobs { get; init; } = Environment.ProcessorCount;
+
+    /// <summary>What local actions may use at once, from <c>--local-resources</c>, <c>tazel_options.txt</c> and the defaults.</summary>
+    public IReadOnlyList<ResourceLimit> Resources { get; init; } = [];
 
     public bool KeepGoing { get; init; }
 
@@ -42,8 +46,11 @@ internal sealed record BuildOptions
     /// <summary>Whether C-family code is built with LLVM source-based coverage, for <c>tazel coverage</c>.</summary>
     public bool Coverage { get; init; }
 
-    /// <summary>What the build may take from its caches: <c>--recompile</c> and <c>--no-cache</c>.</summary>
+    /// <summary>What the build may take from its caches: <c>--recompile</c> and <c>--nocache</c>.</summary>
     public CachePolicy CachePolicy { get; init; } = CachePolicy.Normal;
+
+    /// <summary>How the tests of the command run; it changes no output of the build.</summary>
+    public TestOptions Test { get; init; } = TestOptions.None;
 }
 
 /// <summary>Where a build writes, below the state directory of the main module.</summary>

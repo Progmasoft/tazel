@@ -137,10 +137,8 @@ public sealed class CacheCheckTests
         module.Write(".tazel/out/x/good.o", "object")
             .Write(".tazel/out/x/old.o.action", "a record of Tazel before the index\n")
             .Write(".tazel/out/x/half.o.1234.partial", "")
-            .Write(".tazel/out/linux-amd64-debug/0123456789abcdef/testlogs/.passed/kept-1", digest)
-            .Write(".tazel/out/linux-amd64-debug/0123456789abcdef/testlogs/kept-1/test.log", "ok")
-            .Write(".tazel/out/linux-amd64-debug/0123456789abcdef/testlogs/.passed/alone-2", digest)
-            .Write(".tazel/out/linux-amd64-release/fedcba9876543210/testlogs/.passed/pkg_t-3", "short")
+            .Write($".tazel/out/linux-amd64-debug/0123456789abcdef/testlogs/{OutputLayout.TestKey("//:kept")}/test.log", "ok")
+            .Write(".tazel/out/linux-amd64-debug/0123456789abcdef/testlogs/.passed/old-4", digest)
             .Write($".tazel/scripts/{digest}.dll", "")
             .Write($".tazel/scripts/{new string('b', 64)}.dll", "not an assembly")
             .Write(".tazel/scripts/name.dll", "");
@@ -150,6 +148,10 @@ public sealed class CacheCheckTests
             store.Write(Record("good", Out("good.o"), (Out("good.o"), Digests.Sha256("object"u8.ToArray()), RecordedRole.Output)));
             store.Write(Record("lost", Out("lost.o"), (Out("lost.o"), digest, RecordedRole.Output)));
             store.Write(Record("other", Out("other.o"), (Out("elsewhere.o"), digest, RecordedRole.Output)));
+            store.WritePass("linux-amd64-debug/0123456789abcdef", "//:kept", digest);
+            store.WritePass("linux-amd64-debug/0123456789abcdef", "//:alone", digest);
+            store.WritePass("linux-amd64-release/fedcba9876543210", "//pkg:t", "short");
+            store.WriteFailed("linux-amd64-release/fedcba9876543210", "//pkg:failing", true);
         }
 
         var checks = new CacheChecks(module.Root);
@@ -158,12 +160,16 @@ public sealed class CacheCheckTests
         Assert.Equal(["lost.o", "other.o"], actions.Broken.Select(entry => Path.GetFileName(entry.File)));
         Assert.Contains("is gone while its inputs are as recorded", actions.Broken[0].Reason, StringComparison.Ordinal);
         Assert.Contains("does not name the output", actions.Broken[1].Reason, StringComparison.Ordinal);
-        Assert.Equal(["half.o.1234.partial", "old.o.action"], actions.Leftovers.Select(Path.GetFileName));
+        Assert.Equal(["half.o.1234.partial", "old-4", "old.o.action"], actions.Leftovers.Select(Path.GetFileName).Order(StringComparer.Ordinal));
         actions.Broken[0].Remove!();
         Assert.Single(checks.Actions().Broken);
         var tests = checks.Tests();
         Assert.Equal(1, tests.Valid);
-        Assert.Equal(["alone-2", "pkg_t-3"], tests.Broken.Select(entry => Path.GetFileName(entry.File)).Order(StringComparer.Ordinal));
+        Assert.Equal(["//:alone (linux-amd64-debug/0123456789abcdef)", "//pkg:t (linux-amd64-release/fedcba9876543210)"],
+            tests.Broken.Select(entry => entry.File).Order(StringComparer.Ordinal));
+        Assert.Contains("is not there", tests.Broken[0].Reason, StringComparison.Ordinal);
+        tests.Broken[0].Remove!();
+        Assert.Single(checks.Tests().Broken);
         var scripts = checks.Scripts();
         Assert.Equal(2, scripts.Valid);
         Assert.Equal(2, scripts.Broken.Count);

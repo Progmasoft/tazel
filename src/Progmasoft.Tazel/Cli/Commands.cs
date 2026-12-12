@@ -86,6 +86,8 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
                 // diagnostics, which go to standard error.
                 Console.Out.Write(Documentation.Render(doc.Subject, doc.Path, doc.Length));
                 return 0;
+            case MachineReadableCliCommand machine:
+                return WriteMachineReadable(machine);
             case LicenseCommand license:
                 reporter.Plain(LicenseText.Format(license.Format));
                 return 0;
@@ -279,6 +281,43 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
 
         reporter.Strong(entry.Title is null ? entry.Term : $"{entry.Term} — {entry.Title}");
         reporter.Plain(entry.Text);
+        return 0;
+    }
+
+    // JSON and protobuf go to standard output as they are, whatever --color and --message-format say, or to a file.
+    // Binary protobuf is never written to a terminal.
+    private int WriteMachineReadable(MachineReadableCliCommand machine)
+    {
+        var version = TazelVersion.ToString(3);
+        if (machine.File is { } file)
+        {
+            var path = Path.GetFullPath(Path.Combine(workingDirectory, file));
+            if (machine.Json)
+            {
+                File.WriteAllText(path, MachineReadable.Json(version));
+            }
+            else
+            {
+                File.WriteAllBytes(path, MachineReadable.Proto(version));
+            }
+
+            return 0;
+        }
+
+        if (machine.Json)
+        {
+            Console.Out.Write(MachineReadable.Json(version));
+            return 0;
+        }
+
+        if (!Console.IsOutputRedirected)
+        {
+            throw new CommandLineException(
+                "tazel machine-readable cli does not write binary protobuf to a terminal; redirect standard output, give --output <file>, or use --format json");
+        }
+
+        using var stdout = Console.OpenStandardOutput();
+        stdout.Write(MachineReadable.Proto(version));
         return 0;
     }
 
@@ -506,6 +545,12 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
         CancellationToken cancel)
     {
         RefuseWithoutSandbox();
+        // Set before anything starts, so every compiler, linker and test inherits it.
+        if (flags.IoPriority != IoPriorityLevel.Normal && IoPriority.Apply(flags.IoPriority) is { } notSet)
+        {
+            reporter.Warning($"--io-priority={flags.IoPriority.ToString().ToLowerInvariant()} is not set: {notSet}");
+        }
+
         var held = LockState(kind.ToString().ToLowerInvariant(), cancel);
         try
         {
@@ -570,8 +615,10 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
         var workspace = await Workspace.LoadAsync(workingDirectory, new BuildContext(mode, platform, settingsRegistry), TazelVersion,
             reporter.Status, labels).ConfigureAwait(false);
         WarnAboutWhatThisTazelDoesNotDo(workspace.Main.Globals);
-        var buildOptions = OptionsOf(flags, workspace.Main.Globals.execution?.Settings, kind, platform, mode, workspace.NonDefaultBuildSettings);
+        var buildOptions = OptionsOf(flags, workspace.Main.Globals.execution?.Settings, kind, platform, mode, workspace.NonDefaultBuildSettings,
+            ResourcesOf(flags));
         var selected = Select(new Selector(workspace, platform), labels, kind, platform);
+        CheckResources(selected, buildOptions);
         var built = await RunBuildAsync(workspace, buildOptions, flags, selected, kind, cancel).ConfigureAwait(false);
         return kind switch
         {
@@ -612,8 +659,10 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
                 warned = true;
             }
 
-            var buildOptions = OptionsOf(flags, workspace.Main.Globals.execution?.Settings, kind, platform, mode, workspace.NonDefaultBuildSettings);
+            var buildOptions = OptionsOf(flags, workspace.Main.Globals.execution?.Settings, kind, platform, mode, workspace.NonDefaultBuildSettings,
+            ResourcesOf(flags));
             var selected = Select(new Selector(workspace, platform), labels, kind, platform);
+            CheckResources(selected, buildOptions);
             var chooser = new ToolchainChooser(workspace, platform);
             var planner = new Planner(workspace, buildOptions, chooser);
             var planned = selected.Select(target => (Target: target, Products: planner.Plan(target))).ToList();
@@ -644,15 +693,18 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
         var first = slices[0];
         var cacheSettings = first.Workspace.Main.Globals.cache?.Settings;
         var digests = new Digests();
-        var cacheRemote = RemoteOf(flags.NoRemote, flags.RemoteCache, cacheSettings?.Remote, "--remote-cache");
+        var cacheRemote = RemoteOf(flags.NoRemote, flags.RemoteCache, cacheSettings?.Remote, "--remote-cache", flags.Remote);
         var executorRemote = RemoteOf(flags.NoRemote, flags.RemoteExecutor, first.Workspace.Main.Globals.execution?.Settings.Remote,
-            "--remote-executor");
-        using var remoteCache = cacheRemote is null ? null : Cache.RemoteServices.OpenStore(cacheRemote);
+            "--remote-executor", flags.Remote);
+        using var remoteCache = cacheRemote is null ? null : Cache.RemoteServices.OpenStore(cacheRemote, flags.Remote, reporter.Warning);
         var remoteActions = remoteCache is null ? null : RemoteActionsOf(remoteCache, cacheRemote!.Settings, digests);
-        using var executorClient = executorRemote is null ? null : Cache.RemoteServices.OpenReapi(executorRemote);
+        using var executorClient = executorRemote is null
+            ? null
+            : Cache.RemoteServices.OpenReapi(executorRemote, flags.Remote.ExecHeaders, flags.Remote.Timeout, flags.Remote);
         var execution = executorClient is null
             ? null
-            : new Cache.RemoteExecution(executorClient, digests, reporter.Warning, flags.RemoteRequired, Host.Platform);
+            : new Cache.RemoteExecution(executorClient, digests, reporter.Warning, flags.RemoteRequired, Host.Platform, flags.Remote,
+                reporter.Status);
         var reasons = new RebuildReasonLog();
         var timeline = new BuildTimeline();
         using var store = ActionStore.Open(first.Planner.Layout.Full(ModuleFiles.StateDirectory), reporter.Status);
@@ -666,10 +718,11 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
             CheckRemoteRequired(distinctGoals, execution, actionCache);
         }
 
+        using var load = LoadMonitorOf(flags);
         var executor = new Executor(first.Options.Jobs, first.Options.KeepGoing || kind is BuildKind.Test or BuildKind.Coverage,
             actionCache, reporter, remoteActions, first.Options.CachePolicy,
             first.Planner.Layout.Full($"{ModuleFiles.StateDirectory}/forced"), reasons, timeline, graph, execution,
-            flags.RemoteJobs ?? 64);
+            flags.RemoteJobs ?? 64, LoadGateOf(flags, first.Options, load));
         bool succeeded;
         try
         {
@@ -718,7 +771,7 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
             var tests = slice.Planned.Select(entry => (entry.Target, entry.Products,
                 Built: entry.Products.Main is { } main && executor.Succeeded(main))).ToList();
             var outcomes = await new TestRunner(slice.Planner.Layout, slice.Options.Jobs, reporter, slice.Options.Coverage,
-                    slice.Options.CachePolicy == CachePolicy.NoCache, slice.Platform, suffix)
+                    slice.Options.CachePolicy == CachePolicy.NoCache, slice.Platform, suffix, slice.Options.Test, slice.Options.Resources)
                 .RunAsync(tests, cancel).ConfigureAwait(false);
             allOutcomes.AddRange(outcomes);
             if (kind == BuildKind.Coverage && TestRunner.CanRunOnHost(slice.Platform))
@@ -728,10 +781,50 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
             }
         }
 
-        reporter.TestSummary(allOutcomes);
+        reporter.TestSummary(allOutcomes, slices.Count > 0 ? slices[0].Options.Test.Summary : TestSummaryMode.Short);
         var passed = allOutcomes.All(outcome =>
             outcome.Status is TestStatus.Passed or TestStatus.Cached or TestStatus.Flaky or TestStatus.NotTested);
         return passed && allReported ? 0 : 1;
+    }
+
+    // The monitor of the machine's load under --cpu-load-scheduling or --memory-load-scheduling; null without them, or
+    // where the load is not measured, which is said.
+    private MachineLoad? LoadMonitorOf(BuildFlags flags)
+    {
+        if (!flags.CpuLoadScheduling && !flags.MemoryLoadScheduling)
+        {
+            return null;
+        }
+
+        if (!MachineLoad.Measurable)
+        {
+            reporter.Warning("this system's load is not measured, so --cpu-load-scheduling and --memory-load-scheduling do nothing here");
+        }
+
+        return MachineLoad.Start();
+    }
+
+    private static LoadGate? LoadGateOf(BuildFlags flags, BuildOptions options, MachineLoad? load) =>
+        load is null
+            ? null
+            : new LoadGate(load, flags.CpuLoadScheduling, options.Resources.FirstOrDefault(limit => limit.Name == "CPU")?.Amount ?? Environment.ProcessorCount,
+                flags.MemoryLoadScheduling, options.Resources.FirstOrDefault(limit => limit.Name == "Memory")?.Amount ?? long.MaxValue);
+
+    /// <summary>
+    /// The limits of <c>--local-resources</c>: the defaults, then <c>tazel_options.txt</c>, then the command line,
+    /// evaluated on this machine.
+    /// </summary>
+    private IReadOnlyList<ResourceLimit> ResourcesOf(BuildFlags flags)
+    {
+        try
+        {
+            return LocalResources.Resolve(TazelOptionsFile.Effective(workingDirectory).Options.LocalResources, flags.LocalResources,
+                HostResources.Current);
+        }
+        catch (FormatException error)
+        {
+            throw new CommandLineException(error.Message, error);
+        }
     }
 
     private static BuildOptions OptionsOf(
@@ -740,11 +833,15 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
         BuildKind kind,
         Platform platform,
         BuildMode mode,
-        IReadOnlyList<string> buildSettings) => new()
+        IReadOnlyList<string> buildSettings,
+        IReadOnlyList<ResourceLimit> resources) => new()
         {
             Mode = mode,
             Platform = platform,
-            Jobs = flags.Jobs ?? execution?.Jobs ?? Environment.ProcessorCount,
+            // --jobs still caps the number of actions; each local action takes one CPU until targets declare more.
+            Jobs = (int)Math.Min(flags.Jobs ?? execution?.Jobs ?? Environment.ProcessorCount,
+                resources.FirstOrDefault(limit => limit.Name == "CPU")?.Amount ?? long.MaxValue),
+            Resources = resources,
             KeepGoing = flags.KeepGoing || (execution?.KeepGoing ?? false),
             FeaturesOn = flags.FeaturesOn,
             FeaturesOff = flags.FeaturesOff,
@@ -756,9 +853,24 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
             BuildSettings = buildSettings,
             Coverage = kind == BuildKind.Coverage,
             CachePolicy = flags.NoCache ? CachePolicy.NoCache : flags.Recompile ? CachePolicy.Recompile : CachePolicy.Normal,
+            Test = flags.Test,
         };
 
     /// <summary>The targets of a command: tests for test and coverage, one program for run, anything for build.</summary>
+    // A test that needs more than the whole limit would wait forever: it is an error before anything is built.
+    private static void CheckResources(List<ProjectTarget> selected, BuildOptions options)
+    {
+        var pool = new ResourcePool(options.Resources);
+        foreach (var target in selected)
+        {
+            if (target.Settings is ITestSettings test && pool.TooMuch(test.Resources) is { } tooMuch)
+            {
+                throw new CommandLineException(
+                    $"{target.Label} needs {tooMuch}; raise the limit with --local-resources or tazel_options.txt, or lower the test's Resources");
+            }
+        }
+    }
+
     private List<ProjectTarget> Select(Selector selector, IReadOnlyList<string> labels, BuildKind kind, Platform platform)
     {
         var selected = kind switch
@@ -800,19 +912,22 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
         reporter.Status($"building {selected.Count} target{(selected.Count == 1 ? "" : "s")}");
         var cacheSettings = workspace.Main.Globals.cache?.Settings;
         var digests = new Digests();
-        var cacheRemote = RemoteOf(flags.NoRemote, flags.RemoteCache, cacheSettings?.Remote, "--remote-cache");
+        var cacheRemote = RemoteOf(flags.NoRemote, flags.RemoteCache, cacheSettings?.Remote, "--remote-cache", flags.Remote);
         var executorRemote = RemoteOf(flags.NoRemote, flags.RemoteExecutor, workspace.Main.Globals.execution?.Settings.Remote,
-            "--remote-executor");
-        using var remoteCache = cacheRemote is null ? null : Cache.RemoteServices.OpenStore(cacheRemote);
+            "--remote-executor", flags.Remote);
+        using var remoteCache = cacheRemote is null ? null : Cache.RemoteServices.OpenStore(cacheRemote, flags.Remote, reporter.Warning);
         var remoteActions = remoteCache is null ? null : RemoteActionsOf(remoteCache, cacheRemote!.Settings, digests);
-        using var executorClient = executorRemote is null ? null : Cache.RemoteServices.OpenReapi(executorRemote);
+        using var executorClient = executorRemote is null
+            ? null
+            : Cache.RemoteServices.OpenReapi(executorRemote, flags.Remote.ExecHeaders, flags.Remote.Timeout, flags.Remote);
         var execution = executorClient is null
             ? null
-            : new Cache.RemoteExecution(executorClient, digests, reporter.Warning, flags.RemoteRequired, Host.Platform);
+            : new Cache.RemoteExecution(executorClient, digests, reporter.Warning, flags.RemoteRequired, Host.Platform, flags.Remote,
+                reporter.Status);
         var reasons = new RebuildReasonLog();
         var timeline = new BuildTimeline();
         using var store = ActionStore.Open(planner.Layout.Full(ModuleFiles.StateDirectory), reporter.Status);
-        // The Cadre Celeste graph is a cache too: --no-cache and a module without a local cache neither read nor write it.
+        // The Cadre Celeste graph is a cache too: --nocache and a module without a local cache neither read nor write it.
         var localCache = cacheSettings?.Local ?? true;
         var graph = localCache && buildOptions.CachePolicy != CachePolicy.NoCache
             ? ActionGraph.Open(planner.Layout.Full(ModuleFiles.StateDirectory), digests, reporter.Status)
@@ -823,10 +938,11 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
             CheckRemoteRequired(goals, execution, actionCache);
         }
 
+        using var load = LoadMonitorOf(flags);
         var executor = new Executor(buildOptions.Jobs, buildOptions.KeepGoing || kind is BuildKind.Test or BuildKind.Coverage,
             actionCache, reporter, remoteActions, buildOptions.CachePolicy,
             planner.Layout.Full($"{ModuleFiles.StateDirectory}/forced"), reasons, timeline, graph, execution,
-            flags.RemoteJobs ?? 64);
+            flags.RemoteJobs ?? 64, LoadGateOf(flags, buildOptions, load));
         bool succeeded;
         try
         {
@@ -884,10 +1000,11 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
     }
 
     /// <summary>
-    /// The remote of a build: none with --no-remote, the address of <paramref name="option"/> when it is given, with the
+    /// The remote of a build: none with --noremote, the address of <paramref name="option"/> when it is given, with the
     /// keys of MODULE.csx's remote, else MODULE.csx's own.
     /// </summary>
-    private static Dsl.Module.Prelude.Remote? RemoteOf(bool none, Uri? given, Dsl.Module.Prelude.Remote? module, string option)
+    private static Dsl.Module.Prelude.Remote? RemoteOf(
+        bool none, Uri? given, Dsl.Module.Prelude.Remote? module, string option, Cache.RemoteOptions options)
     {
         if (none)
         {
@@ -896,12 +1013,12 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
 
         if (given is null)
         {
-            return module;
+            return module is null ? null : options.Apply(module);
         }
 
         try
         {
-            return Dsl.Module.Prelude.Remote.From(given.OriginalString, Cache.RemoteServices.Retarget(given, module));
+            return options.Apply(Dsl.Module.Prelude.Remote.From(given.OriginalString, Cache.RemoteServices.Retarget(given, module)));
         }
         catch (DslException error)
         {
@@ -984,9 +1101,10 @@ internal sealed partial class Commands(Reporter reporter, string workingDirector
         var tests = built.Planned.Select(entry => (entry.Target, entry.Products,
             Built: entry.Products.Main is { } main && built.Executor.Succeeded(main))).ToList();
         var outcomes = await new TestRunner(built.Planner.Layout, built.Options.Jobs, reporter, built.Options.Coverage,
-                built.Options.CachePolicy == CachePolicy.NoCache, built.Options.Platform)
+                built.Options.CachePolicy == CachePolicy.NoCache, built.Options.Platform, test: built.Options.Test,
+                resources: built.Options.Resources)
             .RunAsync(tests, cancel).ConfigureAwait(false);
-        reporter.TestSummary(outcomes);
+        reporter.TestSummary(outcomes, built.Options.Test.Summary);
         var passed = outcomes.All(outcome =>
             outcome.Status is TestStatus.Passed or TestStatus.Cached or TestStatus.Flaky or TestStatus.NotTested);
         var reported = kind != BuildKind.Coverage ||

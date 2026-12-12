@@ -26,6 +26,34 @@ cache = Cache.Define(new() {
 - `Read` takes results from the cache before an action runs; `Write` gives it the results of actions that ran here.
   A machine that only reads, such as a pull request build, never writes.
 
+## S3 and Redis
+
+Tazel also keeps a remote cache in an S3 bucket or on a Redis server itself, with no proxy between. Results are signed
+and sealed exactly as over HTTP, and every content read is checked against its SHA-256.
+
+```cs
+Remote = Remote.From("s3://build-cache/team-a", new() {          // bucket, then an optional prefix
+    Region = "eu-central-1",                                     // default: the AWS chain's
+    Endpoint = "https://minio.example.com",                      // only for an S3-compatible store
+    Write = true, SigningKey = "...", PublicKey = "..."
+})
+
+Remote = Remote.From("rediss://cache.example.com:6380", new() {
+    Token = Environment.GetEnvironmentVariable("REDIS_PASSWORD"), // the password; rediss:// only
+    TimeToLive = TimeSpan.FromDays(7),                           // default: as long as Redis keeps it
+    MaxBlobSize = 8L.Mebibytes()                                 // default: 4 MiB
+})
+```
+
+- **S3:** objects `<prefix>/ac/<key>` and `<prefix>/cas/<sha256>`, as in the HTTP cache. Credentials come from the
+  standard AWS chain (environment variables, the profile, the instance role), never from MODULE.csx, which takes no
+  `Token` for `s3://`. `Endpoint` names an S3-compatible store such as MinIO, Cloudflare R2 or the interoperability
+  endpoint of Google Cloud Storage, over `https://` (`http://` only on this machine); the bucket then goes in the path.
+- **Redis:** keys `ac:<key>` and `cas:<sha256>`. `rediss://` speaks TLS and takes `Token` as the password;
+  `redis://` has no TLS, takes no `Token`, and the build warns that it belongs on a network you trust. Redis keeps
+  everything in memory, so a blob larger than `MaxBlobSize` is not stored, and the build says so once.
+- `--remote-cache` takes `s3://`, `redis://` and `rediss://` too.
+
 ## What is shared
 
 An action's key is the SHA-256 of what decides its outputs on any machine: the platform Tazel runs on, the command
