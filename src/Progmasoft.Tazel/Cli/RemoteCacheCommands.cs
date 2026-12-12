@@ -85,7 +85,7 @@ internal sealed partial class Commands
         var api = capabilities.HighApi.Length > 0 ? $"REAPI {capabilities.LowApi} to {capabilities.HighApi}" : "REAPI";
         reporter.Plain($"remote cache: {client.Host} speaks {api}; SHA-256: {(capabilities.CacheTakesSha256 ? "yes" : "no")}; " +
             $"action cache writes: {(capabilities.UpdateEnabled ? "taken" : "refused")}; zstd: " +
-            $"{(capabilities.Compressors.Contains(Reapi.ServerCapabilities.Zstd) ? "offered, not used by this Tazel" : "not offered")}; " +
+            $"{(capabilities.Compressors.Contains(Reapi.ServerCapabilities.Zstd) ? client.Compression ? "offered, used" : "offered, turned off" : "not offered")}; " +
             $"execution: {(capabilities.ExecEnabled ? "enabled" : "disabled")}");
         if (!capabilities.HasCache || !capabilities.CacheTakesSha256)
         {

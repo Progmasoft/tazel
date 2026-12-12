@@ -10,20 +10,22 @@ namespace Progmasoft.Tazel.Guest;
 [System.Runtime.Versioning.SupportedOSPlatform("linux")]
 internal static class Program
 {
-    public static int Main()
+    public static int Main() => Run(LinuxGuestHost.Instance);
+
+    internal static int Run(IGuestHost host)
     {
-        Libc.Resolve();
+        host.Resolve();
         try
         {
             // The shares are on the kernel command line, so /proc comes first.
-            Directory.CreateDirectory("/proc");
-            if (Libc.Mount("proc", "/proc", "proc", Libc.MsNosuid | Libc.MsNodev | Libc.MsNoexec, null) != 0)
+            host.CreateDirectory("/proc");
+            if (host.Mount("proc", "/proc", "proc", Libc.MsNosuid | Libc.MsNodev | Libc.MsNoexec, null) != 0)
             {
-                throw new IOException($"mounting /proc: {Libc.LastError()}");
+                throw new IOException($"mounting /proc: {host.LastError()}");
             }
 
-            var shares = Share.Parse(File.ReadAllText("/proc/cmdline"));
-            var agent = new Agent(shares);
+            var shares = Share.Parse(host.ReadCmdline());
+            var agent = new Agent(shares, host);
             agent.Boot();
             Console.Error.WriteLine($"tazel-guest {Agent.Version}: ready on vsock port {MicroVM.MicroVMProtocol.Port}");
             agent.Serve();
@@ -34,7 +36,7 @@ internal static class Program
             Console.Error.WriteLine($"tazel-guest: {error.Message}");
         }
 
-        Agent.PowerOff();
+        host.PowerOff();
         return 0;
     }
 }

@@ -29,6 +29,9 @@ internal static class ShellCompletion
         "--progress",
         "--quiet",
         "--dotnet-settings",
+        "--nouser-options",
+        "--noproject-options",
+        "--nooptions",
         "--message-format",
         "--help",
         "-h",
@@ -39,20 +42,42 @@ internal static class ShellCompletion
         "--mode",
         "--platform",
         "--jobs",
+        "--local-resources",
+        "--io-priority",
+        "--cpu-load-scheduling",
+        "--memory-load-scheduling",
         "--keep-going",
         "--recompile",
-        "--no-cache",
+        "--nocache",
         "--remote-cache",
         "--remote-executor",
-        "--no-remote",
-        "--remote-download",
+        "--noremote",
+        "--remote-download-outputs",
         "--remote-jobs",
         "--remote-required",
+        "--remote-instance-name",
+        "--remote-header",
+        "--remote-cache-header",
+        "--remote-exec-header",
+        "--remote-timeout",
+        "--remote-accept-cached",
+        "--noremote-accept-cached",
+        "--remote-upload-local-results",
+        "--noremote-upload-local-results",
+        "--remote-retries",
+        "--remote-local-fallback",
+        "--noremote-local-fallback",
+        "--remote-cache-compression",
+        "--noremote-cache-compression",
+        "--remote-default-exec-properties",
+        "--remote-max-connections",
+        "--remote-proxy",
+        "--remote-print-execution-messages",
         "--locked",
         "--frozen",
         "--offline",
         "--feature",
-        "--no-feature",
+        "--nofeature",
         "--compiler-options",
         "--c-compiler-options",
         "--cpp-compiler-options",
@@ -103,6 +128,7 @@ internal static class ShellCompletion
         ("toolchain", "List toolchains, show which one a platform takes, and check this machine's"),
         ("plugins", "Trust, untrust and list the plugins that may run"),
         ("doc", "Print the documentation as Markdown, offline"),
+        ("machine-readable", "Describe the command line for tools"),
     ];
 
     /// <summary>Parses a shell name, case-sensitively.</summary>
@@ -230,7 +256,7 @@ internal static class ShellCompletion
                 local i
                 for (( i = 1; i < COMP_CWORD; i++ )); do
                     case "${COMP_WORDS[i]}" in
-                        --color|--progress|--dotnet-settings|--message-format|--mode|--platform|--jobs|--feature|--no-feature|--compiler-options|--c-compiler-options|--cpp-compiler-options|--linker-options|--zig-compiler-options|--remote-cache|--remote-executor|--remote-download|--remote-jobs|--output|--output-dir|-o|--algorithm)
+                        --color|--progress|--dotnet-settings|--message-format|--mode|--platform|--jobs|--feature|--nofeature|--compiler-options|--c-compiler-options|--cpp-compiler-options|--linker-options|--zig-compiler-options|--remote-cache|--remote-executor|--remote-download-outputs|--remote-jobs|--output|--output-dir|-o|--algorithm)
                             (( i++ ))
                             ;;
                         -*) ;;
@@ -336,7 +362,7 @@ internal static class ShellCompletion
                 COMPREPLY=( $(compgen -W "$words" -- "$cur") )
                 if (( ${#COMPREPLY[@]} == 1 )); then
                     case "${COMPREPLY[0]}" in
-                        --color|--progress|--dotnet-settings|--message-format|--mode|--platform|--jobs|--feature|--no-feature|--compiler-options|--c-compiler-options|--cpp-compiler-options|--linker-options|--zig-compiler-options|--output|--output-dir|--algorithm)
+                        --color|--progress|--dotnet-settings|--message-format|--mode|--platform|--jobs|--feature|--nofeature|--compiler-options|--c-compiler-options|--cpp-compiler-options|--linker-options|--zig-compiler-options|--output|--output-dir|--algorithm)
                             compopt -o nospace 2>/dev/null || true
                             ;;
                     esac
@@ -371,6 +397,9 @@ internal static class ShellCompletion
         sb.AppendLine("        '--progress[Progress output]:when:(always auto never)'");
         sb.AppendLine("        '--quiet[Suppress status output]'");
         sb.AppendLine("        '--dotnet-settings[Set .NET runtime settings]:settings:'");
+        sb.AppendLine("        '--nouser-options[Do not read the user tazel_options.txt]'");
+        sb.AppendLine("        '--noproject-options[Do not read the project tazel_options.txt files]'");
+        sb.AppendLine("        '--nooptions[Read no tazel_options.txt]'");
         sb.AppendLine("        '--message-format[Message output format]:format:(rich-stdio script-friendly-stdio jsonl xml)'");
         sb.AppendLine("        '(-h --help)'{-h,--help}'[Show help]'");
         sb.AppendLine("    )");
@@ -393,9 +422,9 @@ internal static class ShellCompletion
         sb.AppendLine("                        '--jobs[Parallel jobs]:jobs:' \\");
         sb.AppendLine("                        '--keep-going[Continue after failures]' \\");
         sb.AppendLine("                        '--recompile[Recompile all sources]' \\");
-        sb.AppendLine("                        '--no-cache[Bypass cache reads and writes]' \\");
+        sb.AppendLine("                        '--nocache[Bypass cache reads and writes]' \\");
         sb.AppendLine("                        '*--feature[Enable toolchain feature]:feature:' \\");
-        sb.AppendLine("                        '*--no-feature[Disable toolchain feature]:feature:' \\");
+        sb.AppendLine("                        '*--nofeature[Disable toolchain feature]:feature:' \\");
         sb.AppendLine("                        '*--compiler-options[C-family compiler options]:options:' \\");
         sb.AppendLine("                        '*--c-compiler-options[C/ObjC compiler options]:options:' \\");
         sb.AppendLine("                        '*--cpp-compiler-options[C++/ObjC++ compiler options]:options:' \\");

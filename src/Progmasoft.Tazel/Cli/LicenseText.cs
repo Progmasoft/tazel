@@ -17,11 +17,17 @@ internal static class LicenseText
         new("Spectre.Console", "MIT", "https://github.com/spectreconsole/spectre.console"),
         new("Microsoft.CodeAnalysis.CSharp.Scripting (Roslyn)", "MIT", "https://github.com/dotnet/roslyn"),
         new("NuGet.Versioning", "Apache-2.0", "https://github.com/NuGet/NuGet.Client"),
-        new("Lzma.Net", "MIT", "https://github.com/alirezahomai/Lzma.Net"),
+        new("Lzma.Net", "0BSD", "https://github.com/zcsizmadia/Lzma.Net"),
         new("BouncyCastle.Cryptography", "MIT", "https://github.com/bcgit/bc-csharp"),
         new("Microsoft.Data.Sqlite", "MIT", "https://github.com/dotnet/efcore"),
         new("SQLitePCLRaw (with SQLite, public domain)", "Apache-2.0", "https://github.com/ericsink/SQLitePCL.raw"),
         new("Microsoft.Z3", "MIT", "https://github.com/Z3Prover/z3"),
+        new("Google.Protobuf", "BSD-3-Clause", "https://github.com/protocolbuffers/protobuf"),
+        new("Grpc.Net.Client and Grpc.Core.Api", "Apache-2.0", "https://github.com/grpc/grpc-dotnet"),
+        new("AWSSDK.S3 and AWSSDK.Core", "Apache-2.0", "https://github.com/aws/aws-sdk-net"),
+        new("StackExchange.Redis and RESPite", "MIT", "https://github.com/StackExchange/StackExchange.Redis"),
+        new("Progmasoft.LibZstd.NET and Progmasoft.InvokeLibZstd.NET", "BSD-3-Clause", "https://github.com/Progmasoft/libzstd.net"),
+        new("Zstandard (libzstd), used under BSD-3-Clause only", "BSD-3-Clause", "https://github.com/facebook/zstd"),
     ];
 
     /// <summary>Formats Tazel's license and shipped third-party notices in <paramref name="kind"/>.</summary>

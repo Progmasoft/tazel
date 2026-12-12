@@ -57,6 +57,14 @@ public sealed record LockModule(
 /// <param name="VersionRange">The requested version or range.</param>
 public sealed record LockEdge(string FromGroup, string FromModule, string ToGroup, string ToModule, string VersionRange);
 
+/// <summary>Fetched binary toolchain pinned per host in <c>LOCK.sqlite3</c>.</summary>
+/// <param name="Kind">Toolchain family (<c>zig</c> or <c>llvm</c>).</param>
+/// <param name="Version">Exact toolchain version.</param>
+/// <param name="Host">Canonical host platform key (for example <c>x86_64-linux</c>).</param>
+/// <param name="Url">Archive download URL.</param>
+/// <param name="Sha256">Expected 64-character lowercase SHA-256 hex digest.</param>
+public sealed record LockToolchain(string Kind, string Version, string Host, string Url, string Sha256);
+
 /// <summary>Complete semantic contents of a <c>LOCK.sqlite3</c> lockfile.</summary>
 /// <param name="TazelVersion">The Tazel version that wrote the lockfile.</param>
 /// <param name="RootGroup">The root module's group.</param>
@@ -65,6 +73,7 @@ public sealed record LockEdge(string FromGroup, string FromModule, string ToGrou
 /// <param name="Requests">Root dependency requests.</param>
 /// <param name="Modules">Resolved modules.</param>
 /// <param name="Edges">Directed dependency edges.</param>
+/// <param name="Toolchains">Pinned fetched binary toolchains per host.</param>
 public sealed record LockDocument(
     string TazelVersion,
     string RootGroup,
@@ -72,7 +81,12 @@ public sealed record LockDocument(
     string RootVersion,
     IReadOnlyList<LockRequest> Requests,
     IReadOnlyList<LockModule> Modules,
-    IReadOnlyList<LockEdge> Edges);
+    IReadOnlyList<LockEdge> Edges,
+    IReadOnlyList<LockToolchain>? Toolchains = null)
+{
+    /// <summary>Pinned fetched toolchains (never null).</summary>
+    public IReadOnlyList<LockToolchain> PinnedToolchains => Toolchains ?? [];
+}
 
 /// <summary>One module change between two lockfiles.</summary>
 /// <param name="Kind">One of <c>added</c>, <c>removed</c>, or <c>changed</c>.</param>
@@ -87,8 +101,8 @@ public static class Lockfile
     /// <summary>The canonical lockfile name at the module root.</summary>
     public static string FileName { get; } = "LOCK.sqlite3";
 
-    /// <summary>The SQLite <c>user_version</c> schema version supported by this release.</summary>
-    public static int SchemaVersion { get; } = 1;
+    /// <summary>The SQLite <c>user_version</c> schema version written by this release.</summary>
+    public static int SchemaVersion { get; } = 2;
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -147,7 +161,7 @@ public static class Lockfile
         conn.Open();
 
         var version = ReadUserVersion(conn);
-        if (version != SchemaVersion)
+        if (version is not (1 or 2))
         {
             throw new InvalidOperationException(
                 $"unsupported LOCK.sqlite3 schema version {version} (expected {SchemaVersion})");
@@ -157,6 +171,7 @@ public static class Lockfile
         var requests = ReadRequests(conn);
         var modules = ReadModules(conn);
         var edges = ReadEdges(conn);
+        var toolchains = version >= 2 ? ReadToolchains(conn) : [];
 
         return new LockDocument(
             meta.GetValueOrDefault("tazel_version", ""),
@@ -165,7 +180,8 @@ public static class Lockfile
             meta.GetValueOrDefault("root_version", ""),
             requests,
             modules,
-            edges);
+            edges,
+            toolchains);
     }
 
     /// <summary>Exports <paramref name="document"/> as canonical deterministic JSON.</summary>
@@ -256,7 +272,11 @@ public static class Lockfile
             .OrderBy(e => e.FromGroup, StringComparer.Ordinal)
             .ThenBy(e => e.FromModule, StringComparer.Ordinal)
             .ThenBy(e => e.ToGroup, StringComparer.Ordinal)
-            .ThenBy(e => e.ToModule, StringComparer.Ordinal)]);
+            .ThenBy(e => e.ToModule, StringComparer.Ordinal)],
+        [.. doc.PinnedToolchains
+            .OrderBy(t => t.Kind, StringComparer.Ordinal)
+            .ThenBy(t => t.Version, StringComparer.Ordinal)
+            .ThenBy(t => t.Host, StringComparer.Ordinal)]);
 
     private static void WriteUnpackedDatabase(string path, LockDocument document)
     {
@@ -272,7 +292,7 @@ public static class Lockfile
         conn.Open();
         using (var pragmaCmd = conn.CreateCommand())
         {
-            pragmaCmd.CommandText = "PRAGMA page_size = 4096; PRAGMA journal_mode = DELETE; PRAGMA user_version = 1;";
+            pragmaCmd.CommandText = $"PRAGMA page_size = 4096; PRAGMA journal_mode = DELETE; PRAGMA user_version = {SchemaVersion};";
             pragmaCmd.ExecuteNonQuery();
         }
 
@@ -282,6 +302,7 @@ public static class Lockfile
         InsertRequests(conn, tx, canonical.Requests);
         InsertModules(conn, tx, canonical.Modules);
         InsertEdges(conn, tx, canonical.Edges);
+        InsertToolchains(conn, tx, canonical.PinnedToolchains);
         tx.Commit();
     }
 
@@ -339,8 +360,56 @@ public static class Lockfile
                 version_range TEXT NOT NULL,
                 PRIMARY KEY (from_group, from_module, to_group, to_module)
             ) WITHOUT ROWID;
+            CREATE TABLE toolchains (
+                kind TEXT NOT NULL,
+                version TEXT NOT NULL,
+                host TEXT NOT NULL,
+                url TEXT NOT NULL,
+                sha256 TEXT NOT NULL,
+                PRIMARY KEY (kind, version, host)
+            ) WITHOUT ROWID;
             """;
         cmd.ExecuteNonQuery();
+    }
+
+    private static void InsertToolchains(SqliteConnection conn, SqliteTransaction tx, IReadOnlyList<LockToolchain> toolchains)
+    {
+        using var cmd = conn.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = "INSERT INTO toolchains (kind, version, host, url, sha256) VALUES ($k, $v, $h, $u, $s);";
+        var pk = cmd.Parameters.Add("$k", SqliteType.Text);
+        var pv = cmd.Parameters.Add("$v", SqliteType.Text);
+        var ph = cmd.Parameters.Add("$h", SqliteType.Text);
+        var pu = cmd.Parameters.Add("$u", SqliteType.Text);
+        var ps = cmd.Parameters.Add("$s", SqliteType.Text);
+        foreach (var tc in toolchains)
+        {
+            pk.Value = tc.Kind;
+            pv.Value = tc.Version;
+            ph.Value = tc.Host;
+            pu.Value = tc.Url;
+            ps.Value = tc.Sha256;
+            cmd.ExecuteNonQuery();
+        }
+    }
+
+    private static List<LockToolchain> ReadToolchains(SqliteConnection conn)
+    {
+        var list = new List<LockToolchain>();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT kind, version, host, url, sha256 FROM toolchains ORDER BY kind, version, host;";
+        using var reader = cmd.ExecuteReader();
+        while (reader.Read())
+        {
+            list.Add(new LockToolchain(
+                reader.GetString(0),
+                reader.GetString(1),
+                reader.GetString(2),
+                reader.GetString(3),
+                reader.GetString(4)));
+        }
+
+        return list;
     }
 
     private static void InsertMeta(SqliteConnection conn, SqliteTransaction tx, LockDocument doc)

@@ -21,6 +21,20 @@ namespace Progmasoft.Tazel.Cli;
 /// <summary>Implements <c>tazel dump</c>: inspects the running daemon and Cadre Celeste state without starting one.</summary>
 internal sealed class DumpCommands(Reporter reporter, string workingDirectory)
 {
+    // The limits a build here would run under: the defaults, tazel_options.txt, then --local-resources.
+    private IReadOnlyList<ResourceLimit> Limits(DumpCommand command)
+    {
+        try
+        {
+            return LocalResources.Resolve(Dsl.Options.TazelOptionsFile.Effective(workingDirectory).Options.LocalResources,
+                command.LocalResources, HostResources.Current);
+        }
+        catch (FormatException error)
+        {
+            throw new CommandLineException(error.Message, error);
+        }
+    }
+
     // Views of nodes the graph of builds does not have yet: functions and directories come with the daemon slice.
     private static readonly HashSet<string> NotKept = new(StringComparer.Ordinal) { "funcgraph", "active-dirs", "active-dirs-frontier-deps" };
 
@@ -109,7 +123,13 @@ internal sealed class DumpCommands(Reporter reporter, string workingDirectory)
 
         if (command.IncludeExecutor)
         {
-            payload["executor"] = new { activeCommand = status.ActiveCommand, running = status.ActiveCommand is null ? 0 : 1, queued = 0 };
+            payload["executor"] = new
+            {
+                activeCommand = status.ActiveCommand,
+                running = status.ActiveCommand is null ? 0 : 1,
+                queued = 0,
+                localResources = Limits(command).Select(limit => new { name = limit.Name, amount = limit.Amount, origin = limit.Origin }),
+            };
         }
 
         if (!string.Equals(command.CadreCelesteView, "false", StringComparison.OrdinalIgnoreCase))
@@ -229,6 +249,13 @@ internal sealed class DumpCommands(Reporter reporter, string workingDirectory)
         {
             reporter.Strong("executor");
             reporter.Plain($"  active: {status.ActiveCommand ?? "(idle)"}, queued: 0");
+            reporter.Plain("  local resources:");
+            foreach (var limit in Limits(command))
+            {
+                reporter.Plain($"    {limit.Name} = {limit.Amount} ({limit.Origin})");
+            }
+
+            reporter.Plain("    any other resource a target declares: unlimited");
         }
 
         if (!string.Equals(command.CadreCelesteView, "false", StringComparison.OrdinalIgnoreCase))

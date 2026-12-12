@@ -11,16 +11,21 @@ internal static class Help
 {
     private const string BuildOptions = """
         Options of build, run, test, coverage, cquery and aquery:
-          --mode debug|release          debug (the default) or optimized
-          --platform <name>             the platform to build for: a built-in name, the label of a platform of the
-                                        module, or a name MODULE.csx gives one; default: tazel_options.txt, else
+          --mode debug|release[,...]    debug (the default), release, or a comma-separated matrix list
+          --platform <name>[,...]       the platform(s) to build for: built-in name(s), platform label(s) of the
+                                        module, or MODULE.csx short name(s); default: tazel_options.txt, else
                                         this machine's
           --jobs <n>                    how many actions run at once; default: MODULE.csx, else the processors
+          --io-priority normal|low|idle the I/O priority of Tazel and what it starts; default: normal
+          --cpu-load-scheduling         start local actions by the machine's measured processor load
+          --memory-load-scheduling      start local actions by the machine's measured memory in use
+          --local-resources Name=Value  what local actions may use at once: CPU, Memory or a declared resource;
+                                        CPU=host-cpus-1, Memory=host-ram*0.5, GPU=2 (tazel_options.txt too)
           --keep-going                  go on with what does not depend on a failed action
           --recompile                   compile every source again; links follow from what changed
-          --no-cache                    run every action and test; read and write no cache
+          --nocache                     run every action and test; read and write no cache
           --feature <name>              turn a toolchain feature on for every target
-          --no-feature <name>           turn a toolchain feature off for every target
+          --nofeature <name>            turn a toolchain feature off for every target
           --compiler-options <option>   for every C, C++, Objective-C and Objective-C++ file
           --c-compiler-options <option> for .c and .m files
           --cpp-compiler-options <opt>  for .cpp, .cc, .cxx and .mm files
@@ -30,12 +35,30 @@ internal static class Help
                                         --no//pkg:name, and --@dep//pkg:name=value; never whitespace-separated)
         A list of values goes after = or : without spaces (--feature=asan,lto); \, is a comma of a value.
         Remote options of build, run, test and coverage:
-          --remote-cache <url>          the remote cache of this command: https:// (HTTP) or grpcs:// (REAPI)
+          --remote-cache <url>          the remote cache of this command: https:// (HTTP), grpcs:// (REAPI),
+                                        s3://<bucket>[/<prefix>], redis:// or rediss://
           --remote-executor <url>       the REAPI executor of this command: grpcs://, grpc:// or grpc+unix://
-          --no-remote                   neither a remote cache nor a remote executor
-          --remote-download all|toplevel  which outputs of remote actions come here; default: toplevel
+          --noremote                    neither a remote cache nor a remote executor
+          --remote-download-outputs all|toplevel
+                                        which outputs of remote actions come here; default: toplevel
           --remote-jobs <n>             how many actions run remotely at once; default: 64
           --remote-required             nothing runs on this machine; an action that would is an error (E0512)
+          --remote-instance-name <name> the REAPI instance name in place of MODULE.csx's Instance
+          --remote-header Name=Value    a header sent to the cache and the executor; may repeat
+          --remote-cache-header N=V     a header sent to the cache alone; --remote-exec-header to the executor alone
+          --remote-timeout <seconds>    the time limit of one call; default: 60 (REAPI), 300 (HTTP)
+          --noremote-accept-cached      read no result from the remote cache
+          --noremote-upload-local-results
+                                        write no result to the remote cache; neither turns on what MODULE.csx turns off
+          --remote-retries <n>          more tries of a remote run that failed for the server's sake; default: 2
+          --noremote-local-fallback     an action whose remote runs all failed fails instead of running here
+          --noremote-cache-compression  blobs travel uncompressed even when the REAPI server offers zstd
+          --remote-default-exec-properties name=value
+                                        platform properties under the platform's own; may repeat
+          --remote-max-connections <n>  connections to one server at most
+          --remote-proxy <url>          http://host:port, or unix:/path, the socket of a local proxy
+          --remote-print-execution-messages failure|success|all
+                                        which runs' messages from the executor are printed; default: failure
         """;
 
     private const string Labels = """
@@ -68,13 +91,31 @@ internal static class Help
             tazel test [labels] [options]
 
             Builds the tests of the labels and runs each in its runfiles directory, with its own TEST_TMPDIR, the
-            shard variables, and a timeout from its TestSize (1, 5, 15, 60 minutes) or its Timeout; a flaky test runs
-            up to three times, and a test tagged exclusive runs alone. A test that passed is not run again while its
+            shard variables, and a timeout from its TestSize (1, 5, 15, 60 minutes) or its Timeout; a test marked Flaky
+            gets up to three attempts, and a test tagged exclusive runs alone. A test that passed is not run again while its
             program, data, arguments and environment are the same; it shows as PASSED (cached), and a test tagged
             no-cache runs every time. Logs go to testlogs/ in the configuration directory, below .tazel/out/; the output
             of a test that failed is printed, then a table of every test.
 
             {Labels}
+
+            Test options of test and coverage:
+              --test-arg <argument>         an argument after each test's own; may repeat
+              --test-env NAME=value|NAME    a variable for every test, after its own; NAME alone passes Tazel's value
+              --test-filter <pattern>       given to each test as TESTBRIDGE_TEST_ONLY, for runners that read it
+              --test-timeout <s>|<s,s,s,s>  one time limit for every test, or by size (small, medium, large,
+                                            enormous) for tests without a Timeout; -1 keeps the default
+              --local-test-jobs <n>         how many tests run at once; default: --jobs
+              --runs-per-test <n>           each test runs n times; runs that disagree fail it as flaky
+              --flaky-test-attempts <n>     attempts before a test fails; default: 3 if Flaky, else 1
+              --test-output <mode>          summary, errors (default), all, or streamed (one test at a time)
+              --test-summary <mode>         short (default), terse (only tests that did not pass), detailed, none
+              --notest-keep-going           no test starts after one fails; --test-keep-going is the default
+              --cache-test-results <mode>   auto (default), yes (repeated runs too), or no; --nocache-test-results
+              --test-failed-first           the tests that failed in their last run start first
+              --test-only-failed            only the tests that failed in their last run
+              --test-tag-filters <tags>     tags separated by commas: a test needs one, and none with -
+              --test-size-filters <sizes>   small, medium, large, enormous; with - to leave one out
 
             {BuildOptions}
             """),
@@ -88,6 +129,24 @@ internal static class Help
             build. Zig tests run without coverage.
 
             {Labels}
+
+            Test options of test and coverage:
+              --test-arg <argument>         an argument after each test's own; may repeat
+              --test-env NAME=value|NAME    a variable for every test, after its own; NAME alone passes Tazel's value
+              --test-filter <pattern>       given to each test as TESTBRIDGE_TEST_ONLY, for runners that read it
+              --test-timeout <s>|<s,s,s,s>  one time limit for every test, or by size (small, medium, large,
+                                            enormous) for tests without a Timeout; -1 keeps the default
+              --local-test-jobs <n>         how many tests run at once; default: --jobs
+              --runs-per-test <n>           each test runs n times; runs that disagree fail it as flaky
+              --flaky-test-attempts <n>     attempts before a test fails; default: 3 if Flaky, else 1
+              --test-output <mode>          summary, errors (default), all, or streamed (one test at a time)
+              --test-summary <mode>         short (default), terse (only tests that did not pass), detailed, none
+              --notest-keep-going           no test starts after one fails; --test-keep-going is the default
+              --cache-test-results <mode>   auto (default), yes (repeated runs too), or no; --nocache-test-results
+              --test-failed-first           the tests that failed in their last run start first
+              --test-only-failed            only the tests that failed in their last run
+              --test-tag-filters <tags>     tags separated by commas: a test needs one, and none with -
+              --test-size-filters <sizes>   small, medium, large, enormous; with - to leave one out
 
             {BuildOptions}
             """),
@@ -358,6 +417,15 @@ internal static class Help
             Tazel ships with, always to standard output.
               --output, -o text|md|markdown|rst   output format; default: text
             """),
+        ["machine-readable"] = new("tazel machine-readable cli [--format proto|json] [--output <file>]: describes the command line for tools.", """
+            tazel machine-readable cli [--format proto|json] [--output <file>]
+
+            Writes every command, every option and the values an option takes, from the model the command line and
+            tazel help use, as the message tazel.cli.v1.Cli of cli.proto (schema 1), in protobuf or in its JSON mapping.
+            Binary protobuf goes to --output or to a redirected standard output, never to a terminal.
+              --format proto|json   protobuf (the default) or JSON
+              --output <file>       the file to write; default: standard output
+            """),
         ["shell-completion"] = new("tazel shell-completion bash|zsh|fish|powershell: prints a shell completion script.", """
             tazel shell-completion bash|zsh|fish|powershell
 
@@ -501,6 +569,9 @@ internal static class Help
           --progress always|auto|never  the [done/total] counter; default: auto
           --quiet                       only problems and the program's own output
           --dotnet-settings Name=Value  the .NET runtime of this process (tazel help dotnet --long)
+          --nouser-options              do not read the user's tazel_options.txt ($TAZEL_HOME/User/)
+          --noproject-options           do not read the other tazel_options.txt files (above, project, here)
+          --nooptions                   read no tazel_options.txt
           --message-format rich-stdio|script-friendly-stdio|jsonl|xml
                                         how messages are printed; default: rich-stdio
           --help, -h                    the help of the command
@@ -573,6 +644,10 @@ internal static class Help
             Exit status: 0 when the command did what it was asked, 1 when it failed, 2 for a command line it cannot take.
             """.TrimEnd();
     }
+
+    /// <summary>The line <c>tazel help</c> gives <paramref name="command"/>, or null for a command without one.</summary>
+    internal static string? SummaryOf(string command) =>
+        Topics.TryGetValue(command, out var topic) ? Summary(topic.Short) : null;
 
     private static string Summary(string text)
     {

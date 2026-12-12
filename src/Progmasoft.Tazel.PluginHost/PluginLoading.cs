@@ -253,9 +253,26 @@ internal sealed class PluginLoadContext(string name, IReadOnlyDictionary<string,
         return IntPtr.Zero;
     }
 
-    private static List<string> ComputeRuntimeIdentifiers()
+    private static List<string> ComputeRuntimeIdentifiers() =>
+        ComputeRuntimeIdentifiers(
+            RuntimeInformation.ProcessArchitecture,
+            RuntimeInformation.RuntimeIdentifier,
+            RuntimeInformation.OSDescription,
+            OperatingSystem.IsWindows(),
+            OperatingSystem.IsMacOS(),
+            OperatingSystem.IsFreeBSD(),
+            OperatingSystem.IsLinux());
+
+    internal static List<string> ComputeRuntimeIdentifiers(
+        Architecture architecture,
+        string runtimeIdentifier,
+        string osDescription,
+        bool isWindows,
+        bool isMacOS,
+        bool isFreeBSD,
+        bool isLinux)
     {
-        var arch = RuntimeInformation.ProcessArchitecture switch
+        var arch = architecture switch
         {
             Architecture.X64 => "x64",
             Architecture.Arm64 => "arm64",
@@ -263,14 +280,14 @@ internal sealed class PluginLoadContext(string name, IReadOnlyDictionary<string,
             Architecture.Arm => "arm",
             var other => other.ToString().ToLowerInvariant(),
         };
-        var musl = OperatingSystem.IsLinux() && RuntimeInformation.RuntimeIdentifier.Contains("musl", StringComparison.Ordinal);
-        var os = OperatingSystem.IsWindows() ? "win"
-            : OperatingSystem.IsMacOS() ? "osx"
-            : OperatingSystem.IsFreeBSD() ? "freebsd"
+        var musl = isLinux && runtimeIdentifier.Contains("musl", StringComparison.Ordinal);
+        var os = isWindows ? "win"
+            : isMacOS ? "osx"
+            : isFreeBSD ? "freebsd"
             : musl ? "linux-musl"
-            : OperatingSystem.IsLinux() ? "linux"
-            : RuntimeInformation.OSDescription.Split(' ')[0].ToLowerInvariant();
+            : isLinux ? "linux"
+            : osDescription.Split(' ')[0].ToLowerInvariant();
         // A musl machine never takes glibc libraries, nor the reverse: the portable fallback keeps the C library.
-        return new[] { RuntimeInformation.RuntimeIdentifier, $"{os}-{arch}" }.Distinct(StringComparer.Ordinal).ToList();
+        return new[] { runtimeIdentifier, $"{os}-{arch}" }.Distinct(StringComparer.Ordinal).ToList();
     }
 }

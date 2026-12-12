@@ -43,11 +43,11 @@ internal sealed class PluginHostServer(Stream input, Stream output, TextWriter d
     private int _nextCallback;
 
     /// <summary>The version of the plugin API this worker has.</summary>
-    public static string PluginApi { get; } = (typeof(ITazelPlugin).Assembly.GetName().Version ?? new Version(0, 1, 0)).ToString(3);
+    public static string PluginApi { get; } = typeof(ITazelPlugin).Assembly.GetName().Version!.ToString(3);
 
     /// <summary>The version of the worker.</summary>
     public static string WorkerVersion { get; } =
-        typeof(PluginHostServer).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "0.0.0";
+        typeof(PluginHostServer).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion;
 
     /// <summary>Serves until Tazel asks the worker to end or goes away; the result is the exit status of the worker.</summary>
     public async Task<int> RunAsync(CancellationToken cancel)

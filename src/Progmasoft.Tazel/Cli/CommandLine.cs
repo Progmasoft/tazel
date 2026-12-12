@@ -23,7 +23,7 @@ internal static class CommandLine
     /// <summary>The commands, as <c>tazel help</c> lists them.</summary>
     public static IReadOnlyList<string> Commands { get; } =
         ["build", "run", "test", "coverage", "query", "cquery", "aquery", "new", "init", "git", "log", "doctor", "dump", "ide", "modules", "update", "fetch", "vendor", "clean", "trash", "trace", "package", "custom",
-            "cache", "explain", "version", "help", "license", "shell-completion", "dotnet", "limited-time", "options", "custom-cmds", "envs", "tool", "ignore", "toolchain", "plugins", "doc"];
+            "cache", "explain", "version", "help", "license", "shell-completion", "dotnet", "limited-time", "options", "custom-cmds", "envs", "tool", "ignore", "toolchain", "plugins", "doc", "machine-readable"];
 
     private static readonly string[] Building = ["build", "run", "test", "coverage", "cquery", "aquery", "ide"];
     private static readonly string[] BuildSettingsScoped = [.. Building, "toolchain"];
@@ -35,6 +35,9 @@ internal static class CommandLine
         new("progress", OptionKind.Value, ["always", "auto", "never"]),
         new("quiet", OptionKind.Flag, null),
         new("dotnet-settings", OptionKind.ListAlways, null),
+        new("nouser-options", OptionKind.Flag, null),
+        new("noproject-options", OptionKind.Flag, null),
+        new("nooptions", OptionKind.Flag, null),
         new("user", OptionKind.Flag, null, "options", "custom-cmds", "envs"),
         new("project", OptionKind.Flag, null, "options", "custom-cmds", "envs"),
         new("local", OptionKind.Flag, null, "options", "custom-cmds", "envs"),
@@ -50,19 +53,58 @@ internal static class CommandLine
         new("verbose", OptionKind.Flag, null, "version"),
         new("message-format", OptionKind.Value, ["rich-stdio", "script-friendly-stdio", "jsonl", "xml"]),
         new("help", OptionKind.Flag, null),
-        // A built-in name, or a platform of the module: its label or a short name of MODULE.csx; CommandMakers checks it.
-        new("platform", OptionKind.Value, null, [.. Building, "toolchain"]),
-        new("mode", OptionKind.Value, ["debug", "release"], Building),
+        // Built-in name(s), or platform(s) of the module: label(s) or short name(s) of MODULE.csx; CommandMakers checks them.
+        new("platform", OptionKind.List, null, [.. Building, "toolchain"]),
+        new("mode", OptionKind.List, ["debug", "release"], Building),
         new("jobs", OptionKind.Value, null, Building),
+        new("local-resources", OptionKind.ListAlways, null, [.. Building, "dump"]),
+        new("io-priority", OptionKind.Value, ["normal", "low", "idle"], Building),
+        new("cpu-load-scheduling", OptionKind.Flag, null, Building),
+        new("memory-load-scheduling", OptionKind.Flag, null, Building),
         new("keep-going", OptionKind.Flag, null, Building),
         new("recompile", OptionKind.Flag, null, "build", "run", "test", "coverage"),
-        new("no-cache", OptionKind.Flag, null, "build", "run", "test", "coverage"),
+        new("nocache", OptionKind.Flag, null, "build", "run", "test", "coverage"),
         new("remote-cache", OptionKind.Value, null, "build", "run", "test", "coverage"),
         new("remote-executor", OptionKind.Value, null, "build", "run", "test", "coverage"),
-        new("no-remote", OptionKind.Flag, null, "build", "run", "test", "coverage"),
-        new("remote-download", OptionKind.Value, ["all", "toplevel", "minimal"], "build", "run", "test", "coverage"),
+        new("noremote", OptionKind.Flag, null, "build", "run", "test", "coverage"),
+        new("remote-download-outputs", OptionKind.Value, ["all", "toplevel", "minimal"], "build", "run", "test", "coverage"),
         new("remote-jobs", OptionKind.Value, null, "build", "run", "test", "coverage"),
         new("remote-required", OptionKind.Flag, null, "build", "run", "test", "coverage"),
+        new("remote-instance-name", OptionKind.Value, null, "build", "run", "test", "coverage"),
+        new("remote-header", OptionKind.Value, null, "build", "run", "test", "coverage"),
+        new("remote-cache-header", OptionKind.Value, null, "build", "run", "test", "coverage"),
+        new("remote-exec-header", OptionKind.Value, null, "build", "run", "test", "coverage"),
+        new("remote-timeout", OptionKind.Value, null, "build", "run", "test", "coverage"),
+        new("remote-accept-cached", OptionKind.Flag, null, "build", "run", "test", "coverage"),
+        new("noremote-accept-cached", OptionKind.Flag, null, "build", "run", "test", "coverage"),
+        new("remote-upload-local-results", OptionKind.Flag, null, "build", "run", "test", "coverage"),
+        new("noremote-upload-local-results", OptionKind.Flag, null, "build", "run", "test", "coverage"),
+        new("remote-retries", OptionKind.Value, null, "build", "run", "test", "coverage"),
+        new("remote-local-fallback", OptionKind.Flag, null, "build", "run", "test", "coverage"),
+        new("noremote-local-fallback", OptionKind.Flag, null, "build", "run", "test", "coverage"),
+        new("remote-cache-compression", OptionKind.Flag, null, "build", "run", "test", "coverage"),
+        new("noremote-cache-compression", OptionKind.Flag, null, "build", "run", "test", "coverage"),
+        new("remote-default-exec-properties", OptionKind.Value, null, "build", "run", "test", "coverage"),
+        new("remote-max-connections", OptionKind.Value, null, "build", "run", "test", "coverage"),
+        new("remote-proxy", OptionKind.Value, null, "build", "run", "test", "coverage"),
+        new("remote-print-execution-messages", OptionKind.Value, ["failure", "success", "all"], "build", "run", "test", "coverage"),
+        new("test-arg", OptionKind.Value, null, "test", "coverage"),
+        new("test-env", OptionKind.Value, null, "test", "coverage"),
+        new("test-filter", OptionKind.Value, null, "test", "coverage"),
+        new("test-timeout", OptionKind.Value, null, "test", "coverage"),
+        new("local-test-jobs", OptionKind.Value, null, "test", "coverage"),
+        new("runs-per-test", OptionKind.Value, null, "test", "coverage"),
+        new("flaky-test-attempts", OptionKind.Value, null, "test", "coverage"),
+        new("test-output", OptionKind.Value, ["summary", "errors", "all", "streamed"], "test", "coverage"),
+        new("test-summary", OptionKind.Value, ["short", "terse", "detailed", "none"], "test", "coverage"),
+        new("test-keep-going", OptionKind.Flag, null, "test", "coverage"),
+        new("notest-keep-going", OptionKind.Flag, null, "test", "coverage"),
+        new("cache-test-results", OptionKind.Value, ["auto", "yes", "no"], "test", "coverage"),
+        new("nocache-test-results", OptionKind.Flag, null, "test", "coverage"),
+        new("test-failed-first", OptionKind.Flag, null, "test", "coverage"),
+        new("test-only-failed", OptionKind.Flag, null, "test", "coverage"),
+        new("test-tag-filters", OptionKind.Value, null, "test", "coverage"),
+        new("test-size-filters", OptionKind.Value, null, "test", "coverage"),
         new("locked", OptionKind.Flag, null, LockScoped),
         new("frozen", OptionKind.Flag, null, LockScoped),
         new("offline", OptionKind.Flag, null, LockScoped),
@@ -71,9 +113,9 @@ internal static class CommandLine
         new("invert", OptionKind.Value, null, "modules"),
         new("depth", OptionKind.Value, null, "modules"),
         new("path", OptionKind.Value, null, "modules"),
-        new("format", OptionKind.Value, ["text", "markdown"], "modules"),
+        new("format", OptionKind.Value, ["text", "markdown", "proto", "json"], "modules", "machine-readable"),
         new("feature", OptionKind.List, null, Building),
-        new("no-feature", OptionKind.List, null, Building),
+        new("nofeature", OptionKind.List, null, Building),
         new("compiler-options", OptionKind.List, null, Building),
         new("c-compiler-options", OptionKind.List, null, Building),
         new("cpp-compiler-options", OptionKind.List, null, Building),
@@ -91,8 +133,26 @@ internal static class CommandLine
         new("memory", OptionKind.Value, ["true", "false"], "dump"),
         new("filter", OptionKind.Value, null, "dump"),
         new("label", OptionKind.Value, null, "dump"),
-        new("output", OptionKind.Value, null, "query", "cquery", "aquery", "license", "version", "dump", "ide", "trace"),
+        new("output", OptionKind.Value, null, "query", "cquery", "aquery", "license", "version", "dump", "ide", "trace", "machine-readable"),
     ];
+
+    /// <summary>
+    /// Names an option had before 0.8.0, and the option each now stands for. They keep working through 0.8.x and 0.9.x
+    /// with a warning, and are removed in 1.0.0.
+    /// </summary>
+    /// <summary>Every option of the command line, for <c>tazel machine-readable cli</c>.</summary>
+    internal static IReadOnlyList<OptionSpec> OptionSpecs => Options;
+
+    /// <summary>The former names of options that still work with a warning, each with its new name.</summary>
+    internal static IReadOnlyDictionary<string, string> RenamedOptions => Renamed;
+
+    private static readonly Dictionary<string, string> Renamed = new(StringComparer.Ordinal)
+    {
+        ["no-cache"] = "nocache",
+        ["no-remote"] = "noremote",
+        ["no-feature"] = "nofeature",
+        ["remote-download"] = "remote-download-outputs",
+    };
 
     /// <summary>Reads <paramref name="arguments"/>.</summary>
     public static Command Parse(IReadOnlyList<string> arguments)
@@ -114,7 +174,17 @@ internal static class CommandLine
                 }
             })
             .ToList();
-        return Make(scanned) with { DotnetSettings = settings };
+        var warnings = scanned.Seen.Select(entry => entry.Written)
+            .Where(written => written.StartsWith("--", StringComparison.Ordinal) && Renamed.ContainsKey(written[2..]))
+            .Distinct(StringComparer.Ordinal)
+            .Select(written => $"{written} is deprecated and is removed in Tazel 1.0.0; use --{Renamed[written[2..]]}")
+            .ToList();
+        var skipped = (scanned.Has("nouser-options") ? Dsl.Options.SkippedOptions.User : 0) |
+                      (scanned.Has("noproject-options") ? Dsl.Options.SkippedOptions.Project : 0) |
+                      (scanned.Has("nooptions") ? Dsl.Options.SkippedOptions.All : 0);
+        return warnings.Count == 0
+            ? Make(scanned) with { DotnetSettings = settings, SkippedOptions = skipped }
+            : Make(scanned) with { DotnetSettings = settings, SkippedOptions = skipped, Warnings = warnings };
     }
 
     private static Command Make(ScannedCommand scanned)
@@ -355,7 +425,8 @@ internal static class CommandLine
         var body = argument[2..];
         var separator = body.IndexOfAny(['=', ':']);
         var name = separator < 0 ? body : body[..separator];
-        var option = Options.FirstOrDefault(o => o.Long == name) ?? throw UnknownOption(name, separator < 0 ? "" : body[separator..]);
+        var current = Renamed.TryGetValue(name, out var renamed) ? renamed : name;
+        var option = Options.FirstOrDefault(o => o.Long == current) ?? throw UnknownOption(name, separator < 0 ? "" : body[separator..]);
         List<string> values;
         if (option.Kind == OptionKind.Flag)
         {

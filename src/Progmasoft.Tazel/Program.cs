@@ -60,6 +60,13 @@ internal static class Program
 
         using var reporter = new Reporter(command.Output.Format, output, command.Output.Color, command.Output.Quiet,
             command.Output.Progress);
+        foreach (var warning in command.Warnings)
+        {
+            reporter.Warning(warning);
+        }
+
+        // Before anything reads tazel_options.txt, the dotnet-settings of ApplyDotnetSettings included.
+        Dsl.Options.TazelOptionsFile.Skipped = command.SkippedOptions;
         try
         {
             ApplyDotnetSettings(command, directory);

@@ -51,14 +51,26 @@ internal sealed class TargetProducts
 internal sealed partial class Planner
 {
     private readonly Dictionary<ProjectTarget, TargetProducts> _planned = [];
+    private readonly Dictionary<(Platform Platform, BuildMode Mode), Planner> _configurations;
 
     public Planner(Workspace workspace, BuildOptions options, ToolchainChooser toolchains)
+        : this(workspace, options, toolchains, new Dictionary<(Platform Platform, BuildMode Mode), Planner>())
+    {
+    }
+
+    private Planner(
+        Workspace workspace,
+        BuildOptions options,
+        ToolchainChooser toolchains,
+        Dictionary<(Platform Platform, BuildMode Mode), Planner> configurations)
     {
         Workspace = workspace;
         Options = options;
         Toolchains = toolchains;
         Layout = new OutputLayout(workspace.Main.Root, options);
         ActionEnvironment = Processes.ForActions();
+        _configurations = configurations;
+        _configurations[(options.Platform, options.Mode)] = this;
     }
 
     public Workspace Workspace { get; }
@@ -70,6 +82,36 @@ internal sealed partial class Planner
     public OutputLayout Layout { get; }
 
     public Dictionary<string, string> ActionEnvironment { get; }
+
+    /// <summary>All C/C++ toolchains used by this planner and any transitioned sub-planners.</summary>
+    public IEnumerable<CCToolchain> AllUsedCCToolchains =>
+        _configurations.Values.SelectMany(planner => planner.Toolchains.UsedCC).Distinct();
+
+    /// <summary>Returns the planner for <c>(platform, mode)</c>, creating it once per configuration in this graph.</summary>
+    public Planner ForConfiguration(Platform platform, BuildMode mode)
+    {
+        if (_configurations.TryGetValue((platform, mode), out var existing))
+        {
+            return existing;
+        }
+
+        var nextOptions = Options with { Platform = platform, Mode = mode };
+        var nextChooser = new ToolchainChooser(Workspace, platform);
+        return new Planner(Workspace, nextOptions, nextChooser, _configurations);
+    }
+
+    /// <summary>Plans a dependency edge, switching to the transitioned configuration when requested.</summary>
+    public (TargetProducts Products, Planner Owner) PlanDependency(TargetDependency edge, ProjectTarget dependent)
+    {
+        if (edge.Transition.Kind == DependencyTransitionKind.None)
+        {
+            return (Plan(edge.Target), this);
+        }
+
+        var (platform, mode) = Workspace.ResolveTransition(edge.Transition, Options.Platform, Options.Mode, dependent.Place);
+        var owner = ForConfiguration(platform, mode);
+        return (owner.Plan(edge.Target), owner);
+    }
 
     /// <summary>What <paramref name="target"/> makes, planning it and what it depends on once.</summary>
     public TargetProducts Plan(ProjectTarget target)
@@ -85,6 +127,23 @@ internal sealed partial class Planner
             Family.Plugin => PlanStep(target),
             _ => PlanCC(target),
         };
+        if (target.Family != Family.Plugin && products.Main is { } main)
+        {
+            foreach (var edge in target.DependencyEdges)
+            {
+                if (edge.Transition.Kind == DependencyTransitionKind.None)
+                {
+                    continue;
+                }
+
+                var (depProducts, _) = PlanDependency(edge, target);
+                if (depProducts.Main is { } depMain && !main.Prerequisites.Contains(depMain))
+                {
+                    main.Prerequisites.Add(depMain);
+                }
+            }
+        }
+
         _planned[target] = products;
         return products;
     }
@@ -109,9 +168,12 @@ internal sealed partial class Planner
     {
         var post = new List<(ProjectTarget Target, TargetProducts Products)>();
         var seen = new HashSet<(ProjectTarget, bool)>();
-        foreach (var dependency in target.Dependencies)
+        foreach (var edge in target.DependencyEdges)
         {
-            Visit(dependency, belowShared: false);
+            if (edge.Transition.Kind == DependencyTransitionKind.None)
+            {
+                Visit(edge.Target, belowShared: false);
+            }
         }
 
         // Reversed, each library comes before the libraries it needs; a library reached twice keeps its last place.
@@ -128,9 +190,12 @@ internal sealed partial class Planner
 
             var products = Plan(library);
             // What a shared library links statically is inside it; only its shared libraries still have to be found.
-            foreach (var next in library.Dependencies)
+            foreach (var next in library.DependencyEdges)
             {
-                Visit(next, belowShared || products.IsShared);
+                if (next.Transition.Kind == DependencyTransitionKind.None)
+                {
+                    Visit(next.Target, belowShared || products.IsShared);
+                }
             }
 
             if (!belowShared || products.IsShared)

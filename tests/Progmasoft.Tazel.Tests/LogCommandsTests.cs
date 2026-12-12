@@ -76,8 +76,11 @@ public sealed class LogCommandsTests
                 await File.WriteAllTextAsync(Path.Combine(logsDir, key, "label"), label + "\n", TestContext.Current.CancellationToken);
             }
 
-            Directory.CreateDirectory(Path.Combine(logsDir, ".passed"));
-            await File.WriteAllTextAsync(Path.Combine(logsDir, ".passed", "pass-1"), "hash", TestContext.Current.CancellationToken);
+            using (var store = Driver.ActionStore.Open(Path.Combine(dir, ".tazel")))
+            {
+                store.WritePass("linux-amd64-debug/0123456789abcdef", "//:pass", new string('a', 64));
+                store.WriteFailed("linux-amd64-debug/0123456789abcdef", "//pkg:fail", true);
+            }
 
             var workspace = await RunAsync(["--color", "never", "log", "workspace"], dir);
             Assert.Equal(Path.GetFullPath(dir), workspace.Trim());

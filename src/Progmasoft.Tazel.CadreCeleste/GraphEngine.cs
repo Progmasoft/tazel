@@ -251,7 +251,7 @@ public sealed class GraphEngine
 
         lock (_stateGate)
         {
-            return _nodes.TryGetValue(id, out var node) && !node.IsInput && node.Error is null && (node.Evaluated || node.ValuePresent)
+            return _nodes.TryGetValue(id, out var node) && !node.IsInput && node.Error is null && node.Evaluated
                 ? node
                 : null;
         }

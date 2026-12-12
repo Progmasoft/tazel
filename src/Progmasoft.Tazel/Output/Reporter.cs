@@ -31,11 +31,20 @@ internal enum TestStatus
     Failed,
     TimedOut,
     Flaky,
+
+    /// <summary>Its runs under <c>--runs-per-test</c> disagreed: some passed and some failed. It counts as failed.</summary>
+    Inconsistent,
     NotBuilt,
+
+    /// <summary>Built for a target platform that cannot run on this host without a runner.</summary>
+    NotTested,
+
+    /// <summary>Not started, because an earlier test failed under <c>--notest-keep-going</c>.</summary>
+    NotRun,
 }
 
 /// <summary>One line of the summary of <c>tazel test</c>.</summary>
-internal sealed record TestOutcome(string Label, TestStatus Status, TimeSpan Duration, string Log);
+internal sealed record TestOutcome(string Label, TestStatus Status, TimeSpan Duration, string Log, string? LogFile = null);
 
 /// <summary>
 /// Everything Tazel prints, in the format of <c>--message-format</c>: through Spectre.Console, or as messages of a
@@ -298,44 +307,105 @@ internal sealed class Reporter : IDisposable
     }
 
     /// <summary>The summary of <c>tazel test</c>, a table of the tests and how each ended.</summary>
-    public void TestSummary(IReadOnlyList<TestOutcome> outcomes)
+    public void TestSummary(IReadOnlyList<TestOutcome> outcomes, Driver.TestSummaryMode summary = Driver.TestSummaryMode.Short)
     {
         ArgumentNullException.ThrowIfNull(outcomes);
-        var failed = outcomes.Count(o => o.Status is TestStatus.Failed or TestStatus.TimedOut or TestStatus.NotBuilt);
+        var counts = new TestCounts(
+            outcomes.Count,
+            outcomes.Count(o => o.Status is TestStatus.Failed or TestStatus.TimedOut or TestStatus.Inconsistent or TestStatus.NotBuilt),
+            outcomes.Count(o => o.Status == TestStatus.NotTested),
+            outcomes.Count(o => o.Status == TestStatus.NotRun));
         if (_writer is not null)
         {
-            foreach (var outcome in outcomes)
-            {
-                Send(new Message("test", new Field("label", outcome.Label), new Field("status", StatusName(outcome.Status)),
-                    new Field("seconds", outcome.Duration.TotalSeconds)));
-            }
-
-            Send(new Message("test-summary", new Field("passed", outcomes.Count - failed), new Field("failed", failed),
-                new Field("total", outcomes.Count)));
-            return;
+            SendTestSummary(outcomes, counts);
         }
+        else if (summary != Driver.TestSummaryMode.None)
+        {
+            WriteTestSummary(outcomes, summary, counts);
+        }
+    }
 
-        var table = new Table().Border(TableBorder.Rounded).AddColumn("Test").AddColumn("Result").AddColumn(new TableColumn("Time").RightAligned());
+    /// <summary>How the tests of a summary ended, counted.</summary>
+    private readonly record struct TestCounts(int Total, int Failed, int NotTested, int NotRun)
+    {
+        public int Passed => Total - Failed - NotTested - NotRun;
+    }
+
+    private void SendTestSummary(IReadOnlyList<TestOutcome> outcomes, TestCounts counts)
+    {
         foreach (var outcome in outcomes)
         {
-            var status = outcome.Status switch
-            {
-                TestStatus.Passed => "[green]PASSED[/]",
-                TestStatus.Cached => "[green]PASSED[/] [grey](cached)[/]",
-                TestStatus.Flaky => "[yellow]FLAKY[/]",
-                TestStatus.TimedOut => "[red]TIMEOUT[/]",
-                TestStatus.NotBuilt => "[red]NOT BUILT[/]",
-                _ => "[red]FAILED[/]",
-            };
-            table.AddRow(Markup.Escape(outcome.Label), status, $"{outcome.Duration.TotalSeconds:0.0} s");
+            Send(new Message("test", new Field("label", outcome.Label), new Field("status", StatusName(outcome.Status)),
+                new Field("seconds", outcome.Duration.TotalSeconds)));
+        }
+
+        Send(new Message("test-summary", new Field("passed", counts.Passed), new Field("failed", counts.Failed),
+            new Field("not-tested", counts.NotTested > 0 ? counts.NotTested : null),
+            new Field("not-run", counts.NotRun > 0 ? counts.NotRun : null), new Field("total", counts.Total)));
+    }
+
+    private void WriteTestSummary(IReadOnlyList<TestOutcome> outcomes, Driver.TestSummaryMode summary, TestCounts counts)
+    {
+        var detailed = summary == Driver.TestSummaryMode.Detailed;
+        var table = new Table().Border(TableBorder.Rounded).AddColumn("Test").AddColumn("Result").AddColumn(new TableColumn("Time").RightAligned());
+        if (detailed)
+        {
+            table.AddColumn("Log");
+        }
+
+        var rows = summary == Driver.TestSummaryMode.Terse
+            ? outcomes.Where(o => o.Status is not (TestStatus.Passed or TestStatus.Cached)).ToList()
+            : outcomes;
+        foreach (var outcome in rows)
+        {
+            string[] cells = [Markup.Escape(outcome.Label), StatusMarkup(outcome.Status), $"{outcome.Duration.TotalSeconds:0.0} s"];
+            table.AddRow(detailed ? [.. cells, Markup.Escape(outcome.LogFile ?? "")] : cells);
         }
 
         lock (_lock)
         {
-            Console.Write(table);
-            Console.MarkupLine(failed == 0
-                ? $"[green]{outcomes.Count} test{(outcomes.Count == 1 ? "" : "s")} passed[/]"
-                : $"[red]{failed} of {outcomes.Count} test{(outcomes.Count == 1 ? "" : "s")} failed[/]");
+            if (rows.Count > 0)
+            {
+                Console.Write(table);
+            }
+
+            Console.MarkupLine(TotalLine(counts));
+        }
+    }
+
+    private static string StatusMarkup(TestStatus status) => status switch
+    {
+        TestStatus.Passed => "[green]PASSED[/]",
+        TestStatus.Cached => "[green]PASSED[/] [grey](cached)[/]",
+        TestStatus.Flaky => "[yellow]FLAKY[/]",
+        TestStatus.Inconsistent => "[red]FLAKY[/] [grey](runs disagree)[/]",
+        TestStatus.TimedOut => "[red]TIMEOUT[/]",
+        TestStatus.NotBuilt => "[red]NOT BUILT[/]",
+        TestStatus.NotTested => "[yellow]BUILT, NOT TESTED[/]",
+        TestStatus.NotRun => "[grey]NOT RUN[/]",
+        _ => "[red]FAILED[/]",
+    };
+
+    private static string Tests(int count) => $"{count} test{(count == 1 ? "" : "s")}";
+
+    private static string TotalLine(TestCounts counts) =>
+        counts.Failed > 0
+            ? $"[red]{counts.Failed} of {Tests(counts.Total)} failed{(counts.NotRun > 0 ? $", {counts.NotRun} not run" : "")}[/]"
+            : counts.NotTested > 0
+                ? $"[yellow]{Tests(counts.Passed)} passed, {counts.NotTested} built, not tested[/]"
+                : $"[green]{Tests(counts.Total)} passed[/]";
+
+    /// <summary>A line a test printed, as it came, under <c>--test-output=streamed</c>.</summary>
+    public void TestLine(string label, string line)
+    {
+        if (Send(new Message("test-output", new Field("label", label), new Field("text", line))))
+        {
+            return;
+        }
+
+        lock (_lock)
+        {
+            Console.WriteLine(line);
         }
     }
 
@@ -431,8 +501,11 @@ internal sealed class Reporter : IDisposable
         TestStatus.Passed => "passed",
         TestStatus.Cached => "cached",
         TestStatus.Flaky => "flaky",
+        TestStatus.Inconsistent => "flaky-failed",
         TestStatus.TimedOut => "timed-out",
         TestStatus.NotBuilt => "not-built",
+        TestStatus.NotTested => "built-not-tested",
+        TestStatus.NotRun => "not-run",
         _ => "failed",
     };
 

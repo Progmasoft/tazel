@@ -5,6 +5,45 @@
 
 ## Unreleased
 
+- `--cpu-load-scheduling` and `--memory-load-scheduling`: local actions start by the machine's measured load, under
+  the `CPU` and `Memory` of `--local-resources` (Linux and Windows).
+- `--io-priority normal|low|idle` for the disk work of Tazel and of what it starts (Linux `ioprio_set`, macOS
+  `setiopolicy_np`, Windows priority class).
+- `--remote-retries`, `--[no]remote-local-fallback`, `--remote-default-exec-properties`, `--remote-max-connections`,
+  `--remote-proxy` (`http://` or `unix:/path`) and `--remote-print-execution-messages`.
+- Remote caches in S3 (`s3://<bucket>/<prefix>`, with `Region` and `Endpoint` for S3-compatible stores, credentials from
+  the AWS chain) and in Redis (`redis://`, `rediss://`, with `TimeToLive` and `MaxBlobSize`), spoken directly through
+  AWSSDK.S3 and StackExchange.Redis. `tazel license` now lists Google.Protobuf, Grpc.Net.Client and the two new
+  libraries, and gives Lzma.Net's license (0BSD) and project correctly.
+- `--remote-instance-name`, `--remote-header`, `--remote-cache-header`, `--remote-exec-header`, `--remote-timeout`,
+  `--[no]remote-accept-cached` and `--[no]remote-upload-local-results` over MODULE.csx's remotes; the last two never turn on
+  what MODULE.csx turns off.
+- A test's `Resources = new() { Cpus = 2, Memory = 512L.Mebibytes(), Custom = new() { ["GPU"] = 1 } }` takes that much
+  from the pool of `--local-resources` while it runs; one that needs more than a whole limit is an error before the build.
+- `--local-resources Name=Value[,...]` and `local-resources` in `tazel_options.txt`: `CPU`, `Memory` and declared
+  resources, with `host-cpus`, `host-cores` and `host-ram` read from the cgroup quota or Job Object limit. No more than
+  `CPU` local actions run at once; `tazel dump --executor` shows the limits and where each came from.
+- `tazel machine-readable cli [--format proto|json] [--output <file>]` describes every command, option and value for
+  tools, as the message `tazel.cli.v1.Cli` of `cli.proto`, shipped in the source tree.
+- `--nouser-options`, `--noproject-options` and `--nooptions` leave the user's, the other or every layer of
+  `tazel_options.txt` unread, for any command.
+- Renamed options, after Bazel's spelling of negations (`--no<name>`): `--no-cache` is `--nocache`, `--no-remote` is
+  `--noremote`, `--no-feature <name>` is `--nofeature <name>`, and `--remote-download` is `--remote-download-outputs`.
+  The old names keep working through 0.8.x and 0.9.x with a warning, and are removed in 1.0.0.
+- New options for `test` and `coverage`: `--test-arg`, `--test-env`, `--test-filter` (given to each test as
+  `TESTBRIDGE_TEST_ONLY`), `--test-timeout` (one limit, or four by size) and `--local-test-jobs`. They are part of a
+  test's cache key, so a test passed with other options runs again.
+- `--runs-per-test <n>` runs each test n times; a test whose runs disagree is reported flaky and fails.
+  `--flaky-test-attempts <n>` sets how many attempts each test gets, as Bazel's `--flaky_test_attempts`.
+- `--test-output summary|errors|all|streamed`, `--test-summary short|terse|detailed|none`,
+  `--test-keep-going`/`--notest-keep-going` and `--cache-test-results auto|yes|no`/`--nocache-test-results` for `test`
+  and `coverage`.
+- `--test-failed-first` and `--test-only-failed` choose and order tests by whether their last run failed;
+  `--test-tag-filters` and `--test-size-filters` choose them by tag and size, as Bazel's options of those names.
+- Test results move into `.tazel/state.sqlite3` (schema 2, table `tests`): the recorded passes, which were files in
+  `testlogs/.passed/`, and whether each test's last run failed. The index of an earlier Tazel is replaced once, so every
+  action and test runs once after the upgrade; `tazel cache repair` deletes the old `testlogs/.passed/` files.
+
 ## 0.7.0 - 2026-12-07
 
 - Remote execution and remote caches over the Remote Execution API v2. A `Remote.From` address with `grpcs://`

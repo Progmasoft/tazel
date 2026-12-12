@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading;
@@ -20,6 +21,7 @@ using Progmasoft.Tazel.Cache;
 using Progmasoft.Tazel.Driver;
 using Progmasoft.Tazel.Dsl.Common;
 using Progmasoft.Tazel.Reapi;
+using Progmasoft.LibZstd;
 using Xunit;
 using Bs = Google.Bytestream;
 using Lro = Google.LongRunning;
@@ -105,6 +107,70 @@ public sealed class ReapiClientTests : IAsyncLifetime
         Assert.Equal(large.Bytes, await client.ReadAsync(large.Digest, Cancel));
         Assert.Equal(Array.Empty<byte>(), await client.ReadAsync(Digest.Empty, Cancel));
         Assert.Contains("main/uploads/", _server.LastWriteResource, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task LargeBlobsTravelCompressedWhenTheServerOffersZstd()
+    {
+        _server.Zstd = true;
+        using var client = Client();
+        var text = Encoding.UTF8.GetBytes(string.Concat(Enumerable.Range(0, 40_000).Select(i => $"line {i % 50}\n")));
+        var large = Blob.Of(text);
+        Assert.True(large.Digest.Size > _server.BatchLimit);
+
+        await client.UploadAsync([large], Cancel);
+        Assert.Equal(1, _server.CompressedWrites);
+        Assert.Contains("main/uploads/", _server.LastWriteResource, StringComparison.Ordinal);
+        Assert.Contains("/compressed-blobs/zstd/", _server.LastWriteResource, StringComparison.Ordinal);
+        Assert.Equal(text, await client.ReadAsync(large.Digest, Cancel));
+        Assert.Equal(1, _server.CompressedReads);
+
+        // From a file, as outputs are stored.
+        var path = Path.Combine(Path.GetTempPath(), $"tazel-zstd-{Guid.NewGuid():N}");
+        try
+        {
+            var other = text.Concat(Encoding.UTF8.GetBytes("and more")).ToArray();
+            await File.WriteAllBytesAsync(path, other, Cancel);
+            await client.UploadAsync([new Blob(Digest.Of(other), null, path)], Cancel);
+            Assert.Equal(other, await client.ReadAsync(Digest.Of(other), Cancel));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+
+        Assert.Null(await client.ReadAsync(new Digest(new string('b', 64), _server.BatchLimit + 1), Cancel));
+    }
+
+    [Fact]
+    public async Task CompressionCanBeTurnedOff()
+    {
+        _server.Zstd = true;
+        var handler = _host!.GetTestServer().CreateHandler();
+        using var client = new ReapiClient(GrpcChannel.For(new Uri("grpcs://cache.example.com"), null, handler: handler), "main")
+        {
+            Compression = false,
+        };
+        var large = Blob.Of(Enumerable.Range(0, (int)_server.BatchLimit + 100).Select(i => (byte)i).ToArray());
+        await client.UploadAsync([large], Cancel);
+        Assert.Equal(large.Bytes, await client.ReadAsync(large.Digest, Cancel));
+        Assert.Equal(0, _server.CompressedWrites);
+        Assert.Equal(0, _server.CompressedReads);
+    }
+
+    [Fact]
+    public async Task BrokenOrTooLongCompressedDataIsDataLoss()
+    {
+        _server.Zstd = true;
+        using var client = Client();
+        var bytes = Enumerable.Repeat((byte)9, (int)_server.BatchLimit + 10).ToArray();
+        var digest = Digest.Of(bytes);
+        _server.Blobs[digest] = [.. bytes, 1, 2, 3];
+        Assert.Equal(GrpcStatusCode.DataLoss, (await Assert.ThrowsAsync<GrpcException>(() => client.ReadAsync(digest, Cancel))).Code);
+
+        _server.Blobs[digest] = bytes;
+        _server.CorruptCompressedReads = true;
+        Assert.Equal(GrpcStatusCode.DataLoss, (await Assert.ThrowsAsync<GrpcException>(() => client.ReadAsync(digest, Cancel))).Code);
     }
 
     [Fact]
@@ -393,6 +459,58 @@ public sealed class ReapiClientTests : IAsyncLifetime
         Assert.Equal(0, _server.CapabilityCalls);
     }
 
+    private RemoteExecution Executor(List<string> warnings, RemoteOptions options, List<string>? said = null) =>
+        new(Client(), new Digests(), warnings.Add, false, Platform.LinuxAmd64, options, said is null ? null : said.Add)
+        {
+            Backoff = [.. options.Backoff().Select(_ => TimeSpan.Zero)],
+        };
+
+    [Fact]
+    public async Task RetriesAndFallbackFollowTheOptions()
+    {
+        using var workspace = new Workspace();
+        _server.ExecuteResult = () => ResultWith(Encoding.UTF8.GetBytes("x"), extraPath: "out/stranger");
+        var once = await Executor([], new RemoteOptions { Retries = 0 }).RunAsync(workspace.Action(), false, Cancel);
+        Assert.Contains("failed 1 times", once.WhyLocal, StringComparison.Ordinal);
+        Assert.Equal(1, _server.ExecuteCalls);
+
+        var warnings = new List<string>();
+        var failed = await Executor(warnings, new RemoteOptions { Retries = 1, LocalFallback = false }).RunAsync(workspace.Action(), false, Cancel);
+        Assert.Null(failed.WhyLocal);
+        Assert.Equal(-1, failed.Result!.ExitCode);
+        Assert.Contains("--noremote-local-fallback keeps it from running here", failed.Result.Output, StringComparison.Ordinal);
+        Assert.Equal(3, _server.ExecuteCalls);
+        Assert.Empty(warnings);
+    }
+
+    [Fact]
+    public async Task TheExecutorsMessagesArePrintedForTheRunsTheOptionNames()
+    {
+        using var workspace = new Workspace();
+        _server.ExecuteResult = () => ResultWith(Encoding.UTF8.GetBytes("ELF object"));
+        _server.ExecuteMessage = "ran on worker-7";
+        var said = new List<string>();
+        await Executor([], RemoteOptions.None, said).RunAsync(workspace.Action(), false, Cancel);
+        Assert.Empty(said);
+        await Executor([], new RemoteOptions { PrintExecutionMessages = ExecutionMessages.Success }, said).RunAsync(workspace.Action(), false, Cancel);
+        Assert.Equal("the executor at cache.example.com on \"compile a.c\": ran on worker-7", Assert.Single(said));
+        await Executor([], new RemoteOptions { PrintExecutionMessages = ExecutionMessages.All }, said).RunAsync(workspace.Action(), false, Cancel);
+        Assert.Equal(2, said.Count);
+    }
+
+    [Fact]
+    public void DefaultExecPropertiesLieUnderThePlatformsOwn()
+    {
+        using var workspace = new Workspace();
+        var remote = ReapiActions.Build(workspace.Action(), new Digests(), Platform.LinuxAmd64,
+            [("container-image", "docker://builder:1"), ("OSFamily", "Windows")])!;
+        var action = Re.Action.Parser.ParseFrom(remote.Action);
+        var properties = action.Platform.Properties.ToDictionary(p => p.Name, p => p.Value);
+        Assert.Equal("docker://builder:1", properties["container-image"]);
+        Assert.Equal("linux", properties["OSFamily"]);
+        Assert.NotEqual(ReapiActions.Build(workspace.Action(), new Digests(), Platform.LinuxAmd64)!.ActionDigest, remote.ActionDigest);
+    }
+
     [Fact]
     public void AddressesAreChecked()
     {
@@ -439,6 +557,14 @@ public sealed class ReapiClientTests : IAsyncLifetime
 
         public int ByteStreamWrites { get; set; }
 
+        public bool Zstd { get; set; }
+
+        public int CompressedReads { get; set; }
+
+        public int CompressedWrites { get; set; }
+
+        public bool CorruptCompressedReads { get; set; }
+
         public int WaitCalls { get; set; }
 
         public string LastInstance { get; set; } = "";
@@ -461,6 +587,8 @@ public sealed class ReapiClientTests : IAsyncLifetime
 
         public Func<Re.ActionResult>? ExecuteResult { get; set; }
 
+        public string ExecuteMessage { get; set; } = "";
+
         public int ExecuteCalls { get; set; }
 
         public void Authorize(ServerCallContext context)
@@ -475,6 +603,12 @@ public sealed class ReapiClientTests : IAsyncLifetime
         {
             var parts = resource.Split('/');
             var at = Array.LastIndexOf(parts, "blobs");
+            if (at < 0)
+            {
+                // compressed-blobs/{compressor}/{hash}/{size}
+                at = Array.LastIndexOf(parts, "compressed-blobs") + 1;
+            }
+
             return new Digest(parts[at + 1], long.Parse(parts[at + 2], System.Globalization.CultureInfo.InvariantCulture));
         }
     }
@@ -492,6 +626,11 @@ public sealed class ReapiClientTests : IAsyncLifetime
                 MaxBatchTotalSizeBytes = server.BatchLimit,
             };
             cache.DigestFunctions.Add(server.Sha256Cache ? Re.DigestFunction.Types.Value.Sha256 : Re.DigestFunction.Types.Value.Blake3);
+            if (server.Zstd)
+            {
+                cache.SupportedCompressors.Add(Re.Compressor.Types.Value.Zstd);
+            }
+
             var execution = new Re.ExecutionCapabilities { ExecEnabled = server.ExecEnabled, DigestFunction = Re.DigestFunction.Types.Value.Sha256 };
             return Task.FromResult(new Re.ServerCapabilities
             {
@@ -594,7 +733,7 @@ public sealed class ReapiClientTests : IAsyncLifetime
                 {
                     Name = "operations/1",
                     Done = true,
-                    Response = Any.Pack(new Re.ExecuteResponse { Result = custom(), Status = new Google.Rpc.Status() }),
+                    Response = Any.Pack(new Re.ExecuteResponse { Result = custom(), Status = new Google.Rpc.Status(), Message = server.ExecuteMessage }),
                 };
             }
 
@@ -619,6 +758,17 @@ public sealed class ReapiClientTests : IAsyncLifetime
                 throw new RpcException(new Status(StatusCode.NotFound, "no blob"));
             }
 
+            if (request.ResourceName.Contains("/compressed-blobs/zstd/", StringComparison.Ordinal) ||
+                request.ResourceName.StartsWith("compressed-blobs/zstd/", StringComparison.Ordinal))
+            {
+                server.CompressedReads++;
+                bytes = Zstd.Compress(bytes);
+                if (server.CorruptCompressedReads)
+                {
+                    bytes[bytes.Length / 2] ^= 0xFF;
+                }
+            }
+
             foreach (var chunk in bytes.Chunk(ReapiClient.ChunkSize))
             {
                 await responseStream.WriteAsync(new Bs.ReadResponse { Data = ByteString.CopyFrom(chunk) });
@@ -638,7 +788,21 @@ public sealed class ReapiClientTests : IAsyncLifetime
 
             server.ByteStreamWrites++;
             server.LastWriteResource = resource;
-            server.Blobs[FakeServer.DigestOf(resource)] = [.. data];
+            var digest = FakeServer.DigestOf(resource);
+            if (resource.Contains("/compressed-blobs/zstd/", StringComparison.Ordinal))
+            {
+                server.CompressedWrites++;
+                var plain = Zstd.Decompress([.. data]);
+                if (Digest.Of(plain) != digest)
+                {
+                    throw new RpcException(new Status(StatusCode.InvalidArgument, "the data does not match its digest"));
+                }
+
+                server.Blobs[digest] = plain;
+                return new Bs.WriteResponse { CommittedSize = data.Count };
+            }
+
+            server.Blobs[digest] = [.. data];
             return new Bs.WriteResponse { CommittedSize = data.Count };
         }
     }

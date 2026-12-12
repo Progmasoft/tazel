@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 using System;
+using System.Collections.Generic;
+using System.Net;
 using System.Net.Http;
 using System.Net.Sockets;
 using System.Security.Cryptography.X509Certificates;
@@ -76,12 +78,16 @@ internal sealed class GrpcChannel : IDisposable
     private readonly Grpc.Net.Client.GrpcChannel _channel;
     private readonly Metadata _headers;
 
-    internal GrpcChannel(Uri address, Grpc.Net.Client.GrpcChannel channel, Metadata headers)
+    internal GrpcChannel(Uri address, Grpc.Net.Client.GrpcChannel channel, Metadata headers, TimeSpan? callTimeout = null)
     {
         Address = address;
         _channel = channel;
         _headers = headers;
+        CallTimeout = callTimeout;
     }
+
+    /// <summary><c>--remote-timeout</c>: the time limit of one call in place of the client's own; null for none given.</summary>
+    public TimeSpan? CallTimeout { get; }
 
     /// <summary>The address as MODULE.csx wrote it.</summary>
     public Uri Address { get; }
@@ -104,7 +110,8 @@ internal sealed class GrpcChannel : IDisposable
     /// otherwise one is made that pools HTTP/2 connections and presents <paramref name="clientCertificate"/>.
     /// </summary>
     public static GrpcChannel For(Uri address, string? token, X509Certificate2? clientCertificate = null,
-        HttpMessageHandler? handler = null)
+        HttpMessageHandler? handler = null, IReadOnlyList<(string Name, string Value)>? extraHeaders = null, TimeSpan? callTimeout = null,
+        int? maxConnections = null, Uri? proxy = null)
     {
         ArgumentNullException.ThrowIfNull(address);
         Uri target;
@@ -142,16 +149,21 @@ internal sealed class GrpcChannel : IDisposable
             headers.Add("authorization", token.StartsWith("Bearer ", StringComparison.Ordinal) ? token : $"Bearer {token}");
         }
 
+        foreach (var (name, value) in extraHeaders ?? [])
+        {
+            headers.Add(name, value);
+        }
+
         var channel = Grpc.Net.Client.GrpcChannel.ForAddress(target, new Grpc.Net.Client.GrpcChannelOptions
         {
-            HttpHandler = handler ?? MakeHandler(socket, clientCertificate),
+            HttpHandler = handler ?? MakeHandler(socket, clientCertificate, maxConnections, proxy),
             DisposeHttpClient = true,
             MaxReceiveMessageSize = MaxReceiveMessage,
             MaxSendMessageSize = MaxReceiveMessage,
             // Tazel retries what it decides to retry (RemoteExecution); the channel does not repeat calls on its own.
             MaxRetryAttempts = 0,
         });
-        return new GrpcChannel(address, channel, headers);
+        return new GrpcChannel(address, channel, headers, callTimeout);
     }
 
     /// <summary>The options of one call: the token, the deadline, and <paramref name="cancel"/>.</summary>
@@ -188,8 +200,17 @@ internal sealed class GrpcChannel : IDisposable
 
     public void Dispose() => _channel.Dispose();
 
-    private static SocketsHttpHandler MakeHandler(string? socket, X509Certificate2? clientCertificate)
+    /// <summary>
+    /// The HTTP handler of a remote: pooled HTTP/2 connections, the client certificate, at most
+    /// <paramref name="maxConnections"/> to one server, and the proxy of <c>--remote-proxy</c>: an HTTP proxy, or a
+    /// <c>unix://</c> socket every connection goes through.
+    /// </summary>
+    internal static SocketsHttpHandler MakeHandler(string? socket, X509Certificate2? clientCertificate, int? maxConnections = null,
+        Uri? proxy = null)
     {
+        // A proxy on a Unix socket takes every connection, as grpc+unix:// does.
+        var path = proxy is { Scheme: "unix" } ? proxy.AbsolutePath : socket;
+
         var handler = new SocketsHttpHandler
         {
             EnableMultipleHttp2Connections = true,
@@ -202,14 +223,25 @@ internal sealed class GrpcChannel : IDisposable
             handler.SslOptions.ClientCertificates = [clientCertificate];
         }
 
-        if (socket is not null)
+        if (maxConnections is { } most)
+        {
+            handler.MaxConnectionsPerServer = most;
+        }
+
+        if (proxy is { Scheme: "http" or "https" })
+        {
+            handler.Proxy = new WebProxy(proxy);
+            handler.UseProxy = true;
+        }
+
+        if (path is not null)
         {
             handler.ConnectCallback = async (_, cancel) =>
             {
                 var connection = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
                 try
                 {
-                    await connection.ConnectAsync(new UnixDomainSocketEndPoint(socket), cancel).ConfigureAwait(false);
+                    await connection.ConnectAsync(new UnixDomainSocketEndPoint(path), cancel).ConfigureAwait(false);
                     return new NetworkStream(connection, ownsSocket: true);
                 }
                 catch

@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using Microsoft.Data.Sqlite;
 using Progmasoft.Tazel.Cli;
 using Progmasoft.Tazel.Driver;
@@ -79,6 +80,7 @@ public sealed class ActionStoreTests
 
     [Theory]
     [InlineData("schema")]
+    [InlineData("schema 1")]
     [InlineData("garbage")]
     public void AnIndexOfAnotherSchemaOrNoDatabaseIsReplacedAndSaidSo(string kind)
     {
@@ -86,12 +88,13 @@ public sealed class ActionStoreTests
         var state = Path.Combine(module.Root, ".tazel");
         var path = Path.Combine(state, ActionStore.FileName);
         Directory.CreateDirectory(state);
-        if (kind == "schema")
+        if (kind.StartsWith("schema", StringComparison.Ordinal))
         {
+            // Schema 1 is the index of Tazel before test results moved into it.
             using var connection = new SqliteConnection($"Data Source={path};Pooling=False");
             connection.Open();
             using var command = connection.CreateCommand();
-            command.CommandText = "CREATE TABLE t (x); PRAGMA user_version = 7;";
+            command.CommandText = $"CREATE TABLE t (x); PRAGMA user_version = {(kind == "schema 1" ? 1 : 7)};";
             command.ExecuteNonQuery();
         }
         else
@@ -113,6 +116,34 @@ public sealed class ActionStoreTests
         Assert.Contains("every action runs once", Assert.Single(said), StringComparison.Ordinal);
         Assert.Null(ActionStore.Problem(path));
         Assert.Empty(new CacheChecks(module.Root).Actions().Broken);
+    }
+
+    [Fact]
+    public void ATestKeepsItsPassAndItsFailureApartAndGoesWhenItHoldsNeither()
+    {
+        using var module = new TemporaryModule();
+        var state = Path.Combine(module.Root, ".tazel");
+        var key = new string('a', 64);
+        using var store = ActionStore.Open(state);
+        Assert.Null(store.ReadTest("c", "//:t"));
+
+        store.WritePass("c", "//:t", key);
+        Assert.Equal(new TestRecord("c", "//:t", key, false), store.ReadTest("c", "//:t"));
+        store.WriteFailed("c", "//:t", true);
+        Assert.Equal(new TestRecord("c", "//:t", key, true), store.ReadTest("c", "//:t"));
+        store.WritePass("c", "//:t", null);
+        Assert.Equal(new TestRecord("c", "//:t", null, true), store.ReadTest("c", "//:t"));
+        Assert.Null(store.ReadTest("other", "//:t"));
+
+        store.WriteFailed("d", "//:u", true);
+        Assert.Equal(["//:t", "//:u"], store.AllTests().Select(test => test.Label));
+
+        // Neither a pass nor a failure: nothing is left of it.
+        store.WriteFailed("c", "//:t", false);
+        Assert.Null(store.ReadTest("c", "//:t"));
+        store.WriteFailed("e", "//:never", false);
+        Assert.Null(store.ReadTest("e", "//:never"));
+        Assert.Single(store.AllTests());
     }
 
     [Fact]

@@ -24,7 +24,7 @@ namespace Progmasoft.Tazel.Driver;
 internal sealed class Executor(
     int jobs, bool keepGoing, ActionCache cache, Reporter reporter, Cache.RemoteActions? remote = null,
     CachePolicy policy = CachePolicy.Normal, string? scratch = null, RebuildReasonLog? reasons = null, BuildTimeline? timeline = null,
-    ActionGraph? graph = null, Cache.RemoteExecution? execution = null, int remoteJobs = 64)
+    ActionGraph? graph = null, Cache.RemoteExecution? execution = null, int remoteJobs = 64, LoadGate? load = null)
 {
     private readonly System.Collections.Concurrent.ConcurrentDictionary<BuildAction, bool> _made = new();
     private int _done;
@@ -172,7 +172,7 @@ internal sealed class Executor(
             Directory.CreateDirectory(Path.GetDirectoryName(action.Full(file))!);
         }
 
-        // --no-cache writes no record, and so erases none: a later build checks the old one against the files.
+        // --nocache writes no record, and so erases none: a later build checks the old one against the files.
         var writes = policy != CachePolicy.NoCache;
         if (writes)
         {
@@ -264,7 +264,7 @@ internal sealed class Executor(
     }
 
     /// <summary>
-    /// Whether <paramref name="action"/> runs whatever the caches say: every action with <c>--no-cache</c>, the
+    /// Whether <paramref name="action"/> runs whatever the caches say: every action with <c>--nocache</c>, the
     /// compilations with <c>--recompile</c>. A link or an archive under <c>--recompile</c> runs only when the objects it
     /// reads came out different.
     /// </summary>
@@ -284,6 +284,24 @@ internal sealed class Executor(
             return await work(cancel).ConfigureAwait(false);
         }
 
+        // Under load scheduling a program starts when the machine's measured load leaves room for it.
+        if (load is not null)
+        {
+            await load.EnterAsync(cancel).ConfigureAwait(false);
+        }
+
+        try
+        {
+            return await RunProgramAsync(action, forced, cancel).ConfigureAwait(false);
+        }
+        finally
+        {
+            load?.Leave();
+        }
+    }
+
+    private async Task<ProcessResult> RunProgramAsync(BuildAction action, bool forced, CancellationToken cancel)
+    {
         if (!forced || action.WithCompilerCache is not { } withCache || scratch is null)
         {
             return await Processes.RunAsync(action.Command, action.Directory, action.Environment, null, cancel).ConfigureAwait(false);
@@ -301,7 +319,7 @@ internal sealed class Executor(
         }
     }
 
-    // --no-cache writes no record, in the graph either.
+    // --nocache writes no record, in the graph either.
     private async Task RecordInGraphAsync(BuildAction action, bool writes, CancellationToken cancel)
     {
         if (writes && graph is not null)

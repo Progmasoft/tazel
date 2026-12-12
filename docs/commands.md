@@ -16,7 +16,7 @@
 | `tazel init [--force]` | interactively initializes a module in the current directory |
 | `tazel git add` | stages the module's files with system `git`, respecting `.gitignore` |
 | `tazel log cache\|workspace\|what-ran\|what-failed\|what-up\|snoop\|daemon\|registries` | read-only inspection of cache, module root, recent runs, daemon status, and effective registries |
-| `tazel log why <label>` | why the target's actions ran in the last build: for each, the first cause (a changed, removed or newly read input with its old and new SHA-256 prefix, a changed command, an output changed behind the build's back, no earlier record, or `--no-cache`/`--recompile`) and the chain of rebuilds from that cause to the action; it reads `.tazel/logs/why.json`, which every build rewrites, and loads no `BUILD.csx` |
+| `tazel log why <label>` | why the target's actions ran in the last build: for each, the first cause (a changed, removed or newly read input with its old and new SHA-256 prefix, a changed command, an output changed behind the build's back, no earlier record, or `--nocache`/`--recompile`) and the chain of rebuilds from that cause to the action; it reads `.tazel/logs/why.json`, which every build rewrites, and loads no `BUILD.csx` |
 | `tazel trace [--output <file>]` | the critical path of the last build: the chain of actions, each waiting for the one before it, that decided its wall time, with each action's time and the path's share of the wall time; `--output` writes the timeline (Chrome Trace Event JSON, one row per lane of parallel actions) for Perfetto or `chrome://tracing`; every build keeps it in `.tazel/logs/trace.json` |
 | `tazel doctor` | checks local compilers, runtime, git, Linux KVM/MicroVM, and daemon status without requiring a workspace |
 | `tazel dump [--cadre-celeste=...] [-o text\|json]` | inspects the running .NET daemon and Cadre Celeste state without starting a daemon |
@@ -25,6 +25,7 @@
 | `tazel vendor` | copies the modules of Tazel Portal Modules and their manifests into `vendor/` |
 | `tazel clean [--expunge] [--dry-run]` | removes the outputs, the test logs, zig's cache and the compiled project files; `--expunge` moves all of `.tazel` to the Trash (see `tazel trash`); `--dry-run` lists what would be removed or moved, and changes nothing |
 | `tazel doc [<subject> [<subtopic>...]] [--short\|--long]` | the documentation as pure Markdown on standard output, offline: the index, `cli [<command>...]` (the help of the commands) or a subject of these docs; an unknown subject is `error[E0100]` with a suggestion |
+| `tazel machine-readable cli [--format proto\|json] [--output <file>]` | every command, option and value of the command line, from the model the parser and `tazel help` use, as the message `tazel.cli.v1.Cli` of [`cli.proto`](../src/Progmasoft.Tazel/Cli/Protos/tazel/cli/v1/cli.proto) (schema 1): protobuf by default, or its JSON mapping. Binary protobuf goes to `--output` or to a redirected standard output and is refused on a terminal |
 | `tazel plugins trust [--allow-programs] <archive>\|untrust <group.name\|sha256>\|trusted` | the plugins you trust to run, by the SHA-256 of their archive ([Plugins](plugins.md#trust)) |
 | `tazel toolchain list\|which\|doctor\|fetch [--platform <name>]` | `list` shows the toolchains MODULE.csx registers and what each runs on and builds for; `which` shows the toolchain of each language family a build for the platform would take, and why; `doctor` lists this machine's own compilers and tools with their versions; `fetch` downloads the archives of the registered toolchains into `$TAZEL_HOME/Toolchains/` for offline builds |
 | `tazel trash list\|size\|restore <fingerprint>\|empty [--older-than <days>] [--dry-run]` | the caches `clean --expunge` moved to `$TAZEL_HOME/Projects/<key>/Trash/`: lists them (newest first), sums their size, moves one back to its module's `.tazel/` (refused while one exists; a fingerprint is given by at least 8 digits), or removes them, all or those older than `--older-than` days |
@@ -85,14 +86,21 @@ A misspelt command, option or value gets a hint that keeps how it was written: `
 | `--quiet` | all | only problems and the output of what was run |
 | `--message-format rich-stdio\|script-friendly-stdio\|jsonl\|xml` | all | how messages are printed; `rich-stdio` is the default |
 | `--dotnet-settings Name=Value[,...]` | all | the .NET runtime of this Tazel process ([below](#the-net-runtime-of-tazel)) |
+| `--nouser-options` | all | the user's `tazel_options.txt`, in `$TAZEL_HOME/User/`, is not read |
+| `--noproject-options` | all | the other layers of `tazel_options.txt` are not read: the directories above, this machine's for the project in `$TAZEL_HOME/Projects/<key>/`, and the current directory's |
+| `--nooptions` | all | no `tazel_options.txt` is read, as Bazel's `--ignore_all_rc_files`; every option keeps its default |
 | `--help`, `-h` | all | the help of the command |
 | `--mode debug\|release` | build, run, test | `debug` is the default |
 | `--platform <name>` | build, run, test, toolchain which | the platform to build for: a built-in name, the label of a platform the module declares (`//platforms:board`), or a short name MODULE.csx gives one |
 | `--jobs <n>` | build, run, test | how many actions run at once |
+| `--io-priority normal\|low\|idle` | build, run, test, coverage | the I/O priority of Tazel and of the compilers, linkers and tests it starts, in place of Bazel's Linux-only `--io_nice_level`: on Linux `ioprio_set` (`low` is best-effort 7, `idle` the idle class) on every thread of Tazel, which a program inherits from the thread that starts it; on macOS `setiopolicy_np` (utility, throttled); on Windows the priority class (below normal, idle), which a child inherits. Where it cannot be set, the build says why and goes on |
+| `--local-resources Name=Value[,...]` | build, run, test, coverage, dump | what local actions may use at once, read as `--dotnet-settings` is (`=`, `:` or whitespace before it, comma-separated, may repeat, `\,` for a comma, the last of a name winning, after `local-resources` of `tazel_options.txt`). Names are case-sensitive: `CPU`, `Memory`, or a resource a target declares (`GPU`, `License.IntelCompiler`). A value is a number (a size with `B`, `K`, `M`, `G` or `T` for `Memory`), or `host-cpus`, `host-cores` (physical) or `host-ram`, optionally followed by `-<number>` or `*<number>`, rounded down; less than 1 is an error. These read what Tazel is given: the cgroup quota on Linux, the Job Object limit on Windows. Defaults: `CPU=host-cpus`, `Memory=host-ram*0.67`; a resource not given is unlimited. Each local action takes one `CPU`, so no more than `CPU` actions run at once, and `--jobs` still caps them. A test takes what its `Resources` declares (one `CPU` by default) and starts only when all of it is free; a test that needs more than a whole limit is an error before anything is built. `tazel dump --executor` shows each limit and where it came from |
+| `--cpu-load-scheduling` | build, run, test, coverage | a local action starts when the machine's measured processor load leaves room for it under `CPU` of `--local-resources`: the busy processors averaged over five seconds, sampled four times a second, plus the actions started in the last second, which the load does not show yet. With nothing running, one always starts. Measured on Linux (`/proc/stat`) and Windows; elsewhere the build says it does nothing. `--jobs` still caps the count |
+| `--memory-load-scheduling` | build, run, test, coverage | the same by the memory in use on the machine (MemTotal less MemAvailable on Linux), under `Memory` of `--local-resources` |
 | `--keep-going` | build, run, test | go on with what does not depend on a failed action |
-| `--recompile` | build, run, test, coverage | compile every source again ([below](#recompile-and-no-cache)) |
-| `--no-cache` | build, run, test, coverage | run every action and test, and read and write no cache |
-| `--feature <name>`, `--no-feature <name>` | build, run, test | turn a toolchain feature on or off for every target |
+| `--recompile` | build, run, test, coverage | compile every source again ([below](#recompile-and-nocache)) |
+| `--nocache` | build, run, test, coverage | run every action and test, and read and write no cache |
+| `--feature <name>`, `--nofeature <name>` | build, run, test | turn a toolchain feature on or off for every target |
 | `--compiler-options <option>` | build, run, test | every C, C++, Objective-C and Objective-C++ file |
 | `--c-compiler-options <option>` | build, run, test | .c and .m files |
 | `--cpp-compiler-options <option>` | build, run, test | .cpp, .cc, .cxx and .mm files |
@@ -101,10 +109,41 @@ A misspelt command, option or value gets a hint that keeps how it was written: `
 | `--//pkg:name=value`, `--//pkg:name:value`, `--//pkg:name`, `--no//pkg:name`, `--@dep//pkg:name=value` | build, run, test, coverage, cquery, aquery, ide, toolchain which | build setting declared in a `BUILD.csx` ([Project files](project-files.md#build-settings)); never takes a whitespace-separated value |
 | `--remote-cache <url>` | build, run, test, coverage | the remote cache of this command, in place of `MODULE.csx`'s ([Remote cache](remote-cache.md#command-line)) |
 | `--remote-executor <url>` | build, run, test, coverage | the REAPI executor of this command, in place of `MODULE.csx`'s |
-| `--no-remote` | build, run, test, coverage | neither a remote cache nor a remote executor |
-| `--remote-download all\|toplevel` | build, run, test, coverage | which outputs of remote actions come to this machine; `toplevel` is the default |
+| `--noremote` | build, run, test, coverage | neither a remote cache nor a remote executor |
+| `--remote-download-outputs all\|toplevel` | build, run, test, coverage | which outputs of remote actions come to this machine; `toplevel` is the default |
 | `--remote-jobs <n>` | build, run, test, coverage | how many actions run remotely at once; 64 by default |
+| `--test-arg <argument>` | test, coverage | an argument after each test's own `Arguments`; may repeat |
+| `--test-env NAME=value`, `--test-env NAME` | test, coverage | a variable for every test, set after the target's own `EnvironmentVariables`; `NAME` alone passes Tazel's own value, and nothing when Tazel has none. The variables Tazel sets for a test (`TEST_TMPDIR`, `HOME`, the shard variables and the others) are refused |
+| `--test-filter <pattern>` | test, coverage | given to each test as `TESTBRIDGE_TEST_ONLY`, as Bazel does; runners that read it (GoogleTest, Catch3) run only the matching cases |
+| `--test-timeout <seconds>` | test, coverage | one time limit for every test, its own `Timeout` included; or four, separated by commas, for small, medium, large and enormous tests without a `Timeout`, with `-1` for the default of a size |
+| `--local-test-jobs <n>` | test, coverage | how many tests run at once on this machine, apart from `--jobs`, which counts build actions; a test tagged `exclusive` still runs alone |
+| `--runs-per-test <n>` | test, coverage | each test runs `n` times (1 to 1000), and none comes from the cache; a test whose runs disagree is reported `FLAKY (runs disagree)` and fails, with each run's result in its log |
+| `--flaky-test-attempts <n>\|default` | test, coverage | how many attempts each test gets before it fails (1 to 10), as Bazel's `--flaky_test_attempts`; `default` gives three to a test marked `Flaky` and one to the rest. A test that passes on a later attempt is reported `FLAKY` and passes |
+| `--test-output summary\|errors\|all\|streamed` | test, coverage | which test logs are printed: none, those of the tests that failed (the default), every one, or each line as it comes, with the tests run one at a time |
+| `--test-summary short\|terse\|detailed\|none` | test, coverage | the table after the tests: a row for every test (the default), rows only for the tests that did not pass, every row with the file that keeps its log, or no table |
+| `--test-keep-going`, `--notest-keep-going` | test, coverage | whether tests still start after one fails; the default keeps going. Under `--notest-keep-going` the tests not started are reported `NOT RUN`; the last of the two options wins |
+| `--cache-test-results auto\|yes\|no`, `--nocache-test-results` | test, coverage | when an earlier pass stands for a run: `auto` (the default) unless the test is tagged `no-cache` or `--runs-per-test` asks for runs; `yes` for repeated runs too; `no` never, keeping the recorded passes as `--nocache` does. `--nocache-test-results` is `no`; the last of the two wins |
+| `--test-failed-first` | test, coverage | the tests whose last run in this configuration failed start first, the rest after |
+| `--test-only-failed` | test, coverage | only the tests whose last run in this configuration failed; a test that passes again leaves the list. The list is kept in `.tazel/state.sqlite3`, with the recorded passes |
+| `--test-tag-filters <tags>` | test, coverage | tags separated by commas, as Bazel's `--test_tag_filters`: a test runs when it has one of the tags given without `-` (or any, when none is), and none of those given with `-` |
+| `--test-size-filters <sizes>` | test, coverage | `small`, `medium`, `large`, `enormous`, separated by commas, as Bazel's `--test_size_filters`: a test runs when its `TestSize` is one given without `-` (or any, when none is), and none given with `-` |
 | `--remote-required` | build, run, test, coverage | nothing runs on this machine: an action that would is `error[E0512]` |
+| `--remote-instance-name <name>` | build, run, test, coverage | the REAPI instance name of the cache and the executor, in place of `Instance` of MODULE.csx |
+| `--remote-header Name=Value` | build, run, test, coverage | a header sent to the remote cache and the executor; may repeat. `--remote-cache-header` sends one to the cache alone, `--remote-exec-header` to the executor alone. Names are letters, digits, `-`, `_` and `.`, sent in lower case; `authorization` (the `Token` of MODULE.csx), `grpc-*`, `*-bin` and the headers Tazel sets are refused |
+| `--remote-timeout <seconds>` | build, run, test, coverage | the time limit of one call, 1 to 86400 seconds (`30` or `30s`); without it, 60 seconds for a REAPI call and 5 minutes for an HTTP request |
+| `--remote-accept-cached`, `--noremote-accept-cached` | build, run, test, coverage | whether results are read from the remote cache; the last of the two wins. They never turn on what MODULE.csx's `Read = false` turns off |
+| `--remote-upload-local-results`, `--noremote-upload-local-results` | build, run, test, coverage | whether results are written to the remote cache; the last of the two wins. They never turn on what MODULE.csx leaves off (`Write` is false by default) |
+| `--remote-retries <n>` | build, run, test, coverage | how many more times a remote run that failed for the server's sake (unavailable, out of resources, a result that is not what was asked) is tried, 0 to 10; default 2. The waits grow from half a second fourfold, at most ten seconds |
+| `--remote-local-fallback`, `--noremote-local-fallback` | build, run, test, coverage | whether an action whose remote runs all failed runs here; the default does. Under `--noremote-local-fallback` it fails, as a local action that failed would. `--remote-required` still refuses every local run |
+| `--remote-cache-compression`, `--noremote-cache-compression` | build, run, test, coverage | whether blobs too large for a batch travel zstd-compressed (`compressed-blobs/zstd/`) when the REAPI server offers zstd; the default does, and the last of the two wins. Batched blobs, HTTP, S3 and Redis caches always travel as they are. Digests are always of the uncompressed bytes, and every download's SHA-256 is still checked |
+| `--remote-default-exec-properties name=value` | build, run, test, coverage | a platform property of every remote action, under those the platform sets (its constraints, `ExecProperties`, `OSFamily`, `ISA`); may repeat |
+| `--remote-max-connections <n>` | build, run, test, coverage | connections to one remote server at most, 1 to 1024 |
+| `--remote-proxy <url>` | build, run, test, coverage | an `http://` or `https://` proxy for the remote cache and the executor, or `unix:/path`, the socket of a proxy on this machine that every connection goes through (not for `s3://`); Redis takes no proxy |
+| `--remote-print-execution-messages failure\|success\|all` | build, run, test, coverage | which runs' messages from the executor are printed; `failure` by default, as Bazel |
+
+Before 0.8.0 four of these options had other names: `--no-cache` (now `--nocache`), `--no-remote` (`--noremote`),
+`--no-feature` (`--nofeature`) and `--remote-download` (`--remote-download-outputs`). The old names still work, with a
+warning, until they are removed in Tazel 1.0.0.
 
 The options for the compilers and the linker come after the target's own settings, so the command line wins where
 the compiler takes the last flag, and they are part of the key of each action.
@@ -120,11 +159,12 @@ output, or that output is gone or changed while every input is as recorded, whic
 behind Tazel's back. The whole index is broken when it does not open as SQLite or has a schema this Tazel does not
 read. A test result without its log and a compiled project file whose metadata does not read are broken too; each is
 an `error[E0508]`, and the command exits 1. `tazel cache repair` removes what is broken, the files writes left half
-done and the `*.action` files of Tazel 0.5.0 and earlier, and the next build redoes them; it keeps stale records and
+done, the `*.action` files of Tazel 0.5.0 and earlier and the `testlogs/.passed/` files of 0.7.0 and earlier, and the
+next build redoes them; it keeps stale records and
 outputs.
 
 A build that finds an index of another schema, or a file that is not a database, replaces it with an empty one and says
-so: every action runs once, and nothing else in `.tazel` is touched. `--no-cache` neither reads nor writes the index. It takes the module's state lock,
+so: every action runs once, and nothing else in `.tazel` is touched. `--nocache` neither reads nor writes the index. It takes the module's state lock,
 so it waits for a build that is running.
 
 ### The state lock
@@ -146,9 +186,9 @@ true; the line it prints names the API versions, compression and whether it exec
 debug and stores again every result whose local record is valid and that the cache lacks or holds without a signature
 the `PublicKey` takes; HTTP caches have no delete, so nothing is removed there.
 
-## Recompile and no-cache
+## Recompile and nocache
 
-| | default | `--recompile` | `--no-cache` |
+| | default | `--recompile` | `--nocache` |
 | --- | --- | --- | --- |
 | compiling (C family), compiling and linking (zig) | when something changed | always | always |
 | linking, archiving | when something changed | when an object came out different | always |
@@ -158,8 +198,8 @@ the `PublicKey` takes; HTTP caches have no delete, so nothing is removed there.
 | test results | as configured | as configured | not read, not written |
 
 Neither flag deletes a cache, changes `--jobs` or changes a key: a record written before is kept, and the next build
-checks it against the files, as it checks every record. With both, `--no-cache` holds. A test that fails under
-`--no-cache` keeps the pass recorded before it, since `--no-cache` neither writes nor deletes cache records. The tag `no-cache` of a test keeps its meaning. Fetched modules are
+checks it against the files, as it checks every record. With both, `--nocache` holds. A test that fails under
+`--nocache` keeps the pass recorded before it, since `--nocache` neither writes nor deletes cache records. The tag `no-cache` of a test keeps its meaning. Fetched modules are
 fetched as always.
 
 zig keeps what it compiled in a cache of its own: a forced zig action runs with an empty one in `.tazel/forced/`,
@@ -224,7 +264,7 @@ changed by content. The headers a compilation read come from its depfile.
 
 Outputs go to `.tazel/out/<platform>-<mode>/<fingerprint>/`. The fingerprint is 16 hexadecimal digits of the SHA-256
 of what on the command line changes outputs: the platform, the mode, coverage, the features turned on and off, and the
-option lists (`--compiler-options` and the others). `--jobs`, `--keep-going`, `--recompile` and `--no-cache` leave it
+option lists (`--compiler-options` and the others). `--jobs`, `--keep-going`, `--recompile` and `--nocache` leave it
 alone. A build with other features or options therefore writes beside the last one instead of over it, and switching
 back finds the old outputs current. `.tazel/out/<platform>-<mode>/current` points to the configuration of the last
 successful build of that platform and mode: a symbolic link on Unix, replaced atomically, and a directory junction on
@@ -248,7 +288,7 @@ and inode, volume and file index), so `cp -p`, `touch -r` or a file replaced by 
 changed in the two seconds before it was checked is read the next time whatever its stamp says. An action whose dependencies are all unchanged is current without a file being read, and the build says
 how many were. An action that runs again and writes the same bytes changes nothing above it, so a link after an
 identical object does not run. Where the graph does not know an action, the record in `.tazel/state.sqlite3` decides
-as before. `--no-cache` and a module without a local cache neither read nor write the graph, and `tazel clean`
+as before. `--nocache` and a module without a local cache neither read nor write the graph, and `tazel clean`
 removes it. A graph of another Tazel, or one that does not open, is replaced by an empty one with a status line. An
 action that no command asked for in 30 days leaves the graph when it is saved, with its key and the files only it
 depended on, so the actions of other configurations and of removed targets do not pile up. `tazel dump
@@ -286,6 +326,7 @@ microvm-memory: 2048;     # MiB, or "auto"
 microvm-cpus: "auto";
 platform: linux-amd64;
 dotnet-settings: [ "GCHeapHardLimit=512M" 'GCSettings.LatencyMode=Interactive' ];
+local-resources: [ "CPU=host-cpus-1" "Memory=48G" ];
 trash-max-age: 30;        # days; only in $TAZEL_HOME/User/tazel_options.txt
 trash-max-size: 10240;    # MiB; only in $TAZEL_HOME/User/tazel_options.txt
 ```
@@ -298,7 +339,7 @@ never changes the command's result. Only the user's own file may set these two; 
 Configuration comes in layers, lowest first: the user's (`$TAZEL_HOME/User/`), every directory above the current one,
 the farthest first, this machine's settings of the project (`$TAZEL_HOME/Projects/<key>/`, outside the module), and the
 current directory; the command line is above them all. Each option comes from the highest layer that sets it, an
-explicit `false` or `auto` as much as any value; `dotnet-settings` merge name by name; a sandbox asked for in any layer
+explicit `false` or `auto` as much as any value; `dotnet-settings` and `local-resources` merge name by name; a sandbox asked for in any layer
 stays asked for. The project key is the module root's canonical path made readable (`-home-ada-src--app`) with the
 first 16 hexadecimal digits of its SHA-256 after it, so every directory of a module shares one, and `identity.txt` in
 its directory holds that root; a directory there of another root is refused.
@@ -467,7 +508,7 @@ platform: linux-amd64;
 ## tazel_custom.txt
 
 ```text
-build-no-cache: ("tazel" 'build' `--no-cache`);
+build-no-cache: ("tazel" 'build' `--nocache`);
 fetch:
     ("cargo" "fetch")
     ("tazel" "fetch");
